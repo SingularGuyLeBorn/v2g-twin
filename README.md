@@ -166,7 +166,8 @@ PINN 留出电芯 MAPE 1.042%；会话观测器闭环；2×2 归因；30 天与�
 - 仓库根：`E:\papers\v2g-twin`（本文件所在目录，git 仓库）。
 - 虚拟环境：仓库内 `.venv`，用 `uv` 建在 **E 盘**，Python 3.10.11。
   - 运行端：numpy 1.24.4、matplotlib 3.7.5
-  - 训练端：torch（GPU 版 `cu128`，对应 RTX 5070 Ti / sm_120）
+  - 训练端：torch 2.11.0+cu128（GPU，对应 RTX 5070 Ti / sm_120；
+    依赖见 `requirements-gpu.txt`；CPU 训练仍用 `requirements-train.txt`）
   - uv 缓存在 `E:\uv-cache`，不在 C 盘。
 - 验证：`python -m unittest discover -s tests`（103 个测试通过）。
 - Nature 全量数据：`data/nature2024/`（387 颗电芯 / 310,705 个循环），
