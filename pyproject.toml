@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "v2g-twin"
+version = "0.1.0"
+description = "电池数字孪生与配电网 V2G 调度的最小闭环"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.19",
+    "matplotlib>=3.3",
+]
+
+[tool.setuptools]
+packages = ["v2g"]

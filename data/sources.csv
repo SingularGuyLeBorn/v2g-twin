@@ -1,0 +1,18 @@
+file,column,status,source,transform
+bus.csv,bus,public,MATPOWER case33bw,node index 1..33
+bus.csv,p_kw,public,MATPOWER case33bw,base active load at multiplier 1
+bus.csv,q_kvar,public,MATPOWER case33bw,base reactive load at multiplier 1
+branch.csv,from_bus,public,MATPOWER case33bw,parent node
+branch.csv,to_bus,public,MATPOWER case33bw,child node
+branch.csv,r_pu,public,MATPOWER case33bw,ohms divided by 12.66^2/10
+branch.csv,x_pu,public,MATPOWER case33bw,ohms divided by 12.66^2/10
+branch.csv,rate_mva,scenario,engineering assumption,3 MVA for all branches and transformer
+day.csv,step,scenario,time grid assumption,0..95 at 15 min
+day.csv,hour,scenario,time grid assumption,step/4
+day.csv,load_mult,scenario,dual-peak daily shape,0.4-0.6 of IEEE 33 base load
+day.csv,pv_kw,scenario,Open-Meteo 2024-11-01 Shenzhen GHI,80 kWp * GHI/1000 * PR 0.85; hourly repeated 4x
+day.csv,temp_c,public,Open-Meteo 2024-11-01 Shenzhen,2 m air temperature; hourly repeated 4x
+day.csv,price_buy,scenario,TOU magnitude,valley 0.35; flat 0.55-0.75; peak 1.05
+day.csv,price_sell,scenario,V2G export assumption,0.8 * price_buy
+day.csv,reserve_price,scenario,reserve market assumption,0.2 yuan/kW/h
+day.csv,agc,scenario,deterministic signal,0.6*sin(2*pi*step/24)

@@ -1,0 +1,642 @@
+"""最小闭环环境：20 辆车、单区、IEEE 33 节点馈线、24 h。
+
+环境是唯一的编排层：它持有真实状态、估计状态、随机源、时钟和账本；
+物理计算全部调用 ``twin``、``flex``、``agg``、``grid`` 的纯函数，不在
+这里重复实现任何公式。
+
+SOH 假设：控制器只读取 ``soh_observer`` 的输出 ``h_est``；默认零偏差、
+零噪声，等价于完全可观。真实 SOH 只用于真值推进、离站考核和汇总统计。
+接入 ``PinnSohObserver`` 时由 ``soh_sessions`` 提供到站会话特征，日内
+损伤按控制侧功率与 SOC 估计推进。
+"""
+
+import csv
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+
+from .agg import aggregate, allocate, marginal_price
+from .data_check import validate_data
+from .flex import flex_box, is_present
+from .grid import Case33, load_case33
+from .model import (
+    Action, AgingParams, BatteryParams, DT_H, EVSpec, STEPS_PER_DAY, make_fleet,
+)
+from .safety import project_action
+from .soh import SohObserver
+from .twin import (
+    damage_step,
+    dc_power,
+    ekf_step,
+    energy_kwh,
+    initial_states,
+    step_true,
+    target_energy_kwh,
+    temperature_power_limit,
+)
+
+OBS_DIM = 22
+
+
+class DispatchConflict(RuntimeError):
+    """车群与电网没有共同可行功率区间。"""
+
+
+class ObsIndex:
+    """观测向量的下标约定，策略和环境共用这一份定义。"""
+
+    TIME_SIN = 0
+    TIME_COS = 1
+    PRICE = 2
+    LOAD = 3
+    PV = 4
+    TEMP = 5
+    N_PRESENT = 6
+    MEAN_SOC = 7
+    MEAN_GAP = 8
+    MAX_GAP = 9
+    AGG_LO = 10
+    AGG_HI = 11
+    GRID_LO = 12
+    GRID_HI = 13
+    AGC = 14
+    MARGINAL_PRICE = 15
+    LO = 16
+    HI = 17
+    E_NOW = 18
+    E_TARGET = 19
+    CAP = 20
+    GAP_TOTAL = 21
+
+
+def activate_reserve(base_kw, up_kw, dn_kw, agc):
+    """按 AGC 激活备用，返回 ``(实际请求功率, 上调量, 下调量)``。"""
+    if agc >= 0.0:
+        return base_kw - agc * up_kw, agc * up_kw, 0.0
+    return base_kw + (-agc) * dn_kw, 0.0, (-agc) * dn_kw
+
+
+@dataclass
+class DayProfile:
+    load_mult: np.ndarray
+    pv_kw: np.ndarray
+    temp_c: np.ndarray
+    price_buy: np.ndarray
+    price_sell: np.ndarray
+    reserve_price: np.ndarray
+    agc: np.ndarray
+
+
+def load_day(data_dir=None, filename: str = "day.csv") -> DayProfile:
+    """读取 96 步日曲线；列名见 data/README.md。"""
+    if data_dir is None:
+        data_dir = Path(__file__).resolve().parent.parent / "data"
+    path = Path(data_dir) / filename
+    rows = []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            rows.append(row)
+    if len(rows) != STEPS_PER_DAY:
+        raise ValueError("day.csv 必须是 96 行")
+    return DayProfile(
+        load_mult=np.array([float(r["load_mult"]) for r in rows]),
+        pv_kw=np.array([float(r["pv_kw"]) for r in rows]),
+        temp_c=np.array([float(r["temp_c"]) for r in rows]),
+        price_buy=np.array([float(r["price_buy"]) for r in rows]),
+        price_sell=np.array([float(r["price_sell"]) for r in rows]),
+        reserve_price=np.array([float(r["reserve_price"]) for r in rows]),
+        agc=np.array([float(r["agc"]) for r in rows]),
+    )
+
+
+def load_fleet(data_dir=None):
+    """读取 ``data/fleet_public.csv``，返回 EVSpec 列表。"""
+    if data_dir is None:
+        data_dir = Path(__file__).resolve().parent.parent / "data"
+    path = Path(data_dir) / "fleet_public.csv"
+    fleet = []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            fleet.append(EVSpec(
+                index=int(row["index"]),
+                bus=int(row["bus"]),
+                arr_step=int(row["arr_step"]),
+                dep_step=int(row["dep_step"]),
+                e_nom_kwh=float(row["e_nom_kwh"]),
+                h0=float(row["h0"]),
+                z0=float(row["z0"]),
+                target=float(row["target"]),
+                p_max_kw=float(row["p_max_kw"]),
+                ramp_kw_per_step=float(row["ramp_kw_per_step"]),
+            ))
+    return fleet
+
+
+def load_days(data_dir=None, filename: str = "days_public_30d.csv"):
+    """读取 ``day,step,...`` 多日公开曲线，返回 DayProfile 列表。"""
+    if data_dir is None:
+        data_dir = Path(__file__).resolve().parent.parent / "data"
+    path = Path(data_dir) / filename
+    grouped = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            grouped.setdefault(int(row["day"]), []).append(row)
+    days = []
+    for day in sorted(grouped):
+        rows = grouped[day]
+        if len(rows) != STEPS_PER_DAY:
+            raise ValueError("多日文件的每天必须是 96 行")
+        days.append(DayProfile(
+            load_mult=np.array([float(r["load_mult"]) for r in rows]),
+            pv_kw=np.array([float(r["pv_kw"]) for r in rows]),
+            temp_c=np.array([float(r["temp_c"]) for r in rows]),
+            price_buy=np.array([float(r["price_buy"]) for r in rows]),
+            price_sell=np.array([float(r["price_sell"]) for r in rows]),
+            reserve_price=np.array([float(r["reserve_price"]) for r in rows]),
+            agc=np.array([float(r["agc"]) for r in rows]),
+        ))
+    return days
+
+
+class V2GEnv:
+    """Gym 风格的 24 h 闭环环境。"""
+
+    def __init__(self, seed: int = 0, n_ev: int = 20, data_dir=None,
+                 soh_observer: SohObserver = None, soh_sessions=None,
+                 health_envelope: bool = True,
+                 aging_price: str = "binned", public: bool = False,
+                 thermal: bool = False, zone_buses=(18,)):
+        validate_data(data_dir)
+        self.seed = int(seed)
+        self.soh_observer = soh_observer or SohObserver()
+        self.soh_sessions = soh_sessions
+        self.health_envelope = bool(health_envelope)
+        self.thermal = bool(thermal)
+        if aging_price not in ("binned", "linear"):
+            raise ValueError("aging_price 只能是 binned 或 linear")
+        self.aging_price = aging_price
+        self.params = BatteryParams()
+        self.aging = AgingParams()
+        # 线性老化价：所有 SOC 用同一个 k_mid，用于归因对照。
+        self.aging_linear = replace(
+            self.aging,
+            a_low=self.aging.a_mid,
+            a_high=self.aging.a_mid,
+            k_low=self.aging.k_mid,
+            k_high=self.aging.k_mid,
+        )
+        self.zone_buses = tuple(int(b) for b in zone_buses)
+        if not self.zone_buses:
+            raise ValueError("至少需要一个分区节点")
+        self.grid: Case33 = load_case33(data_dir, zone_buses=self.zone_buses)
+        self.public = bool(public)
+        self.day: DayProfile = load_day(
+            data_dir, "day_public.csv" if self.public else "day.csv"
+        )
+        if self.public:
+            self.fleet = load_fleet(data_dir)
+        else:
+            self.fleet = make_fleet(n_ev=n_ev, seed=self.seed)
+        if len(self.zone_buses) > 1:
+            self.fleet = [
+                replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
+                for i, ev in enumerate(self.fleet)
+            ]
+        self.n_ev = len(self.fleet)
+        self.k = 0
+        self.rng = None
+        self.states = None
+        self.twins = None
+        self.p_last = None
+        self.ledger = None
+        self.history = []
+        self._cache_k = -1
+        self._cache_boxes = None
+        self._cache_agg = None
+        self._cache_grid = (0.0, 0.0)
+        self._cache_ctrl = (0.0, 0.0)
+        # 并网可行区间只取决于当天的负荷/光伏，不取决于策略，按步缓存。
+        self._grid_interval_cache = {}
+
+    def reset(self, seed=None, soh=None, damage_pct=None):
+        """重置一天；``soh``/``damage_pct`` 用于跨日保留老化状态。"""
+        if seed is not None:
+            self.seed = int(seed)
+        self.rng = np.random.RandomState(self.seed)
+        self.states = []
+        self.twins = []
+        self.sessions = []
+        self.soh_init_true = []
+        self.soh_init_est = []
+        for i, ev in enumerate(self.fleet):
+            session = None
+            if self.soh_sessions:
+                session = self.soh_sessions[i % len(self.soh_sessions)]
+            ambient = float(self.day.temp_c[0]) if self.thermal else 25.0
+            state, twin = initial_states(ev, self.rng, temp_c=ambient)
+            if session is not None:
+                # 会话给出到站真实 SOH；已有损伤计入诊断字段。
+                state.h = float(session["true_soh"])
+                state.damage_pct = max(0.0, (1.0 - state.h) * 100.0)
+            elif soh is not None:
+                state.h = float(soh[i])
+                if damage_pct is not None:
+                    state.damage_pct = float(damage_pct[i])
+            self.states.append(state)
+            self.twins.append(twin)
+            self.sessions.append(session)
+            self.soh_init_true.append(state.h)
+            self.soh_init_est.append(
+                self.soh_observer.initial(state.h, self.rng, session))
+        self.p_last = np.zeros(self.n_ev)
+        self.h_est = list(self.soh_init_est)
+        self.k = 0
+        self._cache_k = -1
+        self.history = []
+        self.ledger = {
+            "energy_cost": 0.0,
+            "aging_cost": 0.0,
+            "reserve_revenue": 0.0,
+            "violation_penalty": 0.0,
+            "departure_penalty": 0.0,
+            "shortfall_kwh": 0.0,
+            "reward": 0.0,
+        }
+        return self._observation()
+
+    def _present_mask(self, k: int):
+        return np.array([is_present(ev, k) for ev in self.fleet])
+
+    def _ctrl_h(self, i: int) -> float:
+        """控制器使用的容量系数；恒效率盒固定为 1。"""
+        return self.h_est[i] if self.health_envelope else 1.0
+
+    def _flex_aging(self) -> AgingParams:
+        return self.aging if self.aging_price == "binned" else self.aging_linear
+
+    def _prepare(self, k: int):
+        """计算当前步的柔性盒、聚合结果、并网区间和控制区间，并按步缓存。"""
+        if self._cache_k == k:
+            return (
+                self._cache_boxes,
+                self._cache_agg,
+                self._cache_grid[0],
+                self._cache_grid[1],
+                self._cache_ctrl[0],
+                self._cache_ctrl[1],
+            )
+
+        boxes = []
+        for i, ev in enumerate(self.fleet):
+            if not is_present(ev, k):
+                continue
+            z_ctrl = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
+            p_max_eff = ev.p_max_kw
+            if self.thermal:
+                p_max_eff *= temperature_power_limit(
+                    self.params, self.states[i].temp_c
+                )
+            boxes.append(
+                flex_box(
+                    ev,
+                    z_hat=z_ctrl,
+                    h_est=self._ctrl_h(i),
+                    p_prev=self.p_last[i],
+                    k=k,
+                    params=self.params,
+                    aging=self._flex_aging(),
+                    temp_c=float(self.day.temp_c[k]) if self.health_envelope else 25.0,
+                    p_max_kw=p_max_eff,
+                )
+            )
+        agg = aggregate(boxes)
+        if k in self._grid_interval_cache:
+            grid_lo, grid_hi = self._grid_interval_cache[k]
+        else:
+            if len(self.zone_buses) == 1:
+                grid_lo, grid_hi = self.grid.feasible_interval(
+                    load_mult=float(self.day.load_mult[k]),
+                    pv_kw=float(self.day.pv_kw[k]),
+                    lo=-250.0,
+                    hi=300.0,
+                    n=221,
+                )
+            else:
+                intervals = [
+                    self.grid.feasible_interval_at_bus(
+                        bus - 1,
+                        load_mult=float(self.day.load_mult[k]),
+                        pv_kw=float(self.day.pv_kw[k]),
+                        lo=-250.0,
+                        hi=300.0,
+                        n=221,
+                    )
+                    for bus in self.zone_buses
+                ]
+                grid_lo = max(x[0] for x in intervals)
+                grid_hi = min(x[1] for x in intervals)
+            self._grid_interval_cache[k] = (grid_lo, grid_hi)
+        if not (np.isfinite(grid_lo) and np.isfinite(grid_hi)):
+            raise DispatchConflict("电网在当前步没有可行功率区间")
+
+        if agg.boxes:
+            ctrl_lo = max(agg.lo_kw, grid_lo)
+            ctrl_hi = min(agg.hi_kw, grid_hi)
+            if ctrl_lo > ctrl_hi:
+                raise DispatchConflict("车群与电网可行区间没有交集")
+        else:
+            ctrl_lo = ctrl_hi = 0.0
+
+        self._cache_k = k
+        self._cache_boxes = boxes
+        self._cache_agg = agg
+        self._cache_grid = (grid_lo, grid_hi)
+        self._cache_ctrl = (ctrl_lo, ctrl_hi)
+        return boxes, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi
+
+    def _observation(self):
+        if self.k >= STEPS_PER_DAY:
+            return np.zeros(OBS_DIM)
+
+        _, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi = self._prepare(self.k)
+        present = self._present_mask(self.k)
+        n_present = int(present.sum())
+        if n_present > 0:
+            mean_soc = float(np.mean([self.twins[i].z_hat for i in range(self.n_ev) if present[i]]))
+            gaps = []
+            e_now_sum = 0.0
+            e_target_sum = 0.0
+            cap_sum = 0.0
+            for i in range(self.n_ev):
+                if not present[i]:
+                    continue
+                h_ctrl = self._ctrl_h(i)
+                e_now = energy_kwh(self.fleet[i], self.twins[i].z_hat, h_ctrl)
+                e_target = target_energy_kwh(self.fleet[i], h_ctrl)
+                gaps.append(e_target - e_now)
+                e_now_sum += e_now
+                e_target_sum += e_target
+                cap_sum += self.fleet[i].e_nom_kwh * h_ctrl
+            mean_gap = float(np.mean(gaps))
+            max_gap = float(np.max(gaps))
+            gap_total = float(np.sum([max(0.0, g) for g in gaps]))
+        else:
+            mean_soc = 0.0
+            mean_gap = 0.0
+            max_gap = 0.0
+            e_now_sum = 0.0
+            e_target_sum = 0.0
+            cap_sum = 0.0
+            gap_total = 0.0
+
+        p_lo = [b.lo_kw for b in agg.boxes]
+        obs = np.zeros(OBS_DIM)
+        obs[ObsIndex.TIME_SIN] = np.sin(2.0 * np.pi * self.k / STEPS_PER_DAY)
+        obs[ObsIndex.TIME_COS] = np.cos(2.0 * np.pi * self.k / STEPS_PER_DAY)
+        obs[ObsIndex.PRICE] = float(np.clip(
+            (self.day.price_buy[self.k] - 0.35) / 0.70, 0.0, 1.0))
+        obs[ObsIndex.LOAD] = float(np.clip(
+            (self.day.load_mult[self.k] - 0.40) / 0.20, 0.0, 1.0))
+        obs[ObsIndex.PV] = float(self.day.pv_kw[self.k] / 80.0)
+        obs[ObsIndex.TEMP] = float((self.day.temp_c[self.k] - 20.0) / 15.0)
+        obs[ObsIndex.N_PRESENT] = n_present / self.n_ev
+        obs[ObsIndex.MEAN_SOC] = mean_soc
+        obs[ObsIndex.MEAN_GAP] = float(np.clip(mean_gap / 10.0, -1.0, 2.0))
+        obs[ObsIndex.MAX_GAP] = float(np.clip(max_gap / 10.0, -1.0, 2.0))
+        obs[ObsIndex.AGG_LO] = agg.lo_kw / 100.0
+        obs[ObsIndex.AGG_HI] = agg.hi_kw / 100.0
+        obs[ObsIndex.GRID_LO] = grid_lo / 100.0
+        obs[ObsIndex.GRID_HI] = grid_hi / 100.0
+        obs[ObsIndex.LO] = ctrl_lo / 100.0
+        obs[ObsIndex.HI] = ctrl_hi / 100.0
+        # 策略只看上一时刻 AGC，避免同期激活信号泄漏到申报里。
+        obs[ObsIndex.AGC] = float(self.day.agc[self.k - 1]) if self.k > 0 else 0.0
+        obs[ObsIndex.MARGINAL_PRICE] = marginal_price(agg, p_lo) / 0.20
+        obs[ObsIndex.E_NOW] = e_now_sum / 500.0
+        obs[ObsIndex.E_TARGET] = e_target_sum / 500.0
+        obs[ObsIndex.CAP] = cap_sum / 1000.0
+        obs[ObsIndex.GAP_TOTAL] = gap_total / 500.0
+        return obs
+
+    def _departure_risk(self, boxes, k: int) -> bool:
+        """离站目标进入爬坡临界区时返回 True，由安全层强制满充。"""
+        for box in boxes:
+            if not box.feasible or box.gap_kwh <= 0.1:
+                continue
+            ev = self.fleet[box.index]
+            steps_needed = box.gap_kwh / (
+                self.params.eta_c * max(ev.p_max_kw, 1e-9) * DT_H
+            )
+            if (ev.dep_step - k) <= steps_needed + 3.0:
+                return True
+        return False
+
+    def _estimated_damage(self, ev, p_ac, z_hat, z_next, h_est, k):
+        """控制侧一步损伤估计，百分点。
+
+        只使用估计 SOC、估计 SOH、下发功率和气温；吞吐按 SOC 窗口裁剪，
+        与真值推进共用 ``damage_step``，不另写老化公式。
+        """
+        q_kwh = max(ev.e_nom_kwh * h_est, 1e-9)
+        delta_e = dc_power(p_ac, self.params) * DT_H
+        if delta_e > 0.0:
+            delta_e = min(delta_e, max(0.0, (1.0 - z_hat) * q_kwh))
+        else:
+            delta_e = max(delta_e, -z_hat * q_kwh)
+        dmg, _ = damage_step(
+            0.5 * (z_hat + z_next),
+            delta_e,
+            self.aging,
+            DT_H,
+            float(self.day.temp_c[k]),
+        )
+        return dmg
+
+    def step(self, action: Action):
+        if self.k >= STEPS_PER_DAY:
+            raise RuntimeError("episode 已结束")
+
+        k = self.k
+        boxes, agg, grid_lo, grid_hi, lo, hi = self._prepare(k)
+
+        gap_total = sum(max(0.0, b.gap_kwh) for b in boxes if b.feasible)
+        if gap_total > 0.1 and hi >= 0.0:
+            # 还有离站缺口时不主动放电；否则后期爬坡来不及补回。
+            lo = max(lo, 0.0)
+
+        if self._departure_risk(boxes, k) and hi > lo:
+            # 硬约束优先：临界车辆必须满充，本步不申报备用。
+            base, up, dn = hi, 0.0, 0.0
+        else:
+            base, up, dn = project_action(
+                action.base_kw, action.up_kw, action.dn_kw, lo, hi
+            )
+
+        agc = float(self.day.agc[k])
+        p_requested, up_used, dn_used = activate_reserve(base, up, dn, agc)
+
+        p_list = allocate(p_requested, agg) if agg.boxes else []
+        p_full = np.zeros(self.n_ev)
+        for box, p in zip(agg.boxes, p_list):
+            p_full[box.index] = p
+        p_actual = float(np.sum(p_full))
+        if agg.boxes and abs(p_actual - p_requested) > 1e-6:
+            raise RuntimeError("逐车分配之和与请求功率不一致")
+
+        present = self._present_mask(k)
+        aging_cost = 0.0
+        p_ev = np.zeros(self.n_ev)
+        delta_ev = np.zeros(self.n_ev)
+        cdeg_ev = np.zeros(self.n_ev)
+        for i, ev in enumerate(self.fleet):
+            if not present[i]:
+                self.p_last[i] = 0.0
+                continue
+            ambient = float(self.day.temp_c[k])
+            if self.thermal and k == ev.arr_step:
+                self.states[i].temp_c = ambient
+            p_ac = float(p_full[i])
+            h_est_step = self.h_est[i]
+            z_ctrl = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
+            new_state, u_meas, _, delta_e, _, c_deg = step_true(
+                ev,
+                self.states[i],
+                p_ac,
+                self.params,
+                self.aging,
+                self.rng,
+                temp_c=ambient,
+                thermal=self.thermal,
+                ambient_c=ambient,
+            )
+            self.states[i] = new_state
+            # EKF 只用步首 SOH 快照；步末真值不进入估计器。
+            self.twins[i] = ekf_step(
+                ev, self.twins[i], p_ac, h_est_step, u_meas, self.params
+            )
+            z_next = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
+            self.h_est[i] = self.soh_observer.propagate(
+                h_est_step,
+                self._estimated_damage(ev, p_ac, z_ctrl, z_next, h_est_step, k),
+                self.rng,
+            )
+            self.p_last[i] = p_ac
+            p_ev[i] = p_ac
+            delta_ev[i] = delta_e
+            cdeg_ev[i] = c_deg
+            aging_cost += c_deg * abs(delta_e)
+        if abs(p_actual - float(np.sum(p_ev))) > 1e-9:
+            raise RuntimeError("实发功率与逐车功率之和不一致")
+
+        price_buy = float(self.day.price_buy[k])
+        price_sell = float(self.day.price_sell[k])
+        energy_cost = (
+            price_buy * max(p_actual, 0.0) * DT_H
+            - price_sell * max(-p_actual, 0.0) * DT_H
+        )
+        reserve_revenue = float(
+            self.day.reserve_price[k] * (up + dn) * DT_H
+        )
+
+        p_by_bus = {bus - 1: 0.0 for bus in self.zone_buses}
+        for i, ev in enumerate(self.fleet):
+            if present[i]:
+                p_by_bus[ev.bus - 1] += float(p_full[i])
+        grid_res = self.grid.solve_multi(
+            p_by_bus=p_by_bus,
+            load_mult=float(self.day.load_mult[k]),
+            pv_kw=float(self.day.pv_kw[k]),
+        )
+        violation = (
+            max(0.0, self.grid.v_min - grid_res.v_min)
+            + max(0.0, grid_res.v_max - self.grid.v_max)
+            + max(0.0, grid_res.max_loading - 1.0)
+        )
+        violation_penalty = 1e5 * violation
+
+        departure_penalty = 0.0
+        shortfall_kwh = 0.0
+        for i, ev in enumerate(self.fleet):
+            if ev.dep_step != k + 1:
+                continue
+            short = target_energy_kwh(ev, self.states[i].h) - energy_kwh(
+                ev, self.states[i].z, self.states[i].h
+            )
+            if short > 0.0:
+                shortfall_kwh += short
+                departure_penalty += 100.0 * short
+
+        reward = -(
+            energy_cost
+            + aging_cost
+            + violation_penalty
+            + departure_penalty
+            - reserve_revenue
+        )
+
+        self.ledger["energy_cost"] += energy_cost
+        self.ledger["aging_cost"] += aging_cost
+        self.ledger["reserve_revenue"] += reserve_revenue
+        self.ledger["violation_penalty"] += violation_penalty
+        self.ledger["departure_penalty"] += departure_penalty
+        self.ledger["shortfall_kwh"] += shortfall_kwh
+        self.ledger["reward"] += reward
+
+        present_idx = [i for i in range(self.n_ev) if present[i]]
+        if present_idx:
+            mean_soc = float(np.mean([self.twins[i].z_hat for i in present_idx]))
+            mean_soh = float(np.mean([self.states[i].h for i in present_idx]))
+            mean_soh_est = float(np.mean([self.h_est[i] for i in present_idx]))
+            mean_temp = float(np.mean([self.states[i].temp_c for i in present_idx]))
+            max_temp = float(np.max([self.states[i].temp_c for i in present_idx]))
+            derate_min = float(min(
+                temperature_power_limit(self.params, self.states[i].temp_c)
+                for i in present_idx
+            ))
+        else:
+            # 无车时段用 NaN，绘图时断线，避免被误读成 SOC 掉到 0。
+            mean_soc = float("nan")
+            mean_soh = float("nan")
+            mean_soh_est = float("nan")
+            mean_temp = float("nan")
+            max_temp = float("nan")
+            derate_min = float("nan")
+
+        info = {
+            "step": k,
+            "p_requested_kw": p_requested,
+            "p_total_kw": p_actual,
+            "p_ev_kw": p_ev.tolist(),
+            "delta_e_kwh": delta_ev.tolist(),
+            "c_deg": cdeg_ev.tolist(),
+            "base_kw": base,
+            "up_kw": up,
+            "dn_kw": dn,
+            "up_used_kw": up_used,
+            "dn_used_kw": dn_used,
+            "price_buy": price_buy,
+            "energy_cost": energy_cost,
+            "aging_cost": aging_cost,
+            "reserve_revenue": reserve_revenue,
+            "violation_penalty": violation_penalty,
+            "departure_penalty": departure_penalty,
+            "v_min": grid_res.v_min,
+            "v_max": grid_res.v_max,
+            "max_loading": grid_res.max_loading,
+            "n_present": int(present.sum()),
+            "mean_soc": mean_soc,
+            "mean_soh": mean_soh,
+            "mean_soh_est": mean_soh_est,
+            "mean_temp": mean_temp,
+            "max_temp": max_temp,
+            "derate_min": derate_min,
+            "shortfall_kwh": shortfall_kwh,
+            "reward": reward,
+        }
+        self.history.append(info)
+
+        self.k += 1
+        done = self.k >= STEPS_PER_DAY
+        obs = self._observation()
+        return obs, reward, done, info

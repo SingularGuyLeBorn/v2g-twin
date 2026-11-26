@@ -1,0 +1,83 @@
+\documentclass[preprint,12pt]{elsarticle}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{siunitx}
+\usepackage{hyperref}
+\usepackage{multirow}
+\usepackage{threeparttable}
+\usepackage[margin=2.5cm]{geometry}
+
+\journal{Energy}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Health-aware flexibility envelopes for vehicle-to-grid dispatch:
+a physics-informed battery twin with risk-constrained reinforcement learning}
+
+\author{Author Name}
+\address{Affiliation, City, Country}
+
+\begin{abstract}
+Vehicle-to-grid (V2G) dispatch is usually formulated on a constant power
+box that ignores the state dependence of battery degradation. This paper
+builds a measured-validated health-aware flexibility envelope and asks
+whether the envelope changes dispatch decisions, degradation cost, and
+departure feasibility relative to a constant-efficiency box. A one-resistance
+equivalent-circuit model with an extended Kalman filter tracks state of
+charge; a physics-informed neural network (PINN) observes state of health
+from charging features; a lumped thermal model limits power above
+\SI{40}{\celsius}; and a binned damage model converts throughput into state
+of health (SOH) loss. The envelope is a backward-reachable power set over the
+remaining dwell, aggregated as an inner approximation and projected by a
+safety layer onto the joint power--reserve feasible set. We compare
+rule-based dispatch, a receding-horizon model predictive controller (MPC), a
+two-stage stochastic planner, and a distributional soft actor--critic (SAC)
+with conditional value-at-risk (CVaR) critics and a Lagrangian aging budget.
+On a held-out set of six XJTU cells, the PINN reaches \SI{1.042}{\percent}
+mean absolute percentage error, versus \SI{1.113}{\percent} for an
+identically structured multilayer perceptron and \SI{16.85}{\percent} for
+linear regression. In closed loop, session-level SOH estimates have a mean
+absolute error of \
+um{0.85} SOH percentage points and a worst-case error
+of \
+um{5.36} points. Over five seeds, MPC with the health envelope earns
+\
+um{378} yuan on average versus \
+um{432} yuan for the same MPC on a
+constant box, and the ordering reverses when the binned damage price is
+replaced by a single linear price. Over 30 days, the health-aware MPC loses
+\
+um{0.239} SOH points versus \
+um{0.328} for the constant box. A
+\SI{4}{\second} synthetic automatic generation control replay shows that the
+15-minute reserve declarations cannot be tracked at second-level bandwidth,
+with a normalized RMS error of \
+um{0.38}, so frequency-regulation claims
+are excluded. The results support a narrower claim: a measured battery twin
+changes the economic and degradation ranking of V2G dispatch only when the
+optimizer uses the state dependence, and model-based controllers use it more
+reliably than a small SAC agent trained on one-day episodes.
+\end{abstract}
+
+\begin{keyword}
+vehicle-to-grid \sep battery digital twin \sep physics-informed neural
+network \sep flexibility envelope \sep soft actor--critic \sep CVaR
+\end{keyword}
+
+\end{frontmatter}
+
+\input{sections/intro}
+\input{sections/method}
+\input{sections/setup}
+\input{sections/results}
+\input{sections/discussion}
+\input{sections/conclusion}
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{references}
+
+\end{document}

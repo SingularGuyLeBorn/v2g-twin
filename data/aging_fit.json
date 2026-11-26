@@ -1,0 +1,209 @@
+{
+  "dataset": "XJTU LiNi0.5Co0.2Mn0.3O2 2 Ah cells (PINN4SOH preprocessed CSV)",
+  "source": "https://github.com/wang-fujin/PINN4SOH/tree/main/data/XJTU%20data",
+  "original_dataset": "Zenodo 10963339 (XJTU battery dataset)",
+  "conditions": {
+    "temperature_c": "room temperature",
+    "protocols": [
+      "2C",
+      "3C",
+      "R2.5"
+    ],
+    "cells": 24,
+    "cycles_used_for_fit": "cycle >= 5"
+  },
+  "nominal_capacity_ah": 2.0,
+  "pack_energy_kwh": 50.0,
+  "fit": {
+    "unit": "SOH percentage points per full cycle",
+    "slope_median": 0.04170755,
+    "slope_iqr": [
+      0.03310911,
+      0.04488579
+    ],
+    "r2_median": 0.832445,
+    "r2_min": 0.664649
+  },
+  "aging_params": {
+    "k_mid_pct_per_kwh": 0.0004170755,
+    "k_low_pct_per_kwh": 0.0003336604,
+    "k_high_pct_per_kwh": 0.0006673208,
+    "note": "low/high = 0.8/1.6 x mid; SOC-bin scaling is an assumption"
+  },
+  "limitations": [
+    "2C/3C/R2.5 accelerated full cycles at room temperature",
+    "not an interpolation to 0.14C V2G partial cycles; applying this rate is conservative",
+    "calendar aging a_b is not identified from cycling data and remains a placeholder",
+    "cell-level slope converted to a 50 kWh pack via k = slope / (2 * E_pack)"
+  ],
+  "per_cell": [
+    {
+      "cell": "2C_battery-1",
+      "protocol": "2C",
+      "cycles": 375,
+      "slope_points_per_cycle": 0.04205241,
+      "r2": 0.828203
+    },
+    {
+      "cell": "2C_battery-2",
+      "protocol": "2C",
+      "cycles": 392,
+      "slope_points_per_cycle": 0.04375429,
+      "r2": 0.845989
+    },
+    {
+      "cell": "2C_battery-3",
+      "protocol": "2C",
+      "cycles": 387,
+      "slope_points_per_cycle": 0.04484802,
+      "r2": 0.832916
+    },
+    {
+      "cell": "2C_battery-4",
+      "protocol": "2C",
+      "cycles": 384,
+      "slope_points_per_cycle": 0.04340898,
+      "r2": 0.80744
+    },
+    {
+      "cell": "2C_battery-5",
+      "protocol": "2C",
+      "cycles": 393,
+      "slope_points_per_cycle": 0.04520965,
+      "r2": 0.839416
+    },
+    {
+      "cell": "2C_battery-6",
+      "protocol": "2C",
+      "cycles": 391,
+      "slope_points_per_cycle": 0.0406957,
+      "r2": 0.836324
+    },
+    {
+      "cell": "2C_battery-7",
+      "protocol": "2C",
+      "cycles": 393,
+      "slope_points_per_cycle": 0.04440064,
+      "r2": 0.863229
+    },
+    {
+      "cell": "2C_battery-8",
+      "protocol": "2C",
+      "cycles": 405,
+      "slope_points_per_cycle": 0.03811818,
+      "r2": 0.852947
+    },
+    {
+      "cell": "3C_battery-1",
+      "protocol": "3C",
+      "cycles": 281,
+      "slope_points_per_cycle": 0.04291755,
+      "r2": 0.799165
+    },
+    {
+      "cell": "3C_battery-2",
+      "protocol": "3C",
+      "cycles": 272,
+      "slope_points_per_cycle": 0.04530145,
+      "r2": 0.826781
+    },
+    {
+      "cell": "3C_battery-3",
+      "protocol": "3C",
+      "cycles": 264,
+      "slope_points_per_cycle": 0.04791768,
+      "r2": 0.664649
+    },
+    {
+      "cell": "3C_battery-4",
+      "protocol": "3C",
+      "cycles": 313,
+      "slope_points_per_cycle": 0.04499912,
+      "r2": 0.847664
+    },
+    {
+      "cell": "3C_battery-5",
+      "protocol": "3C",
+      "cycles": 277,
+      "slope_points_per_cycle": 0.04737425,
+      "r2": 0.817826
+    },
+    {
+      "cell": "3C_battery-6",
+      "protocol": "3C",
+      "cycles": 302,
+      "slope_points_per_cycle": 0.0398426,
+      "r2": 0.822383
+    },
+    {
+      "cell": "3C_battery-7",
+      "protocol": "3C",
+      "cycles": 301,
+      "slope_points_per_cycle": 0.04703967,
+      "r2": 0.738163
+    },
+    {
+      "cell": "3C_battery-8",
+      "protocol": "3C",
+      "cycles": 251,
+      "slope_points_per_cycle": 0.04136269,
+      "r2": 0.811259
+    },
+    {
+      "cell": "R2.5_battery-1",
+      "protocol": "R2.5",
+      "cycles": 570,
+      "slope_points_per_cycle": 0.03023787,
+      "r2": 0.824473
+    },
+    {
+      "cell": "R2.5_battery-2",
+      "protocol": "R2.5",
+      "cycles": 520,
+      "slope_points_per_cycle": 0.03350392,
+      "r2": 0.831975
+    },
+    {
+      "cell": "R2.5_battery-3",
+      "protocol": "R2.5",
+      "cycles": 651,
+      "slope_points_per_cycle": 0.0240226,
+      "r2": 0.861156
+    },
+    {
+      "cell": "R2.5_battery-4",
+      "protocol": "R2.5",
+      "cycles": 530,
+      "slope_points_per_cycle": 0.03100406,
+      "r2": 0.833864
+    },
+    {
+      "cell": "R2.5_battery-5",
+      "protocol": "R2.5",
+      "cycles": 540,
+      "slope_points_per_cycle": 0.03192469,
+      "r2": 0.80808
+    },
+    {
+      "cell": "R2.5_battery-6",
+      "protocol": "R2.5",
+      "cycles": 527,
+      "slope_points_per_cycle": 0.03415196,
+      "r2": 0.861578
+    },
+    {
+      "cell": "R2.5_battery-7",
+      "protocol": "R2.5",
+      "cycles": 503,
+      "slope_points_per_cycle": 0.03057558,
+      "r2": 0.836965
+    },
+    {
+      "cell": "R2.5_battery-8",
+      "protocol": "R2.5",
+      "cycles": 593,
+      "slope_points_per_cycle": 0.02611538,
+      "r2": 0.863622
+    }
+  ]
+}

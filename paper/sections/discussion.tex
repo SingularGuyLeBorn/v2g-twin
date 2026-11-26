@@ -1,0 +1,66 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{What the evidence supports.} The evidence supports a mechanism,
+not a universal performance claim. A state-dependent envelope changes the
+feasible set and the marginal damage price. When an optimizer can use both,
+the change is economically visible: MPC earns \
+um{54} yuan more per day
+and loses \
+um{0.09} fewer SOH points over 30 days than the same MPC on a
+constant box. The linear-price ablation shows that the binned damage price is
+part of the mechanism; a single $k$ removes most of the gain. The public
+30-day window reproduces the ranking with a smaller margin
+(\
+um{0.02} SOH points), which is consistent with the lower current and
+milder weather.
+
+\paragraph{Why SAC does not reproduce the gain.} The SAC agent sees the
+aggregate envelope and the marginal price in its observation, but it is
+trained for 60 one-day episodes and evaluated greedily. Its policy improves
+on the rule, yet the health-versus-box difference is small and changes sign.
+We interpret this as a sample-efficiency and credit-assignment result: the
+health effect is a small per-step difference in damage cost, while departure
+penalties and price arbitrage dominate the return. A longer training budget,
+a recurrent state, or a model-based warm start could change the outcome; we
+did not tune those on the test seeds. The paper therefore does not claim
+that DRL is the right controller for this mechanism.
+
+\paragraph{Departure feasibility.} The safety layer protects the current
+step, but it does not make every policy recursively safe. The constant
+lower bound of the envelope is the minimum power that still permits a
+future full-ramp recovery; a policy that repeatedly chooses that bound can
+enter the ramp-limited region. The departure guard reduces this to
+sub-kWh shortfalls on the default case, but the public case still shows
+\SI{1.15}{kWh} over five MPC seeds. A production system needs a recursive
+feasibility check or a terminal energy contract, not only a one-step
+projection.
+
+\paragraph{Second-level claims.} The \SI{4}{\second} AGC replay is a
+deliberate negative result. The 15-minute reserve declaration has a
+normalized RMS error of about 0.38 at second-level bandwidth, and roughly
+30\% of the time the fleet is outside a 5\% error band. The economic results
+are valid for 15-minute energy and reserve settlement. They are not evidence
+of frequency containment or fast frequency response.
+
+\paragraph{Limitations.} The PINN is trained on 2 Ah laboratory NCM cells
+with full charging segments; online health-indicator extraction from partial
+or bidirectional V2G cycles is not implemented. The closed-loop observer
+replays held-out sessions rather than extracting features from the
+simulated pack. The thermal parameters are illustrative and the scenario day
+does not reach the derating threshold. The public case mixes an Irish 2015
+load and price with a Chinese 2022 arrival shape and a workplace dwell
+assumption; it is a mechanics test, not a calibrated case. The SAC budget is
+short. The multi-bus experiment places vehicles at three buses but keeps a
+single aggregate controller. The calendar aging term is a placeholder. The
+XJTU 2C/3C cells are a conservative upper bound for 0.14C V2G, so the
+absolute life numbers should not be read as a lifetime prediction.
+
+\paragraph{Reproducibility.} The repository contains the data provenance
+registry, the 103-test suite, the exported PINN weights, the NumPy inference
+path, and a script for every table. The default rule path runs offline in
+about \SI{2}{\second}; the full experiment set runs on a CPU in about
+\
+um{15}--\
+um{25} minutes. The GitHub Actions workflow separates the core
+tests from the torch training tests.

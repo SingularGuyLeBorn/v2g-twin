@@ -1,0 +1,212 @@
+\section{Method}
+\label{sec:method}
+
+\subsection{Battery twin}
+\label{sec:twin}
+
+Each vehicle $i$ has nominal energy $E_i^{\mathrm{nom}}$, state of health
+$h_i\in(0,1]$, and SOC $z_i$ defined on the remaining capacity,
+\begin{equation}
+e_i = E_i^{\mathrm{nom}} h_i z_i .
+\end{equation}
+The AC-side power $p_i$ is positive for charging and negative for
+discharging. The DC-side power is
+\begin{equation}
+p_i^{\mathrm{dc}} =
+\begin{cases}
+\eta_c p_i, & p_i\ge 0,\\
+p_i/\eta_d, & p_i<0,
+\end{cases}
+\end{equation}
+with $\eta_c=\eta_d=0.95$. A one-resistance Thevenin model carries the
+polarization voltage $v_{rc}$,
+\begin{align}
+i_k &= -1000\,p_k^{\mathrm{dc}}/V_{\mathrm{nom}},\\
+v_{rc,k+1} &= a v_{rc,k} + (1-a) R_p i_k, \quad
+a=e^{-\Delta t\cdot 3600/(R_pC_p)},\\
+u_k &= \mathrm{OCV}(z_k) - v_{rc,k} - R_0 i_k,
+\end{align}
+where $u_k$ is the terminal voltage and $\mathrm{OCV}(z)$ is linear between
+\SI{300}{\volt} and \SI{400}{\volt}. The EKF state is $[z,v_{rc}]$, the
+measurement is $u_k$, and the process and measurement covariances are
+$Q=\mathrm{diag}(10^{-8},10^{-4})$ and $R=0.25\,\mathrm{V}^2$. The filter
+uses the step-start SOH estimate and never the step-end true SOH.
+
+A PINN observes SOH once per qualified charging session. The feature vector
+contains 16 health indicators extracted from the last \SI{0.2}{\volt} below
+the cutoff and from the constant-voltage segment between \SI{0.5}{\ampere}
+and \SI{0.1}{\ampere}, plus the cycle index. The F network is
+$17\to60\to60\to32\to32\to1$ with sine activations; the auxiliary G network
+is $35\to60\to60\to1$. Training minimizes
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\mathrm{data}}
++\alpha\mathcal{L}_{\mathrm{PDE}}
++\beta\mathcal{L}_{\mathrm{mono}},
+\end{equation}
+where $\mathcal{L}_{\mathrm{mono}}$ penalizes positive
+$\partial \mathrm{SOH}/\partial t$. We use $\alpha=\beta=0.01$. Deployment
+is a NumPy forward pass of the exported F weights. At arrival, the observer
+returns the session estimate; during the day it propagates the estimated
+damage and never reads the true SOH,
+\begin{equation}
+\hat h_{k+1}=\hat h_k-\hat D_k/100,
+\end{equation}
+where $\hat D_k$ is computed from the estimated SOC, the commanded power,
+and the ambient temperature.
+
+\subsection{Damage model}
+\label{sec:damage}
+
+Damage is expressed in SOH percentage points. For SOC bin $b\in\{\mathrm{low},
+\mathrm{mid},\mathrm{high}\}$ with thresholds \SI{30}{\percent} and
+\SI{70}{\percent},
+\begin{equation}
+D=\sum_b \left(a_b\Delta t + k_b|\Delta E_b|\right),
+\qquad
+c_{\deg}=V_{\mathrm{loss}}k_b ,
+\label{eq:damage}
+\end{equation}
+where $\Delta E_b$ is DC throughput in kWh, $a_b$ is a calendar term, $k_b$
+is a cycle term in percentage points per kWh, and $V_{\mathrm{loss}}$ is the
+value of one SOH point in yuan. The throughput form follows standard
+cycle-life models \cite{wang2011cycle,schmalstieg2014holistic}. The temperature factor
+$\exp[\gamma(T-25\,^{\circ}\mathrm{C})]$ multiplies both $a_b$ and $k_b$,
+with $\gamma=\SI{0.03}{\per\celsius}$. The mid-bin $k$ is fitted from 24
+XJTU cells (2C/3C/R2.5), giving \
+um{0.0417} percentage points per cycle
+and \
+um{4.17e-4} points per kWh for a \SI{50}{kWh} pack; the low and high
+bins use 0.8 and 1.6 times this value. The calendar term is a placeholder
+and is not identified from data.
+
+A lumped thermal model advances the cell temperature \cite{bernardi1985general},
+\begin{equation}
+C_{\mathrm{th}}\frac{dT}{dt}=I^2R_{\mathrm{th}}
+-hA\left(T-T_a\right),
+\end{equation}
+with $C_{\mathrm{th}}=\SI{2e4}{J/K}$, $hA=\SI{15}{W/K}$,
+$R_{\mathrm{th}}=\SI{0.15}{\ohm}$, and ambient $T_a$ from the day profile.
+The power limit is one below \SI{40}{\celsius} and decreases linearly to zero
+at \SI{45}{\celsius}. The thermal parameters are illustrative; they are used
+to demonstrate the mechanism, not to predict a specific pack.
+
+\subsection{Health-dependent flexibility envelope}
+\label{sec:envelope}
+
+For vehicle $i$ at step $k$ with departure $d_i$, the admissible AC power
+set is an interval $[\underline p_{i,k},\overline p_{i,k}]$. The upper bound
+is the minimum of the charger limit, the SOC-window headroom, and the ramp
+limit,
+\begin{equation}
+\overline p_{i,k}=\min\left\{P_i^{\max},\,
+\frac{E_i^{\mathrm{nom}}h_i(z^{\max}-z_{i,k})}{\eta_c\Delta t},\,
+p_{i,k-1}+R_i\right\},
+\end{equation}
+and the lower bound additionally enforces departure reachability. Let
+$n=d_i-k$ and let $M(p,n)$ be the maximum DC energy that can be charged in
+$n$ steps starting from AC power $p$ when power can ramp by $R_i$ per step.
+The minimum current power is
+\begin{equation}
+\underline p_{i,k}=\max\left\{-P_i^{\max},\,
+p_{i,k-1}-R_i,\,
+\min\{p: e_{i,k}+\Delta t(\eta_c p^+ - p^-/\eta_d)
++M(p,n-1)\ge e_i^{\mathrm{tar}}\}\right\},
+\end{equation}
+where $e_i^{\mathrm{tar}}=E_i^{\mathrm{nom}}h_i z_i^{\mathrm{tar}}$. The
+minimum is found by bisection. This is a backward-reachable set over the
+remaining dwell, not a pair of constants: the lower bound rises as the
+departure approaches. A box with $h_i=1$, a single linear damage price, and
+no temperature dependence is the constant-efficiency baseline.
+
+The envelope is also the input to a safety layer. Given a requested base
+power $p^0$, upward reserve $u^0$, and downward reserve $d^0$, the layer
+solves
+\begin{equation}
+\min_{p,u,d}\ (p-p^0)^2+(u-u^0)^2+(d-d^0)^2
+\end{equation}
+subject to
+\begin{equation}
+\underline p\le p\le\overline p,\quad
+0\le u\le p-\underline p,\quad
+0\le d\le\overline p-p .
+\end{equation}
+Because $u$ and $d$ depend on $p$ only through two breakpoints, the exact
+projection is obtained by enumerating the interval endpoints, the
+unconstrained point, the two breakpoints, and the three-region quadratics.
+The layer additionally forces $p=\overline p$ when a vehicle enters the
+ramp-limited departure region, and forbids active discharge while a
+departure gap remains. These are hard operating rules, not reward terms.
+
+\subsection{Aggregation and network}
+\label{sec:aggregation}
+
+Vehicles at the same bus are aggregated by summing their intervals. This is
+an inner approximation: the true aggregate set is a Minkowski sum. The
+allocator starts each vehicle at the point closest to zero and then moves
+the aggregate power in one direction, first to vehicles with a departure
+gap and then in ascending marginal damage price. This avoids simultaneous
+charging and discharging at zero net power. The aggregator reports the
+marginal damage price of the next kWh and the remaining reserve headroom.
+
+The network is the IEEE 33-bus feeder \cite{baran1989network}. Loads and
+branch parameters follow the MATPOWER \texttt{case33bw} data
+\cite{zimmerman2011matpower}; branch $r/x$ in ohms are converted to per
+unit on \SI{10}{MVA} and \SI{12.66}{kV}. LinDistFlow \cite{yeh2012adaptive}
+computes voltage drop and branch loading. The feasible interval of a bus injection is found by a
+one-dimensional scan that keeps the zero-injection feasible segment. For the
+three-bus case, vehicles are placed at buses 6, 18, and 30, and the
+intersection of the per-bus intervals is used as a conservative aggregate
+bound; the realized multi-bus injection is checked with the full linear
+power flow. Twelve operating points are rechecked with an AC
+backward-forward sweep; the maximum voltage difference is \
+um{0.0012} per
+unit.
+
+\subsection{Dispatch policies}
+\label{sec:policies}
+
+\paragraph{Rule.} The rule charges at the upper bound when a departure gap
+exceeds \SI{0.1}{kWh}; otherwise it charges at low price, discharges at high
+price only when the marginal damage price is below \
+um{0.10} yuan/kWh, and
+declares half of the remaining headroom as reserve.
+
+\paragraph{MPC.} The model-based controller uses an aggregate energy state
+$E$, aggregate capacity $C$, and the current aggregate interval. It solves
+an eight-step dynamic program on a 31-point energy grid and a 21-point power
+grid, with a \SI{1}{\percent} capacity margin and a \
+um{100} yuan/kWh
+terminal penalty. It applies the first power and recomputes at the next
+observation. The forecast is the public day profile; the battery state is
+the observation, not the simulator truth.
+
+\paragraph{Two-stage stochastic planner.} The first stage chooses base power;
+the second stage activates reserves under scenarios. Prices are multiplied
+by a log-normal block factor ($\sigma=0.12$) and AGC is perturbed by
+$\sigma=0.15$. The same energy-grid dynamic program minimizes a
+scenario-weighted cost plus a CVaR term on the worst \SI{40}{\percent} of
+scenario costs. A risk-neutral version uses the mean only.
+
+\paragraph{SAC.} The policy outputs three values in $[-1,1]$ that are mapped
+to base power, upward reserve, and downward reserve inside the current
+control interval \cite{haarnoja2018sac}. Twin quantile critics output eight
+quantiles of the return distribution \cite{dabney2018distributional}. The
+critic loss is quantile Huber; the actor maximizes
+$(1-\beta)\mathbb{E}[Q]+\beta\mathrm{CVaR}_{0.25}(Q)$ plus entropy, where
+the CVaR term follows \cite{rockafellar2000optimization}. A Lagrangian
+multiplier $\lambda$ penalizes daily aging cost above a budget
+\cite{altman1999constrained},
+\begin{equation}
+r^{\mathrm{aug}}_k=r_k-\lambda\,c^{\mathrm{age}}_k,\qquad
+\lambda\leftarrow\max\{0,\lambda+\eta(\mathrm{age}-\mathrm{budget})\}.
+\end{equation}
+The safety layer and the departure guard remain active for every action, so
+the comparison is about decisions inside the same feasible set.
+
+\paragraph{Metrics.} We report daily reward (negative cost), energy cost,
+aging cost, reserve revenue, departure shortfall, mean and minimum SOH, RMS
+voltage error, and branch loading. Reserve settlement follows the 15-minute
+product; second-level frequency control is outside this model
+\cite{rebours2007survey}. For risk we report the lower-tail CVaR of
+daily reward across seeds or scenarios. SOH loss is in percentage points;
+energy is AC-side unless marked DC.

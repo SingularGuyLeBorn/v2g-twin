@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>电池数字孪生与 V2G 调度系统 · 技术说明</title>
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['$','$'],['\\(','\\)']], displayMath: [['$$','$$'],['\\[','\\]']] },
+  svg: { fontCache: 'global' }
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.js" async></script>
+<style>
+:root{
+  --bg:#f7f7f5; --card:#fff; --ink:#1a1a1a; --muted:#5c5c5c; --line:#e5e5e0;
+  --blue:#185fa5; --blue-bg:#e6f1fb; --blue-d:#0c447c;
+  --teal:#0f6e56; --teal-bg:#e1f5ee; --teal-d:#085041;
+  --amber:#854f0b; --amber-bg:#faeeda; --amber-d:#633806;
+  --red:#a32d2d; --red-bg:#fcebeb;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.9;font-size:16px;}
+.wrap{max-width:940px;margin:0 auto;padding:40px 28px 100px;}
+header.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:36px 40px;margin-bottom:24px;}
+header.doc h1{font-size:25px;font-weight:600;margin:0 0 10px;line-height:1.4;}
+header.doc .sub{color:var(--muted);font-size:15px;}
+header.doc .meta{color:var(--muted);font-size:13px;margin-top:12px;}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 26px;margin-bottom:10px;}
+.toc strong{display:block;margin-bottom:6px;}
+.toc a{color:var(--blue);text-decoration:none;display:block;padding:3px 0;font-size:14.5px;}
+.toc a:hover{text-decoration:underline;}
+h2{font-size:22px;font-weight:600;margin:52px 0 16px;padding-left:14px;border-left:5px solid var(--blue);}
+h3{font-size:17.5px;font-weight:600;margin:30px 0 10px;}
+p{margin:10px 0;}
+ul,ol{margin:8px 0;padding-left:26px;}
+li{margin:6px 0;}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 26px;margin:16px 0;}
+.formula{background:#fbfbf9;border:1px solid var(--line);border-radius:10px;padding:10px 20px;margin:14px 0;overflow-x:auto;text-align:center;}
+.note{background:var(--amber-bg);border-left:4px solid var(--amber);padding:14px 20px;border-radius:0 8px 8px 0;margin:18px 0;color:var(--amber-d);}
+.note strong{color:var(--amber-d);}
+.def{background:var(--blue-bg);border-left:4px solid var(--blue);padding:14px 20px;border-radius:0 8px 8px 0;margin:18px 0;color:var(--blue-d);}
+.def strong{color:var(--blue-d);}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin:18px 0;}
+.flow .box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px;}
+.flow .arrow{color:var(--muted);font-size:16px;}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:14px 0;background:var(--card);}
+th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top;}
+th{background:#f2f2ef;font-weight:600;}
+code{background:#f2f2ef;border-radius:4px;padding:1px 5px;font-size:14px;}
+.footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;}
+@media print{body{background:#fff}.card,header.doc,.toc,.formula,.note,.def{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <h1>电池数字孪生与 V2G 调度系统</h1>
+  <div class="sub">从车端测量到配电网闭环的完整链路 · 技术说明</div>
+  <div class="meta">版本 2026-11-26 · 标“示例”的数字只说明量级，不是实测结果</div>
+</header>
+
+<div class="toc">
+  <strong>目录</strong>
+  <a href="#s0">0. 一句话描述</a>
+  <a href="#s1">1. 符号与口径</a>
+  <a href="#s2">2. 术语表</a>
+  <a href="#s3">3. 系统里有哪几个对象</a>
+  <a href="#s4">4. 用一辆车走一遍</a>
+  <a href="#s5">5. 各模块的计算细节</a>
+  <a href="#s6">6. 闭环和保护</a>
+  <a href="#s7">7. 哪些是定的，哪些还没定</a>
+  <a href="#s8">8. 关键公式汇总</a>
+</div>
+
+<h2 id="s0">0. 一句话描述</h2>
+<div class="card">
+<p>每辆电动车有一个电池状态估计与寿命计算模块（本文称“孪生”）。它把电池当前能充多少、能放多少、每用一度电会损失多少寿命，换算成功率区间、能量区间和一个价格，交给聚合器。聚合器把上千辆车叠加成一个可调功率范围。深度强化学习在这个范围内决定各区的充放电功率，配电网潮流算出电压和线路负载并反馈越限信息。执行后的电流又改变电池的 SOC、温度和寿命，下一时刻的区间和价格随之变化。</p>
+</div>
+
+<h2 id="s1">1. 符号与口径</h2>
+
+<h3>1.1 电池能量与 SOC</h3>
+<div class="card">
+<ul>
+<li><strong>额定能量 $E_{\rm nom}$</strong>：新电池在标准条件下能放出的能量，本文取 60 kWh。</li>
+<li><strong>健康状态 $h$（SOH）</strong>：当前可用容量与额定容量之比。0.95 表示还剩 95%。本文用小数，95% 写作 0.95。</li>
+<li><strong>当前可用容量</strong> $Q_{\rm avail}=E_{\rm nom}\cdot h$。例：$60\times0.95=57$ kWh。</li>
+<li><strong>荷电状态 $z$（SOC）</strong>：当前储存的能量与 $Q_{\rm avail}$ 之比。例：存了 34.2 kWh，则 $z=34.2/57=0.60$。</li>
+</ul>
+<div class="formula">$$ e=E_{\rm nom}\cdot h\cdot z $$</div>
+<p>其中 $e$ 是电池当前储存的能量，单位 kWh。</p>
+<div class="note"><strong>口径警告：</strong>有些 BMS 把 SOC 定义在当前可用容量上，有些定义在额定容量上。本文统一用前者。若用后者，同样的 34.2 kWh 对应 $34.2/60=0.57$，后面所有数字都会变。</div>
+<p>SOC 不能直接测量。可测的是电流、端电压、温度；SOC 是估计量。</p>
+</div>
+
+<h3>1.2 功率与能量口径</h3>
+<div class="card">
+<ul>
+<li>$p$：充电桩交流端口的功率，单位 kW。$p\gt 0$ 表示从电网取电（充电），$p\lt 0$ 表示向电网送电（放电）。</li>
+<li><strong>电池直流端功率</strong>：充电时 $P_{\rm dc}=p\cdot\eta_c$；放电时 $P_{\rm dc}=p/\eta_d$。本文取 $\eta_c=\eta_d=0.95$。</li>
+<li><strong>电池吞吐</strong> $E_{\rm abs}=\int |P_{\rm dc}|\,dt$，单位 kWh。充 1 kWh 再放 1 kWh，记 2 kWh 吞吐。老化代价按这个口径算。</li>
+<li>电费和潮流按交流端口 $p$ 算；两套口径不能混。</li>
+</ul>
+</div>
+
+<h3>1.3 时间与损伤口径</h3>
+<div class="card">
+<ul>
+<li>调度步长 $\Delta=15$ min $=0.25$ h；状态估计采样 1 s；SOH 按天发布。</li>
+<li>SOH 损伤用<strong>百分点</strong>：从 95% 到 94% 是损失 1 个百分点，不是 1%。</li>
+<li><strong>日历老化</strong>：电池静置也会老化，按小时计。<strong>循环老化</strong>：按吞吐量计。</li>
+</ul>
+</div>
+
+<h3>1.4 主要符号</h3>
+<table>
+<tr><th>符号</th><th>含义</th><th>单位</th></tr>
+<tr><td>$z$</td><td>SOC，当前储能 / 当前可用容量</td><td>0–1</td></tr>
+<tr><td>$h$</td><td>SOH，当前可用容量 / 额定容量</td><td>0–1</td></tr>
+<tr><td>$v_p$</td><td>极化电压，电流引起的内部滞后电压</td><td>V</td></tr>
+<tr><td>$R_0$</td><td>欧姆内阻</td><td>Ω</td></tr>
+<tr><td>$R_p,\ C_p$</td><td>极化电阻、极化电容</td><td>Ω, F</td></tr>
+<tr><td>$T$</td><td>电池温度</td><td>°C</td></tr>
+<tr><td>$p$</td><td>充电桩交流端口功率，正充负放</td><td>kW</td></tr>
+<tr><td>$e$</td><td>电池当前储能</td><td>kWh</td></tr>
+<tr><td>$c_{\rm deg}$</td><td>老化代价，每 kWh 吞吐折多少钱</td><td>元/kWh</td></tr>
+<tr><td>$k_b$</td><td>$b$ 档每 kWh 吞吐造成的 SOH 损失</td><td>百分点/kWh</td></tr>
+<tr><td>$a_b$</td><td>$b$ 档每小时静置造成的 SOH 损失</td><td>百分点/h</td></tr>
+<tr><td>$V_{\rm loss}$</td><td>一个 SOH 百分点折多少钱</td><td>元/百分点</td></tr>
+<tr><td>$P_{\min},P_{\max}$</td><td>当前时段允许的最小、最大功率</td><td>kW</td></tr>
+<tr><td>$E_{\rm chg},E_{\rm dis}$</td><td>给定时域内最多可充、可放能量</td><td>kWh</td></tr>
+<tr><td>$P_z$</td><td>第 $z$ 个聚合区的总功率</td><td>kW</td></tr>
+<tr><td>$R_{\rm up},R_{\rm dn}$</td><td>上调、下调备用容量</td><td>kW</td></tr>
+</table>
+
+<h2 id="s2">2. 术语表</h2>
+
+<h3>2.1 电池本体</h3>
+<table>
+<tr><th style="width:24%">术语</th><th>解释</th></tr>
+<tr><td>BMS</td><td>电池管理系统。车上负责采集每串电池的电流、电压、温度，并执行限流、限压、保护。</td></tr>
+<tr><td>SOC</td><td>荷电状态，剩余电量占当前可用容量的比例。不是电压，不能直接测量。</td></tr>
+<tr><td>SOH</td><td>健康状态，当前可用容量占额定容量的比例。新电池为 1，报废阈值常取 0.8。</td></tr>
+<tr><td>OCV</td><td>开路电压。电池静置足够久、没有电流时的端电压，是 SOC 的函数。</td></tr>
+<tr><td>极化电压</td><td>有电流时，电池内部电化学滞后产生的附加压降；电流停止后会逐渐消失。</td></tr>
+<tr><td>欧姆内阻</td><td>电流通过电解液、极耳、连接件时产生的瞬时压降除以电流。</td></tr>
+<tr><td>ECM</td><td>等效电路模型。用内阻、RC 环节和 OCV 查表来近似电池端电压，本文用一阶 Thevenin 模型。</td></tr>
+<tr><td>安时积分</td><td>用电流乘时间累计电量，估计 SOC 的最基本方法；误差会随时间累积。</td></tr>
+<tr><td>C-rate</td><td>充放电倍率。1C 表示 1 小时把电充满或放完；60 kWh 电池的 1C 功率是 60 kW。</td></tr>
+<tr><td>截止电压</td><td>充电允许到达的最高电压，或放电允许到达的最低电压。</td></tr>
+<tr><td>恒压充电</td><td>充电到截止电压后，电压保持不变、电流逐渐下降的阶段。</td></tr>
+<tr><td>日历老化</td><td>电池静置时也会发生的老化，主要与温度、SOC 有关。</td></tr>
+<tr><td>循环老化</td><td>充放电吞吐造成的老化，主要与吞吐量、倍率、SOC 窗、温度有关。</td></tr>
+</table>
+
+<h3>2.2 估计与学习</h3>
+<table>
+<tr><th style="width:24%">术语</th><th>解释</th></tr>
+<tr><td>状态</td><td>随时间变化、不能直接测量、必须靠模型和观测推断的量。本文指 SOC、极化电压、温度、SOH。</td></tr>
+<tr><td>参数</td><td>变化很慢、可以事先标定或定期辨识的量。本文指额定容量、内阻、RC 参数、OCV 表、热容、热阻。</td></tr>
+<tr><td>卡尔曼滤波</td><td>一种递推估计方法：用模型预测下一时刻状态，再用实测值修正；预测和实测谁更不确定，就少信谁。</td></tr>
+<tr><td>EKF</td><td>扩展卡尔曼滤波。模型是非线性的（OCV 随 SOC 非线性），先在工作点线性化，再套卡尔曼滤波。</td></tr>
+<tr><td>PINN</td><td>物理信息神经网络。训练时在损失函数里加入物理约束（本文是退化速率方程和单调性），使网络在数据稀疏时仍受物理规律约束。</td></tr>
+<tr><td>HI</td><td>健康指标。从一次充电的电压、电流曲线中提取的统计量，本文共 16 个。</td></tr>
+<tr><td>分位数 P10/P50/P90</td><td>把一个分布的 10%、50%、90% 分位点取出来。用来概括车群里 SOC、SOH 的分布，而不是只看平均值。</td></tr>
+</table>
+
+<h3>2.3 调度、电网与强化学习</h3>
+<table>
+<tr><th style="width:24%">术语</th><th>解释</th></tr>
+<tr><td>柔性 / 可行功率集合</td><td>一辆车在未来一段时间内，所有满足电池、充电桩、离站要求的功率轨迹的集合。$P_{\min}$、$P_{\max}$ 是它当前时段的最小、最大功率。</td></tr>
+<tr><td>聚合器</td><td>把大量分散的电动车功率汇总成一个可调功率范围，代表它们参与电网调度或市场交易的中间主体。</td></tr>
+<tr><td>聚合可行域</td><td>各车可行功率集合的叠加。精确叠加是闵可夫斯基和，工程上用内近似。</td></tr>
+<tr><td>闵可夫斯基和</td><td>两个集合逐点相加得到的新集合。两辆车的功率范围相加，就是它们能共同提供的功率范围。</td></tr>
+<tr><td>内近似</td><td>用一个结构更简单、完全包含在真实可行域内部的集合来近似，保证近似结果一定可行。</td></tr>
+<tr><td>LinDistFlow</td><td>辐射状配电网的线性化潮流模型。用线性方程由节点注入功率算支路功率和节点电压，忽略网损。</td></tr>
+<tr><td>AGC</td><td>自动发电控制。电网调度下发的调频指令，要求在一定时间内增加或减少功率。</td></tr>
+<tr><td>备用</td><td>预留的快速增减功率能力。申报后，电网需要时必须能拿出来。</td></tr>
+<tr><td>调频</td><td>按 AGC 指令快速调整功率，维持电网频率。</td></tr>
+<tr><td>消纳</td><td>把光伏、风电发出的电用掉，减少弃光、弃风。</td></tr>
+<tr><td>DRL</td><td>深度强化学习。用神经网络表示策略，通过与环境反复交互、最大化长期奖励来学习决策。</td></tr>
+<tr><td>状态 / 动作 / 奖励</td><td>强化学习三要素：状态是决策时看到的信息；动作是做出的决策；奖励是执行后得到的即时分数。</td></tr>
+<tr><td>Actor</td><td>策略网络。输入状态，输出动作。</td></tr>
+<tr><td>Critic</td><td>价值网络。输入状态和动作，估计未来能拿到的长期回报，用来指导 Actor 改进。</td></tr>
+<tr><td>SAC</td><td>Soft Actor-Critic，一种连续动作强化学习算法。同时学策略和价值，并加入熵项鼓励探索。</td></tr>
+<tr><td>安全层 / 动作投影</td><td>在动作送进环境之前，把它修正到可行范围内（本文是各车柔性包络和配网限额的交集）。</td></tr>
+<tr><td>回放池</td><td>存放历史交互数据（状态、动作、奖励、下一状态）的缓冲区，训练时从中采样。</td></tr>
+<tr><td>目标网络</td><td>Critic 的一份延迟副本，用来计算训练目标，避免目标随网络更新而剧烈抖动。</td></tr>
+</table>
+
+<h2 id="s3">3. 系统里有哪几个对象</h2>
+<div class="card">
+<ol>
+<li><strong>车</strong>：BMS 采集电流、电压、温度；估计器算出 SOC、极化电压、SOH、内阻、温度；柔性计算模块把状态换成“未来一段时间允许的功率和能量范围”；同时给出当前的老化价格。</li>
+<li><strong>充电桩</strong>：提供功率上限、交流/直流变换效率、是否支持反向送电。</li>
+<li><strong>聚合器</strong>：把同一个配电网节点下所有车的功率范围叠加成一个区间，计算可申报的备用，维护一条“多要 1 kW 要用到多贵的电池”的边际价格曲线；收到上层指令后，把总功率分配到每辆车。</li>
+<li><strong>配电网</strong>：根据各节点注入功率算潮流，返回节点电压、支路负载率、变压器负载率；判断是否越限。</li>
+<li><strong>市场与调度</strong>：给出购电价格、售电价格、调频容量价格和 AGC 指令。</li>
+</ol>
+<div class="flow">
+  <div class="box">车端状态与包络</div><div class="arrow">→</div>
+  <div class="box">聚合器叠加</div><div class="arrow">→</div>
+  <div class="box">DRL 出动作</div><div class="arrow">→</div>
+  <div class="box">安全层投影</div><div class="arrow">→</div>
+  <div class="box">逐车分配</div>
+</div>
+<div class="flow">
+  <div class="box">车/桩执行</div><div class="arrow">→</div>
+  <div class="box">配电网潮流</div><div class="arrow">→</div>
+  <div class="box">电压/负载反馈</div><div class="arrow">→</div>
+  <div class="box">下一步状态</div>
+</div>
+</div>
+
+<h2 id="s4">4. 用一辆车走一遍</h2>
+
+<h3>4.1 场景</h3>
+<div class="card">
+<p>一条 33 节点馈线，三个聚合区接在 6、18、30 号节点，共 1000 辆车。调度步长 15 分钟。</p>
+<p>焦点车：额定能量 60 kWh，SOH 0.95，当前可用容量 57 kWh；18:00 插枪，SOC 0.60（存有 34.2 kWh）；19:15 离站；离站目标 SOC 0.80（45.6 kWh）；11 kW 双向桩；环境温度 25°C。除特别说明外，以下数字都是示例。</p>
+</div>
+
+<h3>4.2 18:00:00，采样与状态估计</h3>
+<div class="card">
+<p>BMS 每秒给一组电流 $I$、端电压 $U$、温度 $T$ 和时间戳。此时它测到 $I=30$ A、$U=395$ V、$T=25$°C。</p>
+<p>这里说的“状态”，指随时间变化、不能直接测量、必须靠模型和观测推断的量。SOC 和极化电压都是状态；内阻和容量是参数，变化慢，靠标定和定期辨识更新。</p>
+<p>估计器内部维护两个状态：$z$（SOC，当前储能占当前可用容量的比例）和 $v_p$（极化电压，电流通过电池内部时产生的滞后压降）。一步预测用安时积分和 RC 环节：</p>
+<div class="formula">$$ z^- = z - \frac{\eta I \delta}{3600\,Q_{\rm avail}} $$</div>
+<div class="formula">$$ v_p^- = a\,v_p + (1-a)R_p I,\qquad a=\exp\!\left(-\frac{\delta}{R_pC_p}\right) $$</div>
+<div class="formula">$$ \hat U = {\rm OCV}(z^-,T) - v_p^- - R_0 I $$</div>
+<p>第一行是“数电荷进出”，第二行是“极化电压按 RC 规律衰减并随电流增大”，第三行是“用开路电压减去内阻和极化压降，得到预测端电压”。然后用实测 $U$ 和预测 $\hat U$ 的差修正 $z$ 和 $v_p$；修正权重由预测方差和电压噪声方差决定。这套算法叫 EKF（扩展卡尔曼滤波）。</p>
+<p>输出：$z=0.600$、$v_p$、$T=25$°C、$R_0$，以及各自的方差。此时 $e=57\times0.600=34.2$ kWh。</p>
+</div>
+
+<h3>4.3 18:00，SOH 从哪来</h3>
+<div class="card">
+<p>$h=0.95$ 来自上一次合格满充。合格的条件是：充到截止电压，且恒压段电流从 0.5 A 降到 0.1 A（这是电芯口径，整包要按并联串数换算）。</p>
+<p>满足条件时，取截止电压以下最后 0.2 V 的电压窗和这段电流窗，各提取 8 个统计量（均值、标准差、峰度、偏度、累计电荷、持续时间、首尾斜率、曲线熵），共 16 维 HI，加循环序号，送入 PINN 的 $F$ 网络，输出 $h$。</p>
+<p>没有合格满充时，$h$ 不更新，只按日损伤推进，并报“上次观测时间”和不确定度。SOH 不是每 15 分钟算一次。</p>
+</div>
+
+<h3>4.4 18:00，计算柔性</h3>
+<div class="card">
+<p>目标 45.6 kWh，当前 34.2 kWh，缺口 11.4 kWh。离站还有 75 分钟。</p>
+<p>当前 15 分钟执行完，只剩 60 分钟；60 分钟最多补 $11\times1\times0.95=10.45$ kWh（电池侧）。所以当前这 15 分钟至少要补 $11.4-10.45=0.95$ kWh，折合交流侧 $0.95/0.95=1.0$ kWh，除以 0.25 h，得到 4 kW。</p>
+<p>上限由桩决定，为 11 kW；25°C、SOC 60% 时，单体电压、电流、温度都不先碰限；爬坡也不限。因此当前时段：</p>
+<div class="formula">$$ P_{\min}=+4\ {\rm kW},\qquad P_{\max}=+11\ {\rm kW} $$</div>
+<div class="formula">$$ E_{\rm chg}(75\,{\rm min})=11.4\ {\rm kWh},\qquad E_{\rm dis}(75\,{\rm min})=0 $$</div>
+<p>$E_{\rm dis}=0$ 是因为离站目标不允许净放电。如果离站时间是 4 小时后，剩余时间足够，$P_{\min}$ 会回到 $-11$ kW。</p>
+<p>这里的“柔性”，就是所有满足电池限值、桩限值、离站目标的功率轨迹的集合；$P_{\min}$、$P_{\max}$ 是这个集合在当前时段的最小、最大功率，$E_{\rm chg}$、$E_{\rm dis}$ 是它在给定时域内的最大净充、净放能量。它是算出来的，不是电池的固定参数。</p>
+</div>
+
+<h3>4.5 18:00，计算老化价格</h3>
+<div class="card">
+<p>按 25°C、SOC 60–65%、0.2C 查档，$k_b=5\times10^{-5}$ 百分点/kWh。取 $V_{\rm loss}=1000$ 元/百分点，则</p>
+<div class="formula">$$ c_{\rm deg}=V_{\rm loss}k_b=1000\times5\times10^{-5}=0.05\ {\rm 元/kWh} $$</div>
+<p>同一辆车如果在 35°C、SOC 85–90%、1C 充放，$k_b$ 可能到 $1.5\times10^{-4}$，$c_{\rm deg}=0.15$ 元/kWh。</p>
+<p>这个价格与 PINN 无关，来自同型号电芯的分档老化试验。PINN 只回答“现在 $h$ 是多少”，不回答“多放一度电会多老多少”。</p>
+</div>
+
+<h3>4.6 18:00，聚合</h3>
+<div class="card">
+<p>每个区把 300–1000 辆车的功率集合叠加。精确叠加是闵可夫斯基和：两辆车的功率范围相加，就是它们能共同提供的范围。工程上用内近似，即用一个更简单的盒或多面体从内部包住真实可行域，保证分配时一定可行。</p>
+<p>聚合器输出：区总功率范围 $P_{z,\min}$、$P_{z,\max}$；区可充、可放能量 $E_{{\rm chg},z}$、$E_{{\rm dis},z}$；可申报的备用 $R_{\rm up}$、$R_{\rm dn}$；以及一条边际老化价格曲线：区内车按 $c_{\rm deg}$ 从低到高排序，多要 1 kW，就用下一辆车的价格。</p>
+<p>这条曲线是 DRL 需要的。没有它，DRL 只知道“能充多少”，不知道“多充一点会用掉多贵的电池”。</p>
+</div>
+
+<h3>4.7 18:00，电网</h3>
+<div class="card">
+<p>三个区的交流侧功率注入 6、18、30 号节点。节点负荷和光伏出力已知。LinDistFlow 的计算顺序是：从叶节点向根节点累加支路功率，再从根节点向叶节点计算电压：</p>
+<div class="formula">$$ P_{ij}=p_j+\sum_{j\to m}P_{jm},\qquad Q_{ij}=q_j+\sum_{j\to m}Q_{jm} $$</div>
+<div class="formula">$$ v_j=v_i-2\left(r_{ij}P_{ij}+x_{ij}Q_{ij}\right) $$</div>
+<p>其中 $v_j=|U_j|^2$，是电压幅值的平方。算完得到每条支路负载率、最低/最高节点电压、主变负载率、站端净取电。</p>
+<p>如果某个区再增加功率会让电压越限，这个区的可行 $P_z$ 范围在送进 DRL 之前就被收紧。每 15 分钟返回一次这些量。电价和 AGC（自动发电控制，电网调频指令）是外部输入，不由潮流计算。</p>
+</div>
+
+<h3>4.8 18:00，DRL 决策</h3>
+<div class="card">
+<p>状态是 64 维：三个区各 16 维，加全网 16 维。</p>
+<ul>
+<li><strong>每区 16 维</strong>：SOC 和 SOH 的 P10/P50/P90（6 维）；$P_{\min}$、$P_{\max}$、$E_{\rm chg}$、$E_{\rm dis}$（4 维）；在线车数、未来一小时离站能量缺口（2 维）；充、放边际老化价（2 维）；上一步实际区功率、接入点电压（2 维）。</li>
+<li><strong>全网 16 维</strong>：最低/最高电压、最大支路/主变负载率（4 维）；负荷与光伏预测（2 维）；购/售电价、上/下备用价（4 维）；本计费周期峰值（1 维）；上时段 AGC 均值（1 维）；日内/周内正余弦时间编码（4 维）。</li>
+</ul>
+<p>Actor 输出 9 个原始动作：每区基础功率、向上备用、向下备用。安全层把动作投影到“聚合包络 ∩ 配网限额”。如果投影失败，先撤备用，再退到保底充电计划。分配器在区内按 $c_{\rm deg}$ 从低到高分配功率，同时保证每辆车不越包络、离站可达。</p>
+<p>焦点车分到 $+6$ kW。</p>
+</div>
+
+<h3>4.9 18:00–18:15，执行与结算</h3>
+<div class="card">
+<p>6 kW 交流充电 15 分钟，电池侧得到 $6\times0.25\times0.95=1.425$ kWh。</p>
+<ul>
+<li>储能：$34.2\to35.625$ kWh；</li>
+<li>SOC：$0.600\to0.625$；</li>
+<li>损伤：$k_b\times1.425+a_b\times0.25$（$a_b$ 是静置老化速率）；</li>
+<li>电网：按实际功率重算潮流，得到新的电压和负载率；</li>
+<li>奖励：电费 $+\,c_{\rm deg}\times1.425\,+\,$违约 $-$ 调频/消纳收益。这一步老化成本是 $0.05\times1.425\approx0.07$ 元。</li>
+</ul>
+</div>
+
+<h3>4.10 18:15，下一步</h3>
+<div class="card">
+<p>用实测 $z$、$v_p$、$T$ 和新电网状态重算包络。</p>
+<p>此时目标缺口是 $45.6-35.625=9.975$ kWh；当前 15 分钟之后只剩 45 分钟，45 分钟最多补 $10.45\times0.75=7.8375$ kWh。所以下一步至少要补 $9.975-7.8375=2.1375$ kWh（电池侧），折合交流侧 $2.25/0.25=9$ kW。</p>
+<p>包络从 $[4,11]$ 变成 $[9,11]$。时间越少、缺口越大，下界越高；到最后一刻，下界会顶到 11 kW。这就是“状态→柔性→调度”的快环：功率执行改变 SOC，SOC 改变下一时刻的柔性。</p>
+<p>如果离站目标定得低一些，缺口小，下界就可能是负的，车可以短时放电再补回来。下界的正负由剩余时间、剩余缺口和桩功率共同决定，不是固定值。</p>
+</div>
+
+<h3>4.11 19:15，离站</h3>
+<div class="card">
+<p>检查 SOC 是否达到 0.80。没达到记违约成本；达到就退出可调集合。行驶消耗从下次到站的 SOC 里扣。</p>
+<p>如果出行轨迹是历史回放，这一段只能体现“电网约束了车”，不能体现“电价改变了人的出行”。</p>
+</div>
+
+<h3>4.12 00:00，日结与慢环</h3>
+<div class="card">
+<p>当天各档损伤累加，得到 $D$（SOH 百分点）：</p>
+<div class="formula">$$ h_{\rm new}=h_{\rm old}-\frac{D}{100} $$</div>
+<p>如果当天有合格满充，用 PINN 的 $h$ 观测按可信度融合；没有就用预测值，并扩大不确定度。</p>
+<p>第二天 $Q_{\rm avail}=E_{\rm nom}h_{\rm new}$，包络里的能量上下限变小。功率上限是否变小，要看电流、电压、内阻、温度里谁先碰限，不能直接拿 11 kW 乘 SOH。</p>
+<p>跑满一年 35,040 步，比较四种策略的峰值、弃光、净成本、离站缺电和 SOH 损失，这是慢环。</p>
+</div>
+
+<h2 id="s5">5. 各模块的计算细节</h2>
+
+<h3>5.1 状态估计</h3>
+<div class="card">
+<p><strong>输入</strong>：电流 $I$、端电压 $U$、温度 $T$、时间戳；有单体遥测时加最高/最低单体电压。</p>
+<p><strong>状态</strong>：$z$（SOC）、$v_p$（极化电压）。<strong>参数</strong>：$Q_{\rm avail}$、$R_0$、$R_p$、$C_p$、OCV 表、热容、热阻。</p>
+<p><strong>预测</strong>（每个采样周期 $\delta$）：</p>
+<div class="formula">$$ z^-=z-\frac{\eta I\delta}{3600\,Q_{\rm avail}} $$</div>
+<div class="formula">$$ v_p^-=a v_p+(1-a)R_pI,\qquad a=\exp\!\left(-\frac{\delta}{R_pC_p}\right) $$</div>
+<div class="formula">$$ \hat U={\rm OCV}(z^-,T)-v_p^--R_0I $$</div>
+<p><strong>校正</strong>：令 $x=[z,v_p]^\top$，$A={\rm diag}(1,a)$，$H=[\partial{\rm OCV}/\partial z,\,-1]$。</p>
+<div class="formula">$$ P^-=APA^\top+W,\qquad K=P^-H^\top\left(HP^-H^\top+R_U\right)^{-1} $$</div>
+<div class="formula">$$ x=x^-+K(U-\hat U),\qquad P=(I-KH)P^-(I-KH)^\top+KR_UK^\top $$</div>
+<p>$W$ 是过程噪声协方差，$R_U$ 是电压测量噪声方差，$P$ 是状态协方差。EKF 之所以叫“扩展”，是因为 OCV 对 $z$ 是非线性的，要先在工作点求雅可比 $H$，再套线性卡尔曼滤波。</p>
+<p><strong>内阻</strong>：在电流阶跃前后、极化尚未来得及变化的短窗取 $R_{0,\rm obs}=-\Delta U/\Delta I$；按温度和 SOC 分档，剔除小阶跃和异常值，低通更新。</p>
+<p><strong>温度</strong>：集总热平衡 $C_{\rm th}\dot T=I^2R_0+v_p^2/R_p-(T-T_{\rm cool})/R_{\rm th}$，再用温度传感器校正。</p>
+<p><strong>频率</strong>：估计器 1 s；调度 900 s；SOH 只在合格满充时更新。</p>
+<p><strong>输出</strong>：$z$、$v_p$、$T$、$h$、$R_0$，以及各自方差、上次健康观测时间、数据质量标志。</p>
+</div>
+
+<h3>5.2 SOH 估计</h3>
+<div class="card">
+<p><strong>输入</strong>：一次合格满充的电压、电流曲线。</p>
+<p><strong>特征</strong>：截止电压以下最后 0.2 V 的电压窗，恒压段 0.5 A→0.1 A 的电流窗；每窗 8 个统计量（均值、标准差、峰度、偏度、累计电荷、持续时间、首尾斜率、曲线熵），共 16 维，加循环序号，共 17 维。</p>
+<p><strong>网络</strong>：$F$ 为 $17\to60\to60\to32\to32\to1$ 全连接，正弦激活，7,781 个参数；$G$ 为 $35\to60\to60\to1$，5,881 个参数。在线只跑 $F$。</p>
+<p><strong>损失</strong>：$\mathcal L=\mathcal L_{\rm data}+\alpha\mathcal L_{\rm PDE}+\beta\mathcal L_{\rm mono}$。原论文没有边界项 $\mathcal L_{\rm bc}$；如果项目要加，需要单独说明，不能写成原文配置。</p>
+<p><strong>精度</strong>（原文，387 颗电芯、310,705 个样本，6:2:2 留出电芯，10 次重复）：</p>
+<ul>
+<li>四个数据集平均 MAPE 分别为 $0.85\%$、$1.21\%$、$0.65\%$、$0.78\%$，等权平均 $0.87\%$。</li>
+<li>只用 1 颗训练：XJTU $1.41\%$、HUST $4.46\%$；用 4 颗：XJTU $0.56\%$、HUST $1.44\%$。</li>
+<li>跨数据集直接套用（source-only）RMSE 为 $3.47$–$20.08$ 个 SOH 百分点；用目标域 1 颗微调 $F$、冻结 $G$ 后为 $0.93$–$3.43$ 个百分点。</li>
+</ul>
+<p><strong>限制</strong>：公开代码按单颗电芯整份文件做 min–max 归一化，在线使用会引入未来信息；必须改成训练期冻结尺度、按时间因果复测。$0.87\%$ 是电芯实验口径，不能直接当作整包精度。</p>
+</div>
+
+<h3>5.3 柔性计算</h3>
+<div class="card">
+<p>对每辆已插枪的车，求未来到离站时段内的可行功率轨迹集合：</p>
+<div class="formula">$$ e_{k+1}=e_k+\Delta\left(\eta_c p_k^+-\frac{p_k^-}{\eta_d}\right) $$</div>
+<div class="formula">$$ E_{\rm nom}hz_{\min}\le e_k\le E_{\rm nom}hz_{\max},\qquad e_d\ge E_{\rm nom}hz_{\rm target} $$</div>
+<div class="formula">$$ |p_k-p_{k-1}|\le r\Delta $$</div>
+<p>此外还要满足单体电压、电流、温度、BMS 限功率和桩额定值。</p>
+<p><strong>算法</strong>：对候选 $p$，换算成电池端电流，用 ECM 和热模型向前检查整个指令时段的电压、电流、温度，再与桩限值取交集；可行 $p$ 的最小、最大值就是 $P_{\min}$、$P_{\max}$。$E_{\rm chg}(H)$、$E_{\rm dis}(H)$ 是给定时域 $H$ 内相对当前的最大净充、净放能量。</p>
+<p><strong>输出必须带时域和交直流口径</strong>。只报“可放电量 20 kWh”没有意义，必须说“未来 2 小时、交流侧、最多放 20 kWh”。</p>
+</div>
+
+<h3>5.4 老化计价</h3>
+<div class="card">
+<p><strong>日损伤</strong>：</p>
+<div class="formula">$$ D=\sum_b\left(a_b\Delta t_b+k_b\Delta E_{{\rm abs},b}\right)\quad[{\rm SOH\ 百分点}] $$</div>
+<p><strong>边际价格</strong>：</p>
+<div class="formula">$$ c_{\rm deg}=V_{\rm loss}k_b\quad[{\rm 元/kWh，电池侧}] $$</div>
+<p><strong>标定</strong>：同型号电芯按温度、平均 SOC 配对；静置组估 $a_b$；双向浅循环组改变 SOC 窗和倍率；定期做参考容量测试，用测试间容量差扣掉日历损伤，再对吞吐拟合 $k_b$。电芯转整包按额定能量归一。</p>
+<p><strong>日更新</strong>：$h^-=h_{\rm yesterday}-D/100$；有合格满充观测时，$h_{\rm today}=h^-+K_h(h_{\rm obs}-h^-)$；没有就按预测推进并扩大不确定度。</p>
+<p><strong>为什么不让 PINN 直接给 $c_{\rm deg}$</strong>：PINN 的输入是充电片段特征，不是可操纵的倍率、温度、SOC，求不出“改变动作带来的边际损伤”。老化价格必须由独立的分档损伤模型给。</p>
+</div>
+
+<h3>5.5 聚合</h3>
+<div class="card">
+<ul>
+<li>区总功率：$P_z=\sum_i p_i$（交流侧）。</li>
+<li>精确可行域：各车可行集的闵可夫斯基和。</li>
+<li>工程实现：保留能量、爬坡、离站约束的盒/多面体内近似，保证分配可行。</li>
+<li>备用：</li>
+</ul>
+<div class="formula">$$ R_{\rm up}\le P_z-P_{z,\min},\qquad R_{\rm dn}\le P_{z,\max}-P_z $$</div>
+<p>还要检查备用持续时间内电量是否够、激活后电网是否可行。</p>
+<ul>
+<li>边际价格曲线：按 $c_{\rm deg}$ 排序，输出“第 1 kW 到第 $N$ kW 分别对应哪辆车的 $c_{\rm deg}$”。</li>
+</ul>
+</div>
+
+<h3>5.6 配电网</h3>
+<div class="card">
+<p><strong>LinDistFlow</strong>（辐射状，忽略网损）：</p>
+<div class="formula">$$ P_{ij}=p_j+\sum_{j\to m}P_{jm},\qquad Q_{ij}=q_j+\sum_{j\to m}Q_{jm} $$</div>
+<div class="formula">$$ v_j=v_i-2\left(r_{ij}P_{ij}+x_{ij}Q_{ij}\right),\qquad v_j=|U_j|^2 $$</div>
+<p><strong>约束</strong>：</p>
+<div class="formula">$$ 0.95^2\le v_j\le1.05^2,\qquad P_{ij}^2+Q_{ij}^2\le S_{ij}^2,\qquad P_0^2+Q_0^2\le S_{\rm tr}^2 $$</div>
+<p><strong>反馈</strong>：节点电压、支路负载率、主变负载率、站端净取电，每 15 分钟一次。</p>
+<p><strong>注意</strong>：LinDistFlow 忽略损耗，重载和反送时要拿完整 AC 潮流复核；33 节点标准数据的支路额定容量栏为 0，需要另行设定载流量。</p>
+</div>
+
+<h3>5.7 DRL</h3>
+<div class="card">
+<p><strong>状态</strong>：64 维（三区各 16 维 + 全网 16 维，定义见 4.8）。</p>
+<p><strong>动作</strong>：9 维（三区 × 基础功率/上备用/下备用）。Actor 两层 256 单元 ReLU，输出均值和对数标准差，tanh 后映射到各区区间。</p>
+<p><strong>奖励</strong>：</p>
+<div class="formula">$$ r_t=-\left[C_{\rm grid}+\sum_i c_{{\rm deg},i}\Delta E_{{\rm abs},i}+C_{\rm viol}-B_{\rm freq}-B_{\rm RE}\right] $$</div>
+<p><strong>一步转移</strong>：动作 → 安全层投影 → 逐车分配 → 执行 → 更新 SOC/极化电压/温度/损伤 → 重算潮流 → 生成 $s_{t+1}$。</p>
+<p><strong>训练</strong>：SAC，双 critic，目标网络软更新，回放池；critic 目标</p>
+<div class="formula">$$ y=r+\gamma(1-d)\left[\min_j\bar Q_j(s',a')-\alpha\log\pi(a'|s')\right] $$</div>
+<p>actor 最小化 $\alpha\log\pi-\min Q$。投影算环境的一部分，训练时存的是投影后的实际动作。</p>
+<p><strong>安全层</strong>：把原始动作投影到“聚合包络 ∩ 配网限额”。投影失败先撤备用，再退保底充电；不靠给奖励加罚款来掩盖越限。</p>
+</div>
+
+<h2 id="s6">6. 闭环和保护</h2>
+<div class="card">
+<ul>
+<li><strong>快环（15 分钟）</strong>：执行功率 → SOC、极化电压、温度变化 → 下一刻 $P_{\min}$、$P_{\max}$ 变化。这一环是实的，仿真里每一步都能验证。</li>
+<li><strong>慢环（天/月）</strong>：日损伤 → SOH → 可用容量和能量上限变化。功率上限是否变化，取决于电流、电压、内阻、温度谁先碰限，不能直接拿额定功率乘 SOH。</li>
+<li><strong>硬保护</strong>：车端包络的投影。电池不允许的功率，调度器再想给也执行不了。</li>
+<li><strong>软保护</strong>：老化价格进奖励。同样允许的功率，优先用折寿便宜的车。</li>
+<li><strong>电网反馈的作用</strong>：改变电价、越限惩罚和可行注入范围，从而改变调度；它不直接限制电池，电池的硬边界在车端。</li>
+<li><strong>单向与双向</strong>：如果出行轨迹是历史回放，只能证明“电网约束了车”，不能证明“电价改变了人的出行”。跨日不重置 SOH，才能评估调度对电池的长期影响。</li>
+</ul>
+</div>
+
+<h2 id="s7">7. 哪些是定的，哪些还没定</h2>
+<div class="card">
+<h3 style="margin-top:6px">已经能落地</h3>
+<ul>
+<li>PINN4SOH 的 $F$ 网络：387 颗电芯、MAPE 0.87%，输入特征和网络结构有原文和公开代码。</li>
+<li>一阶 ECM + EKF 的 SOC/极化电压估计。</li>
+<li>LinDistFlow 的配电网计算。</li>
+<li>SAC + 动作投影的训练框架。</li>
+</ul>
+<h3>必须标定</h3>
+<ul>
+<li>$a_b$、$k_b$：分温度、SOC 窗、倍率的老化速率。</li>
+<li>$V_{\rm loss}$：一个 SOH 百分点折多少钱。</li>
+<li>没有这三项，只能报“老化价格敏感性”，不能报“延长寿命”。</li>
+</ul>
+<h3>必须验证</h3>
+<ul>
+<li>PINN 在 V2G 部分循环、双向充放工况上的外推能力。</li>
+<li>整包特征提取：0.5–0.1 A 是电芯口径，整包要换算；实际车辆满充到截止电压的比例也要统计。</li>
+<li>LinDistFlow 与完整 AC 潮流的偏差，尤其在重载和反送时。</li>
+<li>1000 辆车、一年 35,040 步的闭环仿真。</li>
+<li>调频的秒级跟踪：15 分钟步长只能定基线和备用，实际跟踪要秒级回放。</li>
+</ul>
+<div class="def">
+<strong>现在能说的话</strong>：这条链路可以完整实现，每个量都有明确来源，第一版仿真可以做出来。<br>
+<strong>现在不能说的话</strong>：延长寿命 X%、削峰 Y%、比某方法好 Z%，这些要等标定、全年仿真和强基线对比之后才有依据。
+</div>
+</div>
+
+<h2 id="s8">8. 关键公式汇总</h2>
+<table>
+<tr><th style="width:24%">用途</th><th>公式</th></tr>
+<tr><td>SOC 与能量</td><td>$e=E_{\rm nom}hz$</td></tr>
+<tr><td>安时积分</td><td>$z^-=z-\dfrac{\eta I\delta}{3600Q_{\rm avail}}$</td></tr>
+<tr><td>极化电压</td><td>$v_p^-=av_p+(1-a)R_pI,\quad a=\exp\!\left(-\dfrac{\delta}{R_pC_p}\right)$</td></tr>
+<tr><td>端电压</td><td>$\hat U={\rm OCV}(z^-,T)-v_p^--R_0I$</td></tr>
+<tr><td>EKF 增益</td><td>$K=P^-H^\top\left(HP^-H^\top+R_U\right)^{-1}$</td></tr>
+<tr><td>热平衡</td><td>$C_{\rm th}\dot T=I^2R_0+\dfrac{v_p^2}{R_p}-\dfrac{T-T_{\rm cool}}{R_{\rm th}}$</td></tr>
+<tr><td>日损伤</td><td>$D=\sum_b\left(a_b\Delta t_b+k_b\Delta E_{{\rm abs},b}\right)$</td></tr>
+<tr><td>老化价格</td><td>$c_{\rm deg}=V_{\rm loss}k_b$</td></tr>
+<tr><td>储能递推</td><td>$e_{k+1}=e_k+\Delta\left(\eta_cp_k^+-\dfrac{p_k^-}{\eta_d}\right)$</td></tr>
+<tr><td>离站约束</td><td>$e_d\ge E_{\rm nom}hz_{\rm target}$</td></tr>
+<tr><td>支路功率</td><td>$P_{ij}=p_j+\sum_{j\to m}P_{jm}$</td></tr>
+<tr><td>节点电压</td><td>$v_j=v_i-2\left(r_{ij}P_{ij}+x_{ij}Q_{ij}\right)$</td></tr>
+<tr><td>奖励</td><td>$r_t=-\left[C_{\rm grid}+\sum_i c_{{\rm deg},i}\Delta E_{{\rm abs},i}+C_{\rm viol}-B_{\rm freq}-B_{\rm RE}\right]$</td></tr>
+<tr><td>SAC 目标</td><td>$y=r+\gamma(1-d)\left[\min_j\bar Q_j(s',a')-\alpha\log\pi(a'|s')\right]$</td></tr>
+<tr><td>SOH 日更新</td><td>$h_{\rm new}=h_{\rm old}-\dfrac{D}{100}$</td></tr>
+</table>
+
+<div class="footer">
+技术说明 · 2026-11-26 · 公式由 MathJax 排版，请用浏览器打开 · 示例数字只说明流程，不是实测结果
+</div>
+
+</div>
+</body>
+</html>

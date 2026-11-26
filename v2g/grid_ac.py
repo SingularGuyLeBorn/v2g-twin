@@ -1,0 +1,61 @@
+"""辐射状配电网的 AC 潮流复核（前推回代）。
+
+LinDistFlow 用于优化，最终要核对 AC 电压。这里用同一套 case33 参数做
+前推回代，只用于验证和报告，不替换优化里的线性潮流。
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass
+class ACResult:
+    v_pu: np.ndarray
+    iterations: int
+    converged: bool
+    max_voltage_error: float
+
+
+def solve_ac(case, p_zone_kw=0.0, load_mult=1.0, pv_kw=0.0,
+             tol=1e-9, max_iter=80) -> ACResult:
+    """用恒功率负荷做前推回代，返回节点电压幅值（p.u.）。"""
+    n = case.n_bus
+    p = case.bus_p_kw * load_mult / 1000.0 / case.base_mva
+    q = case.bus_q_kvar * load_mult / 1000.0 / case.base_mva
+    p[case.zone_idx] += p_zone_kw / 1000.0 / case.base_mva
+    p[case.zone_idx] -= pv_kw / 1000.0 / case.base_mva
+
+    z = np.array([br.r_pu + 1j * br.x_pu for br in case.branches])
+    v = np.ones(n, dtype=complex)
+    converged = False
+    iterations = 0
+    for iterations in range(1, max_iter + 1):
+        s = p + 1j * q
+        i_load = np.conj(s / v)
+        i_branch = np.zeros(len(case.branches), dtype=complex)
+        for bi in case.reverse_order:
+            j = case.branches[bi].to_bus - 1
+            child_sum = sum(i_branch[cb] for cb in case.children[j])
+            i_branch[bi] = i_load[j] + child_sum
+
+        v_new = np.ones(n, dtype=complex)
+        for bi in case.branch_order:
+            i = case.branches[bi].from_bus - 1
+            j = case.branches[bi].to_bus - 1
+            v_new[j] = v_new[i] - z[bi] * i_branch[bi]
+
+        error = float(np.max(np.abs(v_new - v)))
+        v = v_new
+        if error < tol:
+            converged = True
+            break
+
+    v_mag = np.abs(v)
+    lin = case.solve(p_zone_kw=p_zone_kw, load_mult=load_mult, pv_kw=pv_kw)
+    return ACResult(
+        v_pu=v_mag,
+        iterations=iterations,
+        converged=converged,
+        max_voltage_error=float(np.max(np.abs(v_mag - lin.v_pu))),
+    )

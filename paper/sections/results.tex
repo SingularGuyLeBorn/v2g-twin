@@ -1,0 +1,296 @@
+\section{Results}
+\label{sec:results}
+
+\subsection{SOH observation}
+
+Table~\ref{tab:pinn} reports held-out accuracy on the six XJTU cells. The
+PINN improves over an identically structured multilayer perceptron by
+\
+um{0.07} percentage points and over linear regression by more than an
+order of magnitude. The absolute error is small enough for a one-day
+observer, but the per-cell range (0.512--1.752\%) already shows that a single
+mean is not a safety certificate.
+
+\begin{table}[t]
+\centering
+\caption{SOH estimation on six held-out XJTU cells (MAPE).}
+\label{tab:pinn}
+\begin{tabular}{lc}
+\toprule
+Model & MAPE (\%) \\
+\midrule
+PINN (F network, sine activations) & \textbf{1.042} \\
+MLP, same structure, data loss only & 1.113 \\
+Linear regression & 16.847 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In closed loop, 24 sessions from the held-out cells are replayed at four
+cycle positions (10/35/60/85\%). The session MAPE is \SI{1.069}{\percent}.
+Table~\ref{tab:observer} compares the PINN observer with a fully observed
+observer on the same 20 vehicles. The initial mean absolute error is
+\
+um{0.85} SOH points, but the worst session is \
+um{5.36} points; the
+mean is pulled down by the majority of sessions near \SI{1}{\percent}.
+The one-day reward difference is \
+um{0.09} yuan. This is not evidence that
+SOH is unimportant: the rule scales its target energy by the SOH estimate,
+so a one-day bias is largely absorbed by the target. The 30-day experiment
+below is the relevant test.
+
+\begin{table}[t]
+\centering
+\caption{Closed-loop SOH observation (seed 0, 20 vehicles, one day).}
+\label{tab:observer}
+\begin{tabular}{lcccc}
+\toprule
+Observer & Initial MAE & Initial max & Final MAE & Reward \\
+ & (points) & (points) & (points) & (yuan) \\
+\midrule
+PINN session & 0.850 & 5.36 & 0.850 & $-431.69$ \\
+Fully observed & 0 & 0 & 0 & $-431.78$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/closed_loop.png}
+\caption{Default closed loop (seed 0, 20 vehicles): zone power and price,
+voltage band, and mean SOC. The rule keeps the minimum voltage above the
+\
+um{0.94} per-unit limit and meets the departure targets.}
+\label{fig:closed}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/soh_tracking.png}
+\caption{PINN session observer in closed loop. The left panel compares the
+true mean SOH, the PINN estimate, and a fully observed estimate; the right
+panel shows the per-vehicle initial error, whose worst case is
+\
+um{5.36} points.}
+\label{fig:pinn_track}
+\end{figure}
+
+\subsection{Health envelope versus constant-efficiency box}
+
+Table~\ref{tab:attribution} is the central ablation. With MPC, the health
+envelope improves mean reward from $-432.0$ to $-378.3$ yuan and reduces
+aging cost from 221.6 to 189.3 yuan. Replacing the binned damage price by a
+single linear price under the same health envelope removes most of the gain
+($-438.3$ yuan), so the result is not only the SOH-dependent capacity but the
+state-dependent marginal damage price. Under the rule, the box is slightly
+better ($-437.7$ versus $-447.4$), because the rule does not use the
+envelope's interior. Under SAC, the difference is small and changes sign
+($-407.8$ health versus $-400.6$ box): a 60-episode agent trained on one-day
+episodes does not reliably exploit the state dependence. The 2$\times$2
+therefore separates two effects that are often conflated: the envelope is
+valuable to a model-based optimizer, and a small learned controller is not a
+substitute for that optimizer.
+
+The five-seed paired differences qualify the claim. MPC health minus box is
+$+\num{53.8}$ yuan with a 95\% confidence interval of
+$[-32.2,+139.7]$; the interval includes zero. The binned-minus-linear
+comparison under the same health envelope is $+\num{60.1}$ with
+$[+3.4,+116.8]$, which excludes zero. SAC health minus box is
+$-\num{7.2}$ with $[-20.9,+6.4]$. With five seeds, the health-versus-box
+mean is directional, not statistically significant; the linear-price
+ablation is the stronger evidence for the mechanism.
+
+\begin{table}[t]
+\centering
+\caption{$2\times2$ attribution and linear-price ablation (5 seeds, 20
+vehicles, one day). CVaR is the lower \SI{20}{\percent} tail of daily
+reward. Shortfall is the sum over seeds.}
+\label{tab:attribution}
+\begin{tabular}{lrrrr}
+\toprule
+Arm & Reward mean & CVaR$_{0.2}$ & Aging cost & Shortfall \\
+ & (yuan) & (yuan) & (yuan) & (kWh) \\
+\midrule
+MPC, health, binned & $\mathbf{-378.3}$ & $-405.9$ & 189.3 & 0.069 \\
+MPC, box, linear & $-432.0$ & $-494.9$ & 221.6 & 0.140 \\
+MPC, health, linear & $-438.3$ & $-471.4$ & 220.7 & 0.000 \\
+Rule, health, binned & $-447.4$ & $-498.2$ & 236.0 & 0.000 \\
+Rule, box, linear & $-437.7$ & $-495.4$ & 231.9 & 0.000 \\
+SAC, health, binned & $-407.8$ & $-441.9$ & 217.6 & 0.033 \\
+SAC, box, linear & $-400.6$ & $-441.6$ & 211.7 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/attribution.png}
+\caption{$2\times2$ attribution. Left: mean and standard deviation of daily
+reward over five seeds. Right: mean aging cost. The health envelope helps
+MPC and the linear-price ablation removes most of the gain.}
+\label{fig:attribution}
+\end{figure}
+
+\subsection{Multi-day and seasonal degradation}
+
+Table~\ref{tab:multiday} carries SOH and cumulative damage across 30 days.
+On the scenario day, MPC with the health envelope loses \
+um{0.239} SOH
+points versus \
+um{0.328} for the box, and earns \
+um{2995} yuan more over
+the month. On the 30-day public window (June 2015 OPSD load and price,
+Open-Meteo Dublin weather, ST-EVCDP arrival shape), the health-aware MPC
+loses \
+um{0.210} points versus \
+um{0.230} for the box and earns
+\
+um{1126} yuan more. The absolute degradation is small because the V2G
+current is about 0.14C, far below the 2C/3C XJTU accelerated cells; the
+ranking, not the absolute life, is the result.
+
+\begin{table}[t]
+\centering
+\caption{30-day cross-day SOH. Scenario day repeats the default profile;
+seasonal case uses 30 consecutive public days.}
+\label{tab:multiday}
+\begin{tabular}{llrrr}
+\toprule
+Case & Arm & Reward sum & SOH loss & Shortfall \\
+ & & (yuan) & (points) & (kWh) \\
+\midrule
+Scenario & MPC health & $\mathbf{-9864}$ & 0.239 & 0.437 \\
+Scenario & MPC box & $-12859$ & 0.328 & 0.000 \\
+Scenario & Rule health & $-14141$ & 0.373 & 0.000 \\
+Scenario & Rule box & $-14016$ & 0.375 & 0.000 \\
+Seasonal & MPC health & $\mathbf{-5440}$ & 0.210 & 0.138 \\
+Seasonal & MPC box & $-6566$ & 0.230 & 0.000 \\
+Seasonal & Rule health & $-7243$ & 0.257 & 0.009 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/soh.png}
+\caption{Thirty-day cross-day SOH and daily aging cost for the scenario
+case. The health-aware MPC keeps a higher mean SOH and a lower daily aging
+cost than the constant-efficiency box.}
+\label{fig:multiday}
+\end{figure}
+
+\subsection{Stochastic and risk-sensitive dispatch}
+
+Table~\ref{tab:stochastic} evaluates four planners on five perturbed test
+days drawn with a different seed from the forecast scenarios. The stochastic
+risk-neutral planner improves mean reward over deterministic MPC
+($-359.3$ versus $-364.0$ yuan) and improves the lower tail
+($-396.2$ versus $-426.5$ yuan). The CVaR-weighted planner is more
+conservative: its mean is slightly worse and its tail does not improve on
+these five days. We report this negative result rather than tuning the risk
+weight on the test set.
+
+\begin{table}[t]
+\centering
+\caption{Out-of-sample planning under perturbed prices and AGC (12 runs:
+5 test days $\times$ 2 EV seeds).}
+\label{tab:stochastic}
+\begin{tabular}{lrrr}
+\toprule
+Planner & Reward mean & CVaR$_{0.2}$ & Aging cost \\
+ & (yuan) & (yuan) & (yuan) \\
+\midrule
+Rule & $-475.0$ & $-524.2$ & 248.4 \\
+Deterministic MPC & $-364.0$ & $-426.5$ & 185.4 \\
+Stochastic, risk-neutral & $\mathbf{-359.3}$ & $\mathbf{-396.2}$ & 170.4 \\
+Stochastic, CVaR weight 0.6 & $-364.2$ & $-402.6$ & 172.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:risk} compares SAC variants. The CVaR actor does not improve
+the measured tail; the Lagrangian variant with an aging budget of
+\
+um{200} yuan raises the multiplier to 0.68, reduces mean aging cost to
+211.6 yuan, and gives the best mean and tail in this set. The result is a
+constraint effect, not a risk-preference effect: the multiplier acts on the
+aging budget, while the CVaR weight acts on the return quantiles and is too
+weak at this training budget.
+
+\begin{table}[t]
+\centering
+\caption{SAC risk variants (60 training episodes, 5 evaluation seeds).}
+\label{tab:risk}
+\begin{tabular}{lrrrr}
+\toprule
+Variant & Reward mean & CVaR$_{0.2}$ & Aging cost & Shortfall \\
+ & (yuan) & (yuan) & (yuan) & (kWh) \\
+\midrule
+Risk-neutral & $-407.8$ & $-441.9$ & 217.6 & 0.033 \\
+CVaR weight 1.0 & $-405.2$ & $-444.2$ & 219.0 & 0.037 \\
+Lagrangian, budget 200 & $\mathbf{-401.3}$ & $\mathbf{-435.3}$ & 211.6 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Public-data case}
+
+Table~\ref{tab:public} runs the public day and fleet. MPC has the best mean
+but a \SI{1.15}{kWh} shortfall over five seeds; SAC and the rule meet the
+targets. The shortfall is a real result of a just-in-time controller on a
+public arrival pattern with short dwell, not a numerical artifact: the
+safety layer protects the current step, but a vehicle that is held at zero
+for too long can still enter the ramp-limited region. This is the main
+reason we do not claim a hard departure guarantee for MPC.
+
+\begin{table}[t]
+\centering
+\caption{Public-data case (OPSD load and price, Open-Meteo weather,
+ST-EVCDP arrivals; 5 seeds).}
+\label{tab:public}
+\begin{tabular}{lrrr}
+\toprule
+Policy & Reward mean & Aging cost & Shortfall \\
+ & (yuan) & (yuan) & (kWh) \\
+\midrule
+Rule & $-256.1$ & 175.9 & 0.00 \\
+MPC & $\mathbf{-214.3}$ & 141.0 & 1.15 \\
+SAC & $-246.1$ & 178.8 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/tracking.png}
+\caption{The first 10 minutes of the \SI{4}{\second} AGC replay. The
+command (solid) and the ramp-limited fleet response (dashed) diverge; the
+normalized RMS error is about 0.38 of the declared reserve.}
+\label{fig:agc}
+\end{figure}
+
+\subsection{Network, thermal, and second-level boundary}
+
+Placing vehicles at buses 6, 18, and 30 with the same aggregate dispatch
+raises the five-seed mean minimum voltage from 0.9480 to 0.9522 per unit and
+keeps the violation penalty at zero; the aggregate reward is unchanged
+because the controller does not optimize per bus. This is a placement check, not a
+multi-zone controller. The thermal model raises the peak cell temperature to
+\SI{34.97}{\celsius} on the scenario day, increases aging cost from 256.2 to
+274.0 yuan, and does not trigger the \SI{40}{\celsius} derating threshold.
+A stress run with the ambient profile shifted by \SI{+12}{\celsius} reaches
+\SI{43.3}{\celsius}, derates power in 36 steps to as low as 0.34 of the
+nameplate limit, raises aging cost to 282.0 yuan, and still meets all
+departure targets. Twelve operating points are rechecked with AC power flow; the
+maximum difference from LinDistFlow is \
+um{0.0012} per unit.
+
+The \SI{4}{\second} AGC replay is the negative boundary. The rule and MPC
+declare 15-minute reserve capacities of about \SI{20}{kW}, while the fleet
+ramp is \SI{0.089}{kW/s}. On the synthetic signal, the normalized RMS
+tracking error is 0.388 for the rule and 0.378 for MPC, and the saturation
+fraction is 0.312 and 0.294. The 15-minute declaration is not a second-level
+frequency-regulation product. We keep the result as a constraint on claims:
+the economic dispatch results above are valid for 15-minute energy and
+reserve settlement, not for frequency containment.

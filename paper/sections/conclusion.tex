@@ -1,0 +1,24 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+A battery digital twin is useful for V2G dispatch only when the controller
+uses the state dependence it provides. We built the chain from a measured
+PINN SOH observer through a backward-reachable flexibility envelope to a
+joint power--reserve safety layer and a 33-bus network, and tested the chain
+by ablation rather than by adding innovations. The PINN reaches
+\SI{1.042}{\percent} MAPE on six held-out XJTU cells. The health envelope
+improves MPC reward by \
+um{54} yuan per day and reduces 30-day SOH loss
+from \
+um{0.328} to \
+um{0.239} points; a linear damage price removes most
+of the gain. A small SAC agent improves on the rule but does not reliably
+exploit the envelope. The 30-day public window preserves the ranking with a
+smaller margin. A \SI{4}{\second} AGC replay shows that the 15-minute
+reserve declaration is not a second-level frequency-regulation product.
+
+The next steps are measured rather than architectural: a paired V2G bench
+aging test with held-out dispatch trajectories, online health-indicator
+extraction from partial cycles, a recursive departure-feasibility layer, and
+a multi-zone controller that optimizes per-bus injections instead of
+checking a single aggregate dispatch.

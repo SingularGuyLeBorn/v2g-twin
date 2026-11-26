@@ -1,0 +1,4 @@
+# 训练端依赖；运行端只用 numpy 推理（v2g/pinn.py）。
+# CPU wheel：Windows/Linux 都从 PyTorch CPU 源安装。
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.4.1+cpu

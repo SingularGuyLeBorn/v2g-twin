@@ -1,0 +1,70 @@
+\section{Introduction}
+
+Electric vehicles can provide short-term flexibility to distribution
+networks, but every delivered kilowatt-hour also cycles the battery. The
+vehicle-to-grid (V2G) literature has therefore moved from feasibility
+studies \cite{kempton2005vehicle,clement2010impact,sortomme2011optimal} to
+degradation-aware dispatch. The common model remains a constant-efficiency power box: a fixed
+state-of-charge (SOC) window, a fixed charger limit, and a constant cost per
+kilowatt-hour of throughput. This representation is convenient, but it
+cannot express two facts that matter for a fleet: the feasible power set
+shrinks as the battery ages, and the marginal damage of a kilowatt-hour
+depends on SOC, temperature, and current.
+
+Battery digital twins provide the missing state. Equivalent-circuit models
+with extended Kalman filters (EKF) estimate SOC in real time; physics-informed
+neural networks (PINN) can observe state of health (SOH) from charging
+features \cite{wang2024pinn}; and lumped thermal models bound power when the
+cell temperature approaches its limit. What is less clear is whether these
+states change dispatch decisions enough to justify the additional
+instrumentation, and whether the change survives the choice of controller.
+A health-aware envelope that is ignored by a rule or by an under-trained
+reinforcement-learning agent is not evidence that health awareness matters.
+
+This paper builds the full chain and tests it by ablation rather than by
+claiming a new controller. The chain is: a one-resistance equivalent circuit
+with EKF; a PINN4SOH observer trained on the XJTU cells; a binned damage
+model calibrated from the same cells; a backward-reachable flexibility
+envelope over the remaining dwell; an aggregator with a joint power--reserve
+safety layer; an IEEE 33-bus LinDistFlow network with an AC backward-forward
+check; and four dispatch options (rule, receding-horizon MPC, two-stage
+stochastic planning, and distributional SAC with CVaR critics and a
+Lagrangian aging budget). The empirical question is a $2\times 2$: does a
+health-dependent envelope beat a constant-efficiency box, and does a
+model-based controller exploit the difference more reliably than a learned
+one?
+
+The contributions are:
+\begin{enumerate}
+\item A measured-validated SOH observation path. A PINN trained on 18 XJTU
+cells reaches \SI{1.042}{\percent} MAPE on six held-out cells and is used
+as a session-level observer in closed loop, with a mean initial error of
+\
+um{0.85} SOH percentage points. The network runs in NumPy at deployment;
+torch is only a training dependency.
+\item A state-dependent flexibility envelope and a safety layer. The
+envelope is a backward-reachable power set over the remaining dwell, not two
+constants. The safety layer projects the requested base power, upward
+reserve, and downward reserve onto the joint feasible set, and forces full
+charging when a departure target enters the ramp-limited region.
+\item A controlled attribution. We compare health envelope versus
+constant-efficiency box under rule, MPC, and SAC, and separately replace the
+binned damage price by a single linear price. The health envelope improves
+MPC reward by \
+um{54} yuan over the box and reduces 30-day SOH loss from
+\
+um{0.328} to \
+um{0.239} points; a small SAC agent does not reproduce
+the gain.
+\item An honest boundary. A \SI{4}{\second} synthetic AGC replay gives a
+normalized RMS tracking error of \
+um{0.38} for 15-minute reserve
+declarations, so we do not claim frequency-regulation performance. The
+public-data case uses OPSD load and day-ahead price, Open-Meteo weather, and
+ST-EVCDP arrival shapes; scenario columns remain labelled as scenario.
+\end{enumerate}
+
+Section~\ref{sec:method} describes the twin, envelope, grid, and controllers.
+Section~\ref{sec:setup} lists data and metrics. Section~\ref{sec:results}
+reports the ablation and robustness checks. Section~\ref{sec:discussion}
+states what the evidence does and does not support.

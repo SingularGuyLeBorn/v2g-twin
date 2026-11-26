@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+results*/
+
+.pytest_cache/
+.DS_Store
+Thumbs.db
+
+# Nature 全量电池数据（92 MB，本地保留，不进版本库）
+data/nature2024/
+

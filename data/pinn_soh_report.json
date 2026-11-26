@@ -1,0 +1,65 @@
+{
+  "dataset": "XJTU 24 cells (PINN4SOH preprocessed CSV)",
+  "train_cells": [
+    "2C_battery-2",
+    "2C_battery-3",
+    "2C_battery-4",
+    "2C_battery-6",
+    "2C_battery-7",
+    "2C_battery-8",
+    "3C_battery-2",
+    "3C_battery-3",
+    "3C_battery-4",
+    "3C_battery-6",
+    "3C_battery-7",
+    "3C_battery-8",
+    "R2.5_battery-2",
+    "R2.5_battery-3",
+    "R2.5_battery-4",
+    "R2.5_battery-6",
+    "R2.5_battery-7",
+    "R2.5_battery-8"
+  ],
+  "test_cells": [
+    "2C_battery-1",
+    "2C_battery-5",
+    "3C_battery-1",
+    "3C_battery-5",
+    "R2.5_battery-1",
+    "R2.5_battery-5"
+  ],
+  "rows_train": 7379,
+  "epochs": 150,
+  "alpha": 0.01,
+  "beta": 0.01,
+  "seed": 0,
+  "pinn_mape": 1.041776,
+  "mlp_mape": 1.112989,
+  "linear_mape": 16.847284,
+  "pinn_per_cell": {
+    "2C_battery-1": 1.7523,
+    "2C_battery-5": 0.512,
+    "3C_battery-1": 0.8204,
+    "3C_battery-5": 1.2789,
+    "R2.5_battery-1": 0.7956,
+    "R2.5_battery-5": 1.1873
+  },
+  "mlp_per_cell": {
+    "2C_battery-1": 1.338,
+    "2C_battery-5": 0.6281,
+    "3C_battery-1": 0.7865,
+    "3C_battery-5": 1.0971,
+    "R2.5_battery-1": 1.0723,
+    "R2.5_battery-5": 1.5306
+  },
+  "linear_per_cell": {
+    "2C_battery-1": 14.0397,
+    "2C_battery-5": 26.051,
+    "3C_battery-1": 11.7536,
+    "3C_battery-5": 8.3907,
+    "R2.5_battery-1": 25.3348,
+    "R2.5_battery-5": 10.1283
+  },
+  "final_loss": 6.781e-05,
+  "torch": "2.4.1+cpu"
+}
