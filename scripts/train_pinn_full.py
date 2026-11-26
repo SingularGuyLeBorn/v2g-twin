@@ -144,8 +144,9 @@ def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed):
             u = F(torch.cat([xb, tb], dim=1))
             ones = torch.ones_like(u)
             du_dt = torch.autograd.grad(u, tb, grad_outputs=ones,
-                                        create_graph=True)[0]
-            du_dx = torch.autograd.grad(u, xb, grad_outputs=ones)[0]
+                                        create_graph=True, retain_graph=True)[0]
+            du_dx = torch.autograd.grad(u, xb, grad_outputs=ones,
+                                        retain_graph=True)[0]
             g = G(torch.cat([tb, xb, u, du_dt, du_dx], dim=1))
             loss = (torch.mean((u - yb) ** 2)
                     + alpha * torch.mean((du_dt - g) ** 2)
@@ -259,8 +260,8 @@ def main():
     mlp_mape, mlp_per = evaluate(mlp_predict, cells, test_names,
                                  feat_mean, feat_std, t_max)
 
-    design = np.concatenate([x.numpy(), t.numpy()], axis=1)
-    coef = np.linalg.lstsq(design, y.numpy(), rcond=None)[0]
+    design = np.concatenate([x.cpu().numpy(), t.cpu().numpy()], axis=1)
+    coef = np.linalg.lstsq(design, y.cpu().numpy(), rcond=None)[0]
 
     def linear_predict(arr):
         return (arr @ coef).ravel()
