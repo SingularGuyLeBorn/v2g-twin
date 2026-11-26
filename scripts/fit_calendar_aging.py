@@ -39,6 +39,8 @@ def load_data():
                 "soc": float(row["SOC"]),
                 "temp_c": float(row["Temperature"]),
                 "chem": row["Cell_chemistry"],
+                "cell_type": row["Cell_type"].strip(),
+                "comment": row.get("Comment", ""),
             }
 
     rows = []
@@ -73,6 +75,8 @@ def load_data():
             "soc": meta[cell_id]["soc"],
             "temp_c": meta[cell_id]["temp_c"],
             "chem": meta[cell_id]["chem"],
+            "cell_type": meta[cell_id]["cell_type"],
+            "temp_band": "hot>=60C" if meta[cell_id]["temp_c"] >= 60 else "norm<60C",
             "days": np.array(days),
             "loss_pct": loss,
         })
@@ -138,6 +142,21 @@ def main():
             fits[chem]["cells"], fits[chem]["points"],
             fits[chem]["fit"]["r2"], fits[chem]["fit"]["rmse_pct"]))
 
+    # 按型号与温区进一步细分（解决 LCO/NCA 内部型号混杂导致的 R² 偏低）
+    by_sub = {}
+    for r in rows:
+        key = f"{r['chem']}|{r['cell_type']}|{r['temp_band']}"
+        by_sub.setdefault(key, []).append(r)
+
+    sub_fits = {}
+    for key in sorted(by_sub):
+        if len(by_sub[key]) < 4:
+            continue
+        sub_fits[key] = fit_group(by_sub[key])
+        print("sub", key, "cells=%d r2=%.4f rmse=%.3f" % (
+            sub_fits[key]["cells"], sub_fits[key]["fit"]["r2"],
+            sub_fits[key]["fit"]["rmse_pct"]))
+
     # 另外给一个不分化学体系的总拟合作为对照。
     overall = fit_group(rows)
     print("overall", "r2=%.4f rmse=%.3f" % (
@@ -148,8 +167,9 @@ def main():
         "source": "https://osf.io/ju325/ ; https://github.com/viveklam/Joule-Decade-Calendar-Aging",
         "model": "L = A25 * exp(-Ea/R*(1/T_K - 1/298.15)) * (SOC/100)^beta * t^alpha",
         "units": {"L": "SOH percentage points", "t": "days", "T": "degC"},
-        "strategy": "按化学体系分开拟合（阶梯化：先分后合）",
+        "strategy": "按化学体系及型号/温区细分拟合（阶梯化：先分后合）",
         "by_chemistry": fits,
+        "by_subgroup": sub_fits,
         "overall": overall,
         "conversion": {
             "rate_per_day_pct": "dL/dt = A25 * exp(...) * (SOC/100)^beta * alpha * t^(alpha-1)",

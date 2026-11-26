@@ -22,6 +22,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt scipy
       - run: pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
-      - run: python -m unittest tests.test_sac tests.test_pinn
+      - run: python -m unittest discover -s tests

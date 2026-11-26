@@ -182,3 +182,20 @@ PINN 留出电芯 MAPE 1.042%；会话观测器闭环；2×2 归因；30 天与�
 .venv/Scripts/python.exe -m v2g --policy rule --seed 0 --out results/verify
 .venv/Scripts/python.exe scripts/train_pinn_full.py --epochs 15
 ```
+
+## 阶梯化全栈扩展与 7 项改进（B / T / G / D）
+
+在保持原有 baseline 接口与 103 项测试 100% 向后兼容的基础上，已完成四大家族方法与 7 项针对性改进：
+
+- **统一契约**：[contracts.py](v2g/contracts.py) · [CONTRACTS.md](docs/CONTRACTS.md)
+- **电池侧（B0–B4 + Imp-1/2/3）**：[BATTERY_LAYERS.md](docs/BATTERY_LAYERS.md)
+  - **Imp-1 (`PG-Mamba`)**：[mamba_soh.py](v2g/mamba_soh.py) / [train_b2_pg_mamba.py](scripts/train_b2_pg_mamba.py) — 387 电芯留出 MAPE **1.224%**（优于 Transformer 1.425% / MLP-Seq 1.458% / CNN-1D 1.715% / B1 1.941%），训练提速 **5.09×**
+  - **Imp-2（跨化学体系迁移）**：[train_b4_transfer.py](scripts/train_b4_transfer.py) — 3–5 颗少样本物理仿射校准将未见 TJU 体系误差压至 **3.69% / 2.65%**
+  - **Imp-3（状态依赖日历老化）**：[calendar_aging.py](v2g/calendar_aging.py) — 细分型号/温区 $R^2$ **0.92–0.99** 并接入 `V2GEnv(..., calendar_aging=True)`
+- **交通侧（T0–T3 + Imp-7）**：[traffic.py](v2g/traffic.py) · [TRAFFIC_LAYERS.md](docs/TRAFFIC_LAYERS.md)
+  - **Imp-7（双人群耦合）**：区分刚性通勤车延迟启充与弹性社会车出行/站位迁移，串联 T2 Wardrop 均衡与 T3 CTM 路网
+- **调度求解器 / 启发式 / DRL（G 层 + Imp-4/5/6）**：[OPTIMIZATION_AND_RL.md](docs/OPTIMIZATION_AND_RL.md)
+  - **Imp-4 (`Rolling-MILP`)**：[solvers.py](v2g/solvers.py) / [run_solvers.py](scripts/run_solvers.py) — HiGHS 分段健康滚动 MILP，5 种子均值 **-290.73**（零缺口，超越 DP-MPC -378.27）
+  - **Imp-5 (`Memetic-PSODE`)**：[heuristics.py](v2g/heuristics.py) / [run_heuristics.py](scripts/run_heuristics.py) — 物理先验+混合进化精修，5 种子均值 **-336.87**（优于 DE/PSO/GA/CEM/SA）
+  - **Imp-6 (`ShieldedWarmSAC`)**：[rl_algos.py](v2g/rl_algos.py) / [run_g3_rl.py](scripts/run_g3_rl.py) — 平滑护盾+专家预热+域随机化拉格朗日 SAC，5 种子均值 **-273.92**（老化最低 158.15、零缺口）
+- **阶梯合并与挖掘（D 层）**：[run_staged_merge.py](scripts/run_staged_merge.py) · [STAGED_MERGE.md](docs/STAGED_MERGE.md) — `S0→S5` 合并、2×2 交互归因、经济-寿命 Pareto 前沿与电价/热应力敏感性

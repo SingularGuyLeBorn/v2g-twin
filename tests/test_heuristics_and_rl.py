@@ -1,0 +1,60 @@
+import unittest
+
+try:
+    import torch  # noqa: F401
+    HAS_TORCH = True
+except ImportError:
+    HAS_TORCH = False
+
+from v2g.env import V2GEnv
+from v2g.experiments import run_episode
+from v2g.heuristics import train_de, train_ga, train_memetic_health_psode, train_pso, train_sa
+
+
+class TestHeuristicsAndRL(unittest.TestCase):
+    def test_heuristics_smoke(self):
+        for fn in (
+            lambda e: train_pso(e, seed=0, pop_size=4, iters=2),
+            lambda e: train_ga(e, seed=0, pop_size=4, generations=2),
+            lambda e: train_de(e, seed=0, pop_size=4, generations=2),
+            lambda e: train_sa(e, seed=0, steps=6),
+            lambda e: train_memetic_health_psode(e, seed=0, pop_size=4, iters=2),
+        ):
+            env = V2GEnv(seed=0, n_ev=6)
+            pol, curve = fn(env)
+            self.assertGreater(len(curve), 0)
+            ev = V2GEnv(seed=0, n_ev=6)
+            run_episode(ev, pol)
+            self.assertEqual(len(ev.history), 96)
+
+    @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
+    def test_rl_algos_smoke(self):
+        from v2g.rl_algos import (
+            train_ddpg,
+            train_hrl,
+            train_ppo,
+            train_qrdqn,
+            train_sac_full,
+            train_shielded_warm_sac,
+            train_td3,
+        )
+
+        for fn in (
+            lambda e: train_sac_full(e, episodes=2, seed=0, device="cpu"),
+            lambda e: train_ppo(e, episodes=2, seed=0, device="cpu"),
+            lambda e: train_td3(e, episodes=2, seed=0, device="cpu"),
+            lambda e: train_ddpg(e, episodes=2, seed=0, device="cpu"),
+            lambda e: train_qrdqn(e, episodes=2, seed=0, device="cpu"),
+            lambda e: train_hrl(e, episodes=2, seed=0, device="cpu"),
+            lambda e: train_shielded_warm_sac(e, episodes=2, seed=0, device="cpu"),
+        ):
+            env = V2GEnv(seed=0, n_ev=6)
+            pol, hist = fn(env)
+            self.assertEqual(len(hist), 2)
+            ev = V2GEnv(seed=0, n_ev=6)
+            run_episode(ev, pol)
+            self.assertEqual(len(ev.history), 96)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,11 +4,12 @@ __pycache__/
 .venv/
 venv/
 results*/
+swanlog/
 
 .pytest_cache/
 .DS_Store
 Thumbs.db
 
-# Nature È«Á¿µç³ØÊı¾İ£¨92 MB£¬±¾µØ±£Áô£¬²»½ø°æ±¾¿â£©
+# Nature å…¨é‡ç”µæ± æ•°æ®ï¼ˆ92 MBï¼Œæœ¬åœ°ä¿ç•™ï¼Œä¸è¿›ç‰ˆæœ¬åº“ï¼‰
 data/nature2024/
 

@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 
 from .agg import aggregate, allocate, marginal_price
+from .calendar_aging import CalendarAgingModel
+from .contracts import TrafficRequest
 from .data_check import validate_data
 from .flex import flex_box, is_present
 from .grid import Case33, load_case33
@@ -25,6 +27,7 @@ from .model import (
 )
 from .safety import project_action
 from .soh import SohObserver
+from .traffic import generate_traffic_fleet
 from .twin import (
     damage_step,
     dc_power,
@@ -166,7 +169,9 @@ class V2GEnv:
                  soh_observer: SohObserver = None, soh_sessions=None,
                  health_envelope: bool = True,
                  aging_price: str = "binned", public: bool = False,
-                 thermal: bool = False, zone_buses=(18,)):
+                 thermal: bool = False, zone_buses=(18,),
+                 calendar_aging: bool = False, chemistry: str = "NMC",
+                 age_days: float = 365.0, traffic_layer: str = "T0"):
         validate_data(data_dir)
         self.seed = int(seed)
         self.soh_observer = soh_observer or SohObserver()
@@ -178,6 +183,12 @@ class V2GEnv:
         self.aging_price = aging_price
         self.params = BatteryParams()
         self.aging = AgingParams()
+        self.calendar_aging = bool(calendar_aging)
+        self.chemistry = str(chemistry)
+        self.calendar_model = (
+            CalendarAgingModel(chemistry=self.chemistry, age_days=age_days)
+            if self.calendar_aging else None
+        )
         # 线性老化价：所有 SOC 用同一个 k_mid，用于归因对照。
         self.aging_linear = replace(
             self.aging,
@@ -191,18 +202,35 @@ class V2GEnv:
             raise ValueError("至少需要一个分区节点")
         self.grid: Case33 = load_case33(data_dir, zone_buses=self.zone_buses)
         self.public = bool(public)
+        self.traffic_layer = str(traffic_layer).upper()
+        self.traffic_response = None
         self.day: DayProfile = load_day(
             data_dir, "day_public.csv" if self.public else "day.csv"
         )
         if self.public:
             self.fleet = load_fleet(data_dir)
+            if len(self.zone_buses) > 1:
+                self.fleet = [
+                    replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
+                    for i, ev in enumerate(self.fleet)
+                ]
+        elif self.traffic_layer != "T0":
+            t_req = TrafficRequest(
+                n_ev=n_ev,
+                seed=self.seed,
+                zone_buses=self.zone_buses,
+                price_buy=tuple(self.day.price_buy),
+                base_price_buy=tuple(self.day.price_buy),
+            )
+            self.traffic_response = generate_traffic_fleet(self.traffic_layer, t_req)
+            self.fleet = self.traffic_response.fleet
         else:
             self.fleet = make_fleet(n_ev=n_ev, seed=self.seed)
-        if len(self.zone_buses) > 1:
-            self.fleet = [
-                replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
-                for i, ev in enumerate(self.fleet)
-            ]
+            if len(self.zone_buses) > 1:
+                self.fleet = [
+                    replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
+                    for i, ev in enumerate(self.fleet)
+                ]
         self.n_ev = len(self.fleet)
         self.k = 0
         self.rng = None
@@ -432,6 +460,13 @@ class V2GEnv:
                 return True
         return False
 
+    def _step_aging_params(self, z: float, temp_c: float) -> AgingParams:
+        """启用 B3 时将常数日历项替换为状态依赖 Arrhenius 速率，否则返回原 AgingParams。"""
+        if self.calendar_model is None:
+            return self.aging
+        a_cal = self.calendar_model.rate_pct_per_hour(z, temp_c)
+        return replace(self.aging, a_low=a_cal, a_mid=a_cal, a_high=a_cal)
+
     def _estimated_damage(self, ev, p_ac, z_hat, z_next, h_est, k):
         """控制侧一步损伤估计，百分点。
 
@@ -444,12 +479,14 @@ class V2GEnv:
             delta_e = min(delta_e, max(0.0, (1.0 - z_hat) * q_kwh))
         else:
             delta_e = max(delta_e, -z_hat * q_kwh)
+        temp_k = float(self.day.temp_c[k])
+        z_mid = 0.5 * (z_hat + z_next)
         dmg, _ = damage_step(
-            0.5 * (z_hat + z_next),
+            z_mid,
             delta_e,
-            self.aging,
+            self._step_aging_params(z_mid, temp_k),
             DT_H,
-            float(self.day.temp_c[k]),
+            temp_k,
         )
         return dmg
 
@@ -504,7 +541,7 @@ class V2GEnv:
                 self.states[i],
                 p_ac,
                 self.params,
-                self.aging,
+                self._step_aging_params(self.states[i].z, self.states[i].temp_c if self.thermal else ambient),
                 self.rng,
                 temp_c=ambient,
                 thermal=self.thermal,
