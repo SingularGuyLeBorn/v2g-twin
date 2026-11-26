@@ -120,9 +120,9 @@ def main():
     tr_full = V2GEnv(
         seed=0, n_ev=20, soh_observer=mamba_obs, soh_sessions=seq_sessions,
         calendar_aging=True, chemistry="NMC", traffic_layer="T3",
-        zone_buses=(6, 18, 30),
+        zone_buses=(6, 18, 30), reward_shaping=True,
     )
-    warm_sac_pol, _ = train_shielded_warm_sac(tr_full, episodes=100, seed=0, device="cuda")
+    warm_sac_pol, _ = train_shielded_warm_sac(tr_full, episodes=150, seed=0, device="cuda")
     stages["S5: B2+B3+T3+ShieldedWarmSAC(Imp-6)"] = eval_stage(
         lambda s: V2GEnv(seed=s, n_ev=20, soh_observer=mamba_obs,
                          soh_sessions=seq_sessions, calendar_aging=True,
@@ -214,12 +214,13 @@ def main():
         "sub_reports_summary": {
             "b2_pg_mamba": _load_opt("results/b2_pg_mamba/report.json"),
             "b4_transfer": _load_opt("results/b4_transfer/report.json").get("methods", {}),
-            "g_solvers": {k: {kk: vv for kk, vv in v.items() if kk != "per_seed"}
+            "g_solvers": {k: {kk: vv for kk, vv in v.items() if kk not in ("per_seed", "per_eval")}
                           for k, v in _load_opt("results/g_solvers/report.json").items()},
-            "g_heuristics": {k: {kk: vv for kk, vv in v.items() if kk != "per_seed"}
+            "g_heuristics": {k: {kk: vv for kk, vv in v.items() if kk not in ("per_seed", "per_eval")}
                              for k, v in _load_opt("results/g_heuristics/report.json").items()},
-            "g3_rl": {k: {kk: vv for kk, vv in v.items() if kk != "per_seed"}
+            "g3_rl": {k: {kk: vv for kk, vv in v.items() if kk not in ("per_seed", "per_eval")}
                       for k, v in _load_opt("results/g3_rl/report.json").items()},
+            "stats_and_30d": _load_opt("results/stats_and_30d/report.json"),
         },
         "runtime_s": round(time.perf_counter() - t0, 2),
     }

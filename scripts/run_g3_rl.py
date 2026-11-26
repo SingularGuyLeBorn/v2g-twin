@@ -1,7 +1,10 @@
-"""G3：主流深度强化学习家族 GPU 充分训练与 5 种子对照脚本（含 Imp-6 改进）。
+"""G3：主流深度强化学习家族充分收敛多训练种子评测脚本（500 回合 × 3 训练种子 × 5 测试种子）。
 
-对比：SAC、PPO、TD3、DDPG、QR-DQN、HRL、ShieldedWarmSAC (Imp-6)。
-支持 ``--swanlab`` 把 7 种算法的训练曲线与 5 种子评测汇总直接上传 SwanLab。
+特性：
+1. 训练期启用 ``V2GEnv(..., reward_shaping=True)``（PBRS 势能塑形 + 负荷平滑）；
+2. 评测期严格在无塑形真实 ``V2GEnv(reward_shaping=False)`` 上以 5 个测试种子验证；
+3. 支持多种子统计（均值 ± std、CVaR₀.₂、老化成本、缺口），并自动上传至 SwanLab。
+
 输出：``results/g3_rl/report.json`` 与 ``results/g3_rl/rl_comparison.png``。
 """
 
@@ -33,19 +36,23 @@ from v2g.rl_algos import (  # noqa: E402
 
 
 def main():
-    p = argparse.ArgumentParser(description="G3: Multi-algo DRL benchmark on GPU")
-    p.add_argument("--episodes", type=int, default=140)
+    p = argparse.ArgumentParser(description="G3: Converged Multi-Seed DRL Suite on GPU")
+    p.add_argument("--episodes", type=int, default=500)
+    p.add_argument("--train-seeds", default="0,1,2")
     p.add_argument("--device", default="cuda", choices=["cpu", "cuda"])
     p.add_argument("--swanlab", action="store_true")
     p.add_argument("--swanlab-project", default="v2g-twin")
     args = p.parse_args()
+
+    train_seeds = [int(x) for x in args.train_seeds.split(",")]
+    eval_seeds = (0, 1, 2, 3, 4)
 
     swan = None
     if args.swanlab:
         import swanlab
         swanlab.init(
             project=args.swanlab_project,
-            experiment_name=f"g3_rl_suite_e{args.episodes}",
+            experiment_name=f"g3_rl_converged_e{args.episodes}_s{len(train_seeds)}",
             config=vars(args),
         )
         swan = swanlab
@@ -59,47 +66,58 @@ def main():
         ("HRL", train_hrl),
         ("ShieldedWarmSAC (Imp-6)", train_shielded_warm_sac),
     ]
-    eval_seeds = (0, 1, 2, 3, 4)
     report = {}
-    curves = {}
+    mean_curves = {}
 
     for name, trainer in algos:
-        tr_env = V2GEnv(seed=0, n_ev=20)
-        t0 = time.perf_counter()
-        policy, hist = trainer(tr_env, episodes=args.episodes, seed=0, device=args.device)
-        train_s = time.perf_counter() - t0
-        curves[name] = hist
+        all_rows = []
+        seed_curves = []
+        t_start = time.perf_counter()
+
+        for tr_s in train_seeds:
+            tr_env = V2GEnv(seed=tr_s, n_ev=20, reward_shaping=True)
+            policy, hist = trainer(
+                tr_env, episodes=args.episodes, seed=tr_s * 100, device=args.device
+            )
+            seed_curves.append(hist)
+            for ev_s in eval_seeds:
+                ev_env = V2GEnv(seed=ev_s, n_ev=20, reward_shaping=False)
+                t1 = time.perf_counter()
+                run_episode(ev_env, policy)
+                rt = time.perf_counter() - t1
+                row = summary_row(ev_env, name, ev_s, 20, 1.0, 1.0, 0.0, rt)
+                row["train_seed"] = tr_s
+                all_rows.append(row)
+
+        train_total_s = time.perf_counter() - t_start
+        mean_curve = np.mean(np.asarray(seed_curves, dtype=float), axis=0)
+        mean_curves[name] = mean_curve.tolist()
 
         if swan is not None:
             tag = name.split()[0].replace("-", "_")
-            for ep_i, val in enumerate(hist):
-                swan.log({f"train_reward/{tag}": float(val)}, step=ep_i + 1)
+            for ep_i in range(0, len(mean_curve), 5):
+                swan.log({f"train_reward_500/{tag}": float(mean_curve[ep_i])}, step=ep_i + 1)
 
-        rows = []
-        for s in eval_seeds:
-            ev_env = V2GEnv(seed=s, n_ev=20)
-            t1 = time.perf_counter()
-            run_episode(ev_env, policy)
-            rt = time.perf_counter() - t1
-            rows.append(summary_row(ev_env, name, s, 20, 1.0, 1.0, train_s, rt))
-
-        rewards = [r["reward"] for r in rows]
+        rewards = [r["reward"] for r in all_rows]
         report[name] = {
+            "episodes": args.episodes,
+            "train_seeds": train_seeds,
+            "n_eval_runs": len(all_rows),
             "reward_mean": round(float(np.mean(rewards)), 3),
             "reward_std": round(float(np.std(rewards)), 3),
             "cvar_02": round(cvar(rewards, 0.2), 3),
-            "aging_cost_mean": round(float(np.mean([r["aging_cost"] for r in rows])), 3),
-            "shortfall_sum": round(float(np.sum([r["shortfall_kwh"] for r in rows])), 4),
-            "train_s": round(train_s, 2),
-            "per_seed": rows,
+            "aging_cost_mean": round(float(np.mean([r["aging_cost"] for r in all_rows])), 3),
+            "shortfall_mean_kwh": round(float(np.mean([r["shortfall_kwh"] for r in all_rows])), 5),
+            "train_total_s": round(train_total_s, 2),
+            "per_eval": all_rows,
         }
-        print(name, {k: v for k, v in report[name].items() if k != "per_seed"}, flush=True)
+        print(name, {k: v for k, v in report[name].items() if k != "per_eval"}, flush=True)
         if swan is not None:
             tag = name.split()[0].replace("-", "_")
             swan.log({
-                f"eval_mean/{tag}": report[name]["reward_mean"],
-                f"eval_cvar/{tag}": report[name]["cvar_02"],
-                f"eval_aging/{tag}": report[name]["aging_cost_mean"],
+                f"eval500_mean/{tag}": report[name]["reward_mean"],
+                f"eval500_cvar/{tag}": report[name]["cvar_02"],
+                f"eval500_aging/{tag}": report[name]["aging_cost_mean"],
             })
 
     out_dir = REPO_ROOT / "results" / "g3_rl"
@@ -108,7 +126,7 @@ def main():
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.4))
+    fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.5))
     names = list(report.keys())
     means = [report[k]["reward_mean"] for k in names]
     stds = [report[k]["reward_std"] for k in names]
@@ -117,20 +135,19 @@ def main():
     axes[0].axhline(-378.26, color="#d97706", linestyle="--", label="DP-MPC (-378.26)")
     axes[0].set_xticks(range(len(names)))
     axes[0].set_xticklabels([n.replace(" ", "\n") for n in names], fontsize=8)
-    axes[0].set_ylabel("5-Seed Eval Reward (Yuan)")
-    axes[0].set_title("G3: Mainstream DRL Suite vs Imp-6")
+    axes[0].set_ylabel("Eval Reward (Yuan, 3 train × 5 test seeds)")
+    axes[0].set_title(f"G3: Converged DRL Suite ({args.episodes} ep × {len(train_seeds)} train seeds)")
     axes[0].legend(fontsize=8)
     axes[0].grid(axis="y", alpha=0.3)
 
-    for name, c in curves.items():
-        # 滑动平均平滑曲线
+    for name, c in mean_curves.items():
         arr = np.asarray(c, dtype=float)
-        win = min(10, len(arr))
+        win = min(20, len(arr))
         sm = np.convolve(arr, np.ones(win) / win, mode="valid")
         axes[1].plot(sm, label=name, linewidth=1.6)
     axes[1].set_xlabel("Training Episode")
-    axes[1].set_ylabel("Episode Reward (10-ep MA)")
-    axes[1].set_title("DRL Training Curves")
+    axes[1].set_ylabel("True Episode Reward (20-ep MA)")
+    axes[1].set_title("Converged DRL Learning Curves (Mean over Train Seeds)")
     axes[1].legend(fontsize=7.5)
     axes[1].grid(alpha=0.3)
 
@@ -140,7 +157,7 @@ def main():
 
     if swan is not None:
         swan.finish()
-    print("G3 DRL suite completed ->", out_dir, flush=True)
+    print("G3 Converged DRL suite completed ->", out_dir, flush=True)
 
 
 if __name__ == "__main__":

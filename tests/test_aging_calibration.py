@@ -26,7 +26,8 @@ class TestAgingCalibration(unittest.TestCase):
             self.assertGreater(float(row["loss_pct"]), -5.0)
 
     def test_fit_matches_aging_params(self):
-        fit = json.load(open(DATA_DIR / "aging_fit.json", encoding="utf-8"))
+        with open(DATA_DIR / "aging_fit.json", encoding="utf-8") as f:
+            fit = json.load(f)
         self.assertIn("XJTU", fit["dataset"])
         self.assertIn("10963339", fit["original_dataset"])
         self.assertEqual(len(fit["per_cell"]), 24)

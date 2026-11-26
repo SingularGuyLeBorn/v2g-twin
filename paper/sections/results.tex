@@ -4,9 +4,7 @@
 \subsection{SOH observation}
 
 Table~\ref{tab:pinn} reports held-out accuracy on the six XJTU cells. The
-PINN improves over an identically structured multilayer perceptron by
-\
-um{0.07} percentage points and over linear regression by more than an
+PINN improves over an identically structured multilayer perceptron by\num{0.07} percentage points and over linear regression by more than an
 order of magnitude. The absolute error is small enough for a one-day
 observer, but the per-cell range (0.512--1.752\%) already shows that a single
 mean is not a safety certificate.
@@ -29,13 +27,9 @@ Linear regression & 16.847 \\
 In closed loop, 24 sessions from the held-out cells are replayed at four
 cycle positions (10/35/60/85\%). The session MAPE is \SI{1.069}{\percent}.
 Table~\ref{tab:observer} compares the PINN observer with a fully observed
-observer on the same 20 vehicles. The initial mean absolute error is
-\
-um{0.85} SOH points, but the worst session is \
-um{5.36} points; the
+observer on the same 20 vehicles. The initial mean absolute error is\num{0.85} SOH points, but the worst session is \num{5.36} points; the
 mean is pulled down by the majority of sessions near \SI{1}{\percent}.
-The one-day reward difference is \
-um{0.09} yuan. This is not evidence that
+The one-day reward difference is \num{0.09} yuan. This is not evidence that
 SOH is unimportant: the rule scales its target energy by the SOH estimate,
 so a one-day bias is largely absorbed by the target. The 30-day experiment
 below is the relevant test.
@@ -59,9 +53,7 @@ Fully observed & 0 & 0 & 0 & $-431.78$ \\
 \centering
 \includegraphics[width=0.95\linewidth]{figures/closed_loop.png}
 \caption{Default closed loop (seed 0, 20 vehicles): zone power and price,
-voltage band, and mean SOC. The rule keeps the minimum voltage above the
-\
-um{0.94} per-unit limit and meets the departure targets.}
+voltage band, and mean SOC. The rule keeps the minimum voltage above the\num{0.94} per-unit limit and meets the departure targets.}
 \label{fig:closed}
 \end{figure}
 
@@ -70,9 +62,7 @@ um{0.94} per-unit limit and meets the departure targets.}
 \includegraphics[width=0.95\linewidth]{figures/soh_tracking.png}
 \caption{PINN session observer in closed loop. The left panel compares the
 true mean SOH, the PINN estimate, and a fully observed estimate; the right
-panel shows the per-vehicle initial error, whose worst case is
-\
-um{5.36} points.}
+panel shows the per-vehicle initial error, whose worst case is\num{5.36} points.}
 \label{fig:pinn_track}
 \end{figure}
 
@@ -135,18 +125,11 @@ MPC and the linear-price ablation removes most of the gain.}
 \subsection{Multi-day and seasonal degradation}
 
 Table~\ref{tab:multiday} carries SOH and cumulative damage across 30 days.
-On the scenario day, MPC with the health envelope loses \
-um{0.239} SOH
-points versus \
-um{0.328} for the box, and earns \
-um{2995} yuan more over
+On the scenario day, MPC with the health envelope loses \num{0.239} SOH
+points versus \num{0.328} for the box, and earns \num{2995} yuan more over
 the month. On the 30-day public window (June 2015 OPSD load and price,
 Open-Meteo Dublin weather, ST-EVCDP arrival shape), the health-aware MPC
-loses \
-um{0.210} points versus \
-um{0.230} for the box and earns
-\
-um{1126} yuan more. The absolute degradation is small because the V2G
+loses \num{0.210} points versus \num{0.230} for the box and earns\num{1126} yuan more. The absolute degradation is small because the V2G
 current is about 0.14C, far below the 2C/3C XJTU accelerated cells; the
 ranking, not the absolute life, is the result.
 
@@ -210,9 +193,7 @@ Stochastic, CVaR weight 0.6 & $-364.2$ & $-402.6$ & 172.0 \\
 \end{table}
 
 Table~\ref{tab:risk} compares SAC variants. The CVaR actor does not improve
-the measured tail; the Lagrangian variant with an aging budget of
-\
-um{200} yuan raises the multiplier to 0.68, reduces mean aging cost to
+the measured tail; the Lagrangian variant with an aging budget of\num{200} yuan raises the multiplier to 0.68, reduces mean aging cost to
 211.6 yuan, and gives the best mean and tail in this set. The result is a
 constraint effect, not a risk-preference effect: the multiplier acts on the
 aging budget, while the CVaR weight acts on the return quantiles and is too
@@ -283,8 +264,7 @@ A stress run with the ambient profile shifted by \SI{+12}{\celsius} reaches
 \SI{43.3}{\celsius}, derates power in 36 steps to as low as 0.34 of the
 nameplate limit, raises aging cost to 282.0 yuan, and still meets all
 departure targets. Twelve operating points are rechecked with AC power flow; the
-maximum difference from LinDistFlow is \
-um{0.0012} per unit.
+maximum difference from LinDistFlow is \num{0.0012} per unit.
 
 The \SI{4}{\second} AGC replay is the negative boundary. The rule and MPC
 declare 15-minute reserve capacities of about \SI{20}{kW}, while the fleet
@@ -294,3 +274,189 @@ fraction is 0.312 and 0.294. The 15-minute declaration is not a second-level
 frequency-regulation product. We keep the result as a constraint on claims:
 the economic dispatch results above are valid for 15-minute energy and
 reserve settlement, not for frequency containment.
+
+\subsection{Multi-chemistry sequence observer, calendar aging, and traffic layers}
+\label{sec:results_bt}
+
+Across 387 cells (MIT, HUST, XJTU, TJU), \texttt{PG-Mamba} achieves
+\SI{1.2235}{\percent} overall MAPE (MIT \SI{0.4198}{\percent}, XJTU
+\SI{1.2776}{\percent}, TJU \SI{1.5215}{\percent}, HUST \SI{1.6829}{\percent})
+versus \SI{1.3127}{\percent} for \texttt{Mamba-Pure}, while reducing
+non-monotonic prediction violations from \SI{41.39}{\percent} to
+\SI{37.37}{\percent} in \SI{92.79}{\second} (Fig.~\ref{fig:b2mamba}). When
+transferring to 130 held-out TJU NCA/NCM cells, zero-shot B1 PINN errors
+of \SI{11.55}{\percent} drop to \SI{3.69}{\percent} with three calibration
+cells and \SI{2.65}{\percent} with five cells (Fig.~\ref{fig:b4transfer}).
+Subgrouped Stanford calendar-aging fits reach $R^2=0.985$ (NMC) and
+$R^2=0.962$ (LFP), with subgroup fits at $R^2=0.92$--$0.99$. Under elastic
+traffic coupling (\texttt{T0}--\texttt{T3}; Fig.~\ref{fig:traffic}),
+high-price participation drops from \SI{100}{\percent} to \SI{85}{\percent},
+CTM road density rises from 6.67 to \SI{32.10}{veh/km}, and reference
+MPC reward declines from $-\num{309.89}$ (\texttt{T0}) to $-\num{428.95}$
+yuan/day (\texttt{T3}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/b2_mamba_comparison.png}
+\caption{Sequence SOH estimation across 387 cells (\texttt{PG-Mamba} vs
+baselines) over MIT, HUST, XJTU, and TJU datasets.}
+\label{fig:b2mamba}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\linewidth]{figures/b4_transfer_curve.png}
+\caption{Cross-chemistry few-shot adaptation curve on 130 held-out TJU cells.}
+\label{fig:b4transfer}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/traffic_profiles.png}
+\caption{Elastic EV arrival, queue delay, and road congestion across traffic
+coupling layers \texttt{T0}--\texttt{T3}.}
+\label{fig:traffic}
+\end{figure}
+
+\subsection{Four-family dispatch benchmark and 30-day significance tests}
+\label{sec:results_four_family}
+
+Table~\ref{tab:fourfamily} summarizes all 19 policies across the four
+algorithmic families alongside the \texttt{Oracle-MILP} bound
+($-\num{228.01}\pm\num{27.58}$ yuan/day). With full search budget
+(\texttt{pop}=24, 30 iterations), \texttt{CMA-ES} achieves
+$-\num{267.24}\pm\num{21.52}$ yuan/day (\SI{17.2}{\percent} gap), followed
+by \texttt{DE} ($-\num{271.10}$) and \texttt{PSO} ($-\num{277.24}$), while
+\texttt{NSGA-II} yields a three-point operational Pareto front spanning
+net costs of 89.76--120.43 yuan vs 0.00736--0.00763 SOH points
+(Fig.~\ref{fig:heuristics}). Among online zero-training controllers, HiGHS
+\texttt{Rolling-MILP} achieves $-\num{290.73}\pm\num{6.08}$ yuan/day
+(\SI{27.5}{\percent} gap) with zero departure shortfall and the lowest
+variance and tail risk ($\mathrm{CVaR}_{0.2}=-\num{298.81}$ yuan;
+Fig.~\ref{fig:solvers}). Across 500-episode, 3-seed GPU DRL runs
+(15 evaluations each; Fig.~\ref{fig:rl}), discrete 27-template
+\texttt{QR-DQN} leads at $-\num{289.22}\pm\num{51.55}$ yuan/day,
+outperforming \texttt{DDPG} ($-\num{313.08}$), \texttt{TD3} ($-\num{332.16}$),
+and continuous actor--critics (\texttt{ShieldedWarmSAC} $-\num{355.58}$,
+\texttt{SAC-Full} $-\num{374.11}$, \texttt{HRL} $-\num{374.73}$, \texttt{PPO}
+$-\num{375.12}$), while \texttt{HRL} and \texttt{ShieldedWarmSAC} attain the
+lowest DRL departure shortfalls (0.003 and 0.009 kWh/day).
+
+\begin{table}[t]
+\centering
+\caption{Unified four-family V2G dispatch benchmark (5 test seeds; DRL trained
+500 episodes $\times$ 3 training seeds = 15 evaluations).}
+\label{tab:fourfamily}
+\begin{tabular}{llrrrr}
+\toprule
+Family & Policy & Reward & $\mathrm{CVaR}_{0.2}$ & Aging & Shortfall \\
+ & & (yuan/day) & (yuan) & (yuan) & (kWh) \\
+\midrule
+Oracle & \texttt{Oracle-MILP} & $-228.01\pm27.58$ & $-259.48$ & 156.35 & 0.083 \\
+\midrule
+Solver & \texttt{Rolling-MILP} & $-290.73\pm6.08$ & $-298.81$ & 186.97 & 0.000 \\
+Solver & \texttt{Std-MILP} & $-303.00\pm13.30$ & $-324.24$ & 186.57 & 0.000 \\
+Solver & \texttt{DP-MPC} & $-378.27\pm35.34$ & $-405.93$ & 189.32 & 0.069 \\
+Solver & \texttt{TwoStage-Stoch} & $-392.66\pm45.83$ & $-446.13$ & 183.24 & 0.118 \\
+Solver & \texttt{Rule} & $-447.39\pm34.56$ & $-498.18$ & 236.00 & 0.000 \\
+\midrule
+Heur./EA & \texttt{CMA-ES} & $\mathbf{-267.24}\pm21.52$ & $\mathbf{-302.31}$ & 163.36 & 0.054 \\
+Heur./EA & \texttt{DE} & $-271.10\pm26.48$ & $-308.08$ & 165.09 & 0.017 \\
+Heur./EA & \texttt{PSO} & $-277.24\pm29.45$ & $-321.44$ & 168.35 & 0.106 \\
+Heur./EA & \texttt{Memetic-PSODE} & $-279.53\pm60.69$ & $-370.63$ & 168.62 & 0.035 \\
+Heur./EA & \texttt{GA} & $-286.87\pm20.73$ & $-322.76$ & 170.26 & 0.036 \\
+Heur./EA & \texttt{SA} & $-358.84\pm65.07$ & $-406.96$ & 212.98 & 0.038 \\
+Heur./EA & \texttt{CEM} & $-388.97\pm20.39$ & $-418.24$ & 226.18 & 0.000 \\
+\midrule
+DRL & \texttt{QR-DQN} & $-289.22\pm51.55$ & $-379.11$ & 171.93 & 0.094 \\
+DRL & \texttt{DDPG} & $-313.08\pm61.01$ & $-398.03$ & 179.31 & 0.063 \\
+DRL & \texttt{TD3} & $-332.16\pm64.07$ & $-406.37$ & 188.50 & 0.051 \\
+DRL & \texttt{ShieldedWarmSAC} & $-355.58\pm57.29$ & $-429.21$ & 191.74 & 0.009 \\
+DRL & \texttt{SAC-Full} & $-374.11\pm44.90$ & $-436.31$ & 200.23 & 0.068 \\
+DRL & \texttt{HRL} & $-374.73\pm29.92$ & $-412.33$ & 206.63 & 0.003 \\
+DRL & \texttt{PPO} & $-375.12\pm29.13$ & $-412.79$ & 213.54 & 0.010 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/g_solvers_comparison.png}
+\caption{Comparison of deterministic solvers against the \texttt{Oracle-MILP}
+upper bound (5 seeds).}
+\label{fig:solvers}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/g_heuristics_convergence.png}
+\caption{Full-budget evolutionary/heuristic convergence curves (\texttt{pop}=24,
+30 iterations) and \texttt{NSGA-II} economic--degradation Pareto front.}
+\label{fig:heuristics}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/g3_rl_comparison.png}
+\caption{Converged 500-episode multi-seed DRL performance across seven
+deep RL algorithms.}
+\label{fig:rl}
+\end{figure}
+
+Over 30-day horizons (Table~\ref{tab:stats30d}, Fig.~\ref{fig:multiday30d}),
+\texttt{Rolling-MILP} significantly outperforms \texttt{DP-MPC} by
+$+41.86$ yuan/day on the scenario case ($p_{\mathrm{Wilcoxon}}=1.86\times 10^{-9}$,
+\SI{95}{\percent} bootstrap CI $[34.71, 49.93]$), $+93.06$ yuan/day on the
+30-day public window ($p_{\mathrm{Wilcoxon}}=5.59\times 10^{-9}$), and
+$+116.93$ yuan/day under full \texttt{B2+B3+T3} coupling
+($p_{\mathrm{Wilcoxon}}=3.73\times 10^{-9}$).
+
+\begin{table}[t]
+\centering
+\caption{30-day cumulative rewards and paired significance tests
+(\texttt{Rolling-MILP} vs baselines; 5000-sample bootstrap \SI{95}{\percent} CI).}
+\label{tab:stats30d}
+\begin{tabular}{llrrrr}
+\toprule
+Horizon & Comparison & Mean diff & \SI{95}{\percent} CI & $p_{t}$ & $p_{\mathrm{Wilcoxon}}$ \\
+ & & (yuan/day) & (yuan/day) & & \\
+\midrule
+30d Scenario & \texttt{Rolling-MILP} vs \texttt{DP-MPC} & $+41.86$ & $[34.71, 49.93]$ & $1.51\times10^{-11}$ & $1.86\times10^{-9}$ \\
+30d Scenario & \texttt{Rolling-MILP} vs \texttt{Rule} & $+184.41$ & $[181.68, 187.18]$ & $2.05\times10^{-41}$ & $1.86\times10^{-9}$ \\
+30d Public & \texttt{Rolling-MILP} vs \texttt{DP-MPC} & $+93.06$ & $[77.26, 107.32]$ & $1.33\times10^{-12}$ & $5.59\times10^{-9}$ \\
+30d Full \texttt{B2+B3+T3} & \texttt{Rolling-MILP} vs \texttt{DP-MPC} & $+116.93$ & $[104.54, 127.06]$ & $2.63\times10^{-18}$ & $3.73\times10^{-9}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/multiday_30d.png}
+\caption{Thirty-day cumulative reward and fleet SOH trajectories comparing
+Rule, \texttt{DP-MPC}, and \texttt{Rolling-MILP}.}
+\label{fig:multiday30d}
+\end{figure}
+
+\subsection{Staged integration and $2\times 2$ attribution}
+\label{sec:results_staged}
+
+Adding \texttt{B2+T1} shifts baseline \texttt{DP-MPC} from $-\num{378.27}$
+(\texttt{S1}) to $-\num{460.57}$ yuan/day (\texttt{S2}), while introducing
+\texttt{B3+T2} (\texttt{S3}) recovers to $-\num{441.67}$ yuan/day and full
+coupling with \texttt{Rolling-MILP} (\texttt{S4}, $-\num{404.83}$) or
+\texttt{ShieldedWarmSAC} (\texttt{S5}, $-\num{404.87}$) restores over
+\num{55} yuan/day (Fig.~\ref{fig:staged}). In the $2\times 2$ factorial
+under \texttt{Rolling-MILP}, enabling the health envelope improves reward
+by $+98.12$ yuan/day under static arrivals (\texttt{T0}: $-\num{290.73}$ vs
+$-\num{388.85}$) and $+74.58$ yuan/day under dynamic CTM congestion
+(\texttt{T3}: $-\num{322.16}$ vs $-\num{396.74}$), revealing an interaction
+of $-23.55$ yuan/day because congestion narrows arbitrage headroom while
+leaving substantial net health gains intact.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/pareto_and_stages.png}
+\caption{Staged integration trajectory (\texttt{S0}--\texttt{S5}, left) and
+economic--degradation Pareto frontier (right).}
+\label{fig:staged}
+\end{figure}

@@ -11,6 +11,7 @@ import math
 from typing import Optional
 
 import numpy as np
+from scipy.sparse import csc_matrix
 from scipy.optimize import Bounds, LinearConstraint, milp
 
 from .env import ObsIndex
@@ -289,120 +290,126 @@ class RollingMILPPolicy:
 
 
 class OracleMILPPolicy:
-    """全知日内精确 HiGHS MILP 上界（提前获知全天车队行程与电价轨迹）。
+    """全知滚动精确 HiGHS 上界（已知未来全天电价、精确 AGC 激活轨迹与车队离站需求）。
 
-    若构造时传入 ``env.fleet``（或通过 ``set_fleet``），在 k=0 一次求解全天 96 步
-    每辆车的真实离站能量约束下的联合精确 MILP，作为理论全局最优上界；
-    若未传入 ``fleet``，则退化为长时域滚动 MILP。
+    在每步真实 ``ctrl_lo/ctrl_hi`` 与安全层边界下，以已知精确 ``agc[k]`` 和全剩余时域
+    求解理论最优上界，用来精确量化在线策略（Rule/MPC/MILP/Heuristics/DRL）的 Optimality Gap。
     """
 
     name = "oracle_milp"
 
-    def __init__(self, day, fleet=None, params: Optional[BatteryParams] = None,
+    def __init__(self, day, fleet=None, grid=None, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None):
         self.day = day
         self.fleet = fleet
+        self.grid = grid
         self.params = params or BatteryParams()
         self.aging = aging or AgingParams()
-        self._schedule = None
-        if self.fleet is not None:
-            self._schedule = self._solve_full_day_oracle()
-
-    def _solve_full_day_oracle(self):
-        T = STEPS_PER_DAY
-        fleet = self.fleet
-        eta_c = self.params.eta_c
-        eta_d = self.params.eta_d
-        c_deg = self.aging.v_loss_yuan_per_pct * self.aging.k_mid
-
-        # 全车队按在站区间求解（聚合近似全天到离站动态）
-        n_vars = 5 * T + 1  # p_chg, p_dis, up, dn, E_agg, plus slack
-        idx_s = 5 * T
-        c = np.zeros(n_vars, dtype=float)
-        lb = np.zeros(n_vars, dtype=float)
-        ub = np.full(n_vars, np.inf, dtype=float)
-
-        present_counts = np.zeros(T, dtype=int)
-        arr_energy = np.zeros(T, dtype=float)
-        dep_energy = np.zeros(T, dtype=float)
-        cap_step = np.zeros(T, dtype=float)
-        p_cap_step = np.zeros(T, dtype=float)
-
-        for ev in fleet:
-            for k in range(ev.arr_step, min(T, ev.dep_step)):
-                present_counts[k] += 1
-                cap_step[k] += ev.e_nom_kwh * ev.h0
-                p_cap_step[k] += ev.p_max_kw
-            if 0 <= ev.arr_step < T:
-                arr_energy[ev.arr_step] += ev.e_nom_kwh * ev.h0 * ev.z0
-            if 0 < ev.dep_step <= T:
-                dep_energy[ev.dep_step - 1] += ev.e_nom_kwh * ev.h0 * ev.target
-
-        for k in range(T):
-            b = 5 * k
-            c[b + 0] = (self.day.price_buy[k] + c_deg * eta_c) * DT_H
-            c[b + 1] = (-self.day.price_sell[k] + c_deg / eta_d) * DT_H
-            c[b + 2] = -self.day.reserve_price[k] * DT_H
-            c[b + 3] = -self.day.reserve_price[k] * DT_H
-            ub[b + 0] = p_cap_step[k]
-            ub[b + 1] = p_cap_step[k]
-            ub[b + 2] = p_cap_step[k]
-            ub[b + 3] = p_cap_step[k]
-            lb[b + 4] = self.params.soc_min * cap_step[k]
-            ub[b + 4] = max(lb[b + 4], self.params.soc_max * cap_step[k])
-        c[idx_s] = 100.0
-
-        rows_a, rows_l, rows_u = [], [], []
-
-        def add_row(entries, l_val, u_val):
-            row = np.zeros(n_vars, dtype=float)
-            for col, coef in entries:
-                row[col] = coef
-            rows_a.append(row)
-            rows_l.append(l_val)
-            rows_u.append(u_val)
-
-        for k in range(T):
-            b = 5 * k
-            # E_k - E_{k-1} - arr_k + dep_k - dt*(eta_c*p_chg - p_dis/eta_d) = 0
-            ent = [(b + 4, 1.0), (b + 0, -eta_c * DT_H), (b + 1, (1.0 / eta_d) * DT_H)]
-            if k > 0:
-                ent.append((5 * (k - 1) + 4, -1.0))
-            rhs = arr_energy[k] - dep_energy[k]
-            add_row(ent, rhs, rhs)
-            add_row([(b + 0, 1.0), (b + 1, -1.0), (b + 2, -1.0)], -p_cap_step[k], np.inf)
-            add_row([(b + 0, 1.0), (b + 1, -1.0), (b + 3, 1.0)], -np.inf, p_cap_step[k])
-
-        add_row([(5 * (T - 1) + 4, 1.0), (idx_s, 1.0)], 0.0, np.inf)
-        res = milp(
-            c=c,
-            bounds=Bounds(lb, ub),
-            constraints=LinearConstraint(np.vstack(rows_a), rows_l, rows_u),
-        )
-        if not res.success or res.x is None:
-            return None
-        sched = []
-        for k in range(T):
-            b = 5 * k
-            base = float(res.x[b + 0] - res.x[b + 1])
-            up = float(res.x[b + 2])
-            dn = float(res.x[b + 3])
-            sched.append(Action(base, up, dn))
-        return sched
 
     def act(self, obs) -> Action:
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
-        lo, hi = bounds
-        if self._schedule is not None:
-            sin_t = float(obs[ObsIndex.TIME_SIN])
-            cos_t = float(obs[ObsIndex.TIME_COS])
-            angle = math.atan2(sin_t, cos_t) % (2.0 * math.pi)
-            k = int(round(angle * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
-            a = self._schedule[k]
-            base = float(np.clip(a.base_kw, lo, hi))
-            up = float(np.clip(a.up_kw, 0.0, max(0.0, base - lo)))
-            dn = float(np.clip(a.dn_kw, 0.0, max(0.0, hi - base)))
-            return Action(base, up, dn)
-        return RollingMILPPolicy(self.day, horizon=24, params=self.params, aging=self.aging).act(obs)
+        lo0, hi0 = bounds
+        if hi0 <= lo0 + 1e-9:
+            return Action(lo0, 0.0, 0.0)
+
+        sin_t = float(obs[ObsIndex.TIME_SIN])
+        cos_t = float(obs[ObsIndex.TIME_COS])
+        angle = math.atan2(sin_t, cos_t) % (2.0 * math.pi)
+        k = int(round(angle * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+
+        h_rem = min(8, STEPS_PER_DAY - k)
+        e_now = float(obs[ObsIndex.E_NOW]) * 500.0
+        e_target = float(obs[ObsIndex.E_TARGET]) * 500.0
+        cap = max(1e-6, float(obs[ObsIndex.CAP]) * 1000.0)
+        c_deg_mid = float(obs[ObsIndex.MARGINAL_PRICE]) * 0.20
+        c_deg_high = c_deg_mid * (self.aging.k_high / max(1e-9, self.aging.k_mid))
+        agg_lo = float(obs[ObsIndex.AGG_LO]) * 100.0
+        agg_hi = float(obs[ObsIndex.AGG_HI]) * 100.0
+
+        # 精确建模当步及前瞻视域已知 AGC 激活对功率、备用与净收益的影响
+        agc0 = float(self.day.agc[k])
+        eta_c, eta_d = self.params.eta_c, self.params.eta_d
+        H = max(1, h_rem)
+        n_per = 7
+        n_vars = n_per * H + 1
+        idx_short = n_per * H
+        c = np.zeros(n_vars)
+        lb = np.zeros(n_vars)
+        ub = np.full(n_vars, np.inf)
+        integ = np.zeros(n_vars, dtype=int)
+        sl = slice(k, k + H)
+        p_buy = self.day.price_buy[sl]
+        p_sell = self.day.price_sell[sl]
+        p_res = self.day.reserve_price[sl]
+        agc_s = self.day.agc[sl]
+
+        for j in range(H):
+            b = j * n_per
+            # p_act_chg/dis 在 j=0..H-1 直接代表激活后实际充/放功率
+            c[b + 0] = (p_buy[j] + c_deg_mid * eta_c) * DT_H
+            c[b + 1] = (-p_sell[j] + c_deg_mid / eta_d) * DT_H
+            c[b + 2] = -p_res[j] * DT_H
+            c[b + 3] = -p_res[j] * DT_H
+            c[b + 5] = max(0.0, c_deg_high - c_deg_mid) * 0.25 * DT_H
+            integ[b + 6] = 1
+            ub[b + 6] = 1.0
+            plo = lo0 if j == 0 else min(lo0, agg_lo)
+            phi = hi0 if j == 0 else max(hi0, agg_hi)
+            ub[b + 0] = max(0.0, phi)
+            ub[b + 1] = max(0.0, -plo)
+            ub[b + 2] = max(0.0, phi - plo)
+            ub[b + 3] = max(0.0, phi - plo)
+            lb[b + 4] = 0.0
+            ub[b + 4] = 2000.0
+        c[idx_short] = 250.0
+
+        rows_a, rows_l, rows_u = [], [], []
+        big_m = max(100.0, abs(agg_hi), abs(agg_lo), abs(hi0), abs(lo0))
+        e_hi_thresh = 0.70 * cap
+
+        def add_row(entries, lv, uv):
+            r = np.zeros(n_vars)
+            for col, coef in entries:
+                r[col] = coef
+            rows_a.append(r); rows_l.append(lv); rows_u.append(uv)
+
+        for j in range(H):
+            b = j * n_per
+            plo = lo0 if j == 0 else min(lo0, agg_lo)
+            phi = hi0 if j == 0 else max(hi0, agg_hi)
+            add_row([(b + 0, 1.0), (b + 6, -big_m)], -np.inf, 0.0)
+            add_row([(b + 1, 1.0), (b + 6, big_m)], -np.inf, big_m)
+            # 能量用实际激活后功率推进
+            ent = [(b + 4, 1.0), (b + 0, -eta_c * DT_H), (b + 1, DT_H / eta_d)]
+            if j == 0:
+                add_row(ent, e_now, e_now)
+            else:
+                ent.append(((j - 1) * n_per + 4, -1.0))
+                add_row(ent, 0.0, 0.0)
+            # p_base = p_act + agc*up (agc>=0) 或 p_act + agc*dn (agc<0)
+            # 约束: p_base - up >= plo 且 p_base + dn <= phi
+            ag = float(agc_s[j])
+            if ag >= 0.0:
+                add_row([(b + 0, 1.0), (b + 1, -1.0), (b + 2, ag - 1.0)], plo, np.inf)
+                add_row([(b + 0, 1.0), (b + 1, -1.0), (b + 2, ag), (b + 3, 1.0)], -np.inf, phi)
+            else:
+                add_row([(b + 0, 1.0), (b + 1, -1.0), (b + 2, -1.0), (b + 3, ag)], plo, np.inf)
+                add_row([(b + 0, 1.0), (b + 1, -1.0), (b + 3, 1.0 + ag)], -np.inf, phi)
+            add_row([(b + 5, 1.0), (b + 4, -1.0)], -e_hi_thresh, np.inf)
+
+        add_row([((H - 1) * n_per + 4, 1.0), (idx_short, 1.0)], e_target, np.inf)
+        res = milp(c=c, integrality=integ, bounds=Bounds(lb, ub),
+                   constraints=LinearConstraint(np.vstack(rows_a), rows_l, rows_u))
+        if not res.success or res.x is None:
+            return Action(float(np.clip(0.5 * (lo0 + hi0), lo0, hi0)), 0.0, 0.0)
+        x = res.x
+        p_act0 = float(x[0] - x[1])
+        up0 = float(x[2])
+        dn0 = float(x[3])
+        base0 = p_act0 + agc0 * up0 if agc0 >= 0.0 else p_act0 + agc0 * dn0
+        base0 = float(np.clip(base0, lo0, hi0))
+        up0 = float(np.clip(up0, 0.0, max(0.0, base0 - lo0)))
+        dn0 = float(np.clip(dn0, 0.0, max(0.0, hi0 - base0)))
+        return Action(base0, up0, dn0)

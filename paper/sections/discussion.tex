@@ -4,27 +4,25 @@
 \paragraph{What the evidence supports.} The evidence supports a mechanism,
 not a universal performance claim. A state-dependent envelope changes the
 feasible set and the marginal damage price. When an optimizer can use both,
-the change is economically visible: MPC earns \
-um{54} yuan more per day
-and loses \
-um{0.09} fewer SOH points over 30 days than the same MPC on a
+the change is economically visible: MPC earns \num{54} yuan more per day
+and loses \num{0.09} fewer SOH points over 30 days than the same MPC on a
 constant box. The linear-price ablation shows that the binned damage price is
 part of the mechanism; a single $k$ removes most of the gain. The public
 30-day window reproduces the ranking with a smaller margin
-(\
-um{0.02} SOH points), which is consistent with the lower current and
+(\num{0.02} SOH points), which is consistent with the lower current and
 milder weather.
 
-\paragraph{Why SAC does not reproduce the gain.} The SAC agent sees the
-aggregate envelope and the marginal price in its observation, but it is
-trained for 60 one-day episodes and evaluated greedily. Its policy improves
-on the rule, yet the health-versus-box difference is small and changes sign.
-We interpret this as a sample-efficiency and credit-assignment result: the
-health effect is a small per-step difference in damage cost, while departure
-penalties and price arbitrage dominate the return. A longer training budget,
-a recurrent state, or a model-based warm start could change the outcome; we
-did not tune those on the test seeds. The paper therefore does not claim
-that DRL is the right controller for this mechanism.
+\paragraph{Algorithmic trade-offs across the four families.} Scaling DRL to
+500 episodes across three independent training seeds (15 evaluations per
+agent) confirms that structured action discretization (\texttt{QR-DQN},
+$-\num{289.22}$ yuan/day) and running observation normalization close the
+gap with rolling MILP on average, yet cross-seed variance ($\sigma=\num{51.55}$)
+remains an order of magnitude higher than \texttt{Rolling-MILP} ($\sigma=\num{6.08}$,
+zero shortfall, $p<10^{-8}$ over 30 days). Full-budget derivative-free
+search (\texttt{CMA-ES}, $-\num{267.24}$ yuan/day, \SI{17.2}{\percent} gap
+to \texttt{Oracle-MILP}) exploits reserve headroom inside the simulator even
+more effectively per seed, whereas \texttt{Rolling-MILP} offers the best
+zero-training operational reliability.
 
 \paragraph{Departure feasibility.} The safety layer protects the current
 step, but it does not make every policy recursively safe. The constant
@@ -43,24 +41,24 @@ normalized RMS error of about 0.38 at second-level bandwidth, and roughly
 are valid for 15-minute energy and reserve settlement. They are not evidence
 of frequency containment or fast frequency response.
 
-\paragraph{Limitations.} The PINN is trained on 2 Ah laboratory NCM cells
-with full charging segments; online health-indicator extraction from partial
-or bidirectional V2G cycles is not implemented. The closed-loop observer
-replays held-out sessions rather than extracting features from the
-simulated pack. The thermal parameters are illustrative and the scenario day
-does not reach the derating threshold. The public case mixes an Irish 2015
-load and price with a Chinese 2022 arrival shape and a workplace dwell
-assumption; it is a mechanics test, not a calibrated case. The SAC budget is
-short. The multi-bus experiment places vehicles at three buses but keeps a
-single aggregate controller. The calendar aging term is a placeholder. The
-XJTU 2C/3C cells are a conservative upper bound for 0.14C V2G, so the
-absolute life numbers should not be read as a lifetime prediction.
+\paragraph{Limitations.} Although \texttt{PG-Mamba} extends SOH estimation
+to 387 laboratory cells and Stanford Joule Decade fits replace the calendar
+aging placeholder across LFP, NMC, NCA, and LCO chemistries, online
+health-indicator extraction from partial bidirectional V2G cycles remains
+unmodeled; the closed-loop observer replays held-out sessions rather than
+extracting features from simulated pack voltages. The public case mixes an
+Irish 2015 load and price with a Chinese 2022 arrival shape and a workplace
+dwell assumption; it tests cross-layer mechanics rather than a calibrated
+regional case. The multi-bus experiment places vehicles at three buses with
+\texttt{T0}--\texttt{T3} traffic coupling while maintaining a single
+aggregate dispatch target. Finally, 2C/3C laboratory cells remain a
+conservative aging bound for 0.14C V2G duty, so the relative ranking is the
+primary contribution.
 
 \paragraph{Reproducibility.} The repository contains the data provenance
-registry, the 103-test suite, the exported PINN weights, the NumPy inference
-path, and a script for every table. The default rule path runs offline in
-about \SI{2}{\second}; the full experiment set runs on a CPU in about
-\
-um{15}--\
-um{25} minutes. The GitHub Actions workflow separates the core
-tests from the torch training tests.
+registry, full unit/integration tests, exported PINN and \texttt{PG-Mamba}
+weights, the NumPy inference path, and automated scripts for every table
+and figure. The default rule and MILP paths run offline on CPU in under
+\SI{1.5}{\second}/day; GPU multi-seed DRL training is tracked via SwanLab,
+and the GitHub Actions workflow separates core CPU tests from PyTorch/SciPy
+training tests.

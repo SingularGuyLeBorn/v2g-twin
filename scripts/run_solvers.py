@@ -58,7 +58,7 @@ def main():
         ("TwoStage-Stoch", lambda e, s: StochasticPlanner(e.day, make_scenarios(e.day, n=5, seed=s))),
         ("Std-MILP", lambda e, s: StandardMILPPolicy(e.day, horizon=8)),
         ("Rolling-MILP (Imp-4)", lambda e, s: RollingMILPPolicy(e.day, horizon=8)),
-        ("Oracle-MILP", lambda e, s: OracleMILPPolicy(e.day, fleet=e.fleet)),
+        ("Oracle-MILP", lambda e, s: OracleMILPPolicy(e.day, fleet=e.fleet, grid=e.grid)),
     ]
     report = {}
     for name, fn in algos:

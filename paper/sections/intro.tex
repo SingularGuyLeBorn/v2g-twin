@@ -36,32 +36,33 @@ one?
 
 The contributions are:
 \begin{enumerate}
-\item A measured-validated SOH observation path. A PINN trained on 18 XJTU
-cells reaches \SI{1.042}{\percent} MAPE on six held-out cells and is used
-as a session-level observer in closed loop, with a mean initial error of
-\
-um{0.85} SOH percentage points. The network runs in NumPy at deployment;
-torch is only a training dependency.
-\item A state-dependent flexibility envelope and a safety layer. The
-envelope is a backward-reachable power set over the remaining dwell, not two
-constants. The safety layer projects the requested base power, upward
-reserve, and downward reserve onto the joint feasible set, and forces full
-charging when a departure target enters the ramp-limited region.
-\item A controlled attribution. We compare health envelope versus
-constant-efficiency box under rule, MPC, and SAC, and separately replace the
-binned damage price by a single linear price. The health envelope improves
-MPC reward by \
-um{54} yuan over the box and reduces 30-day SOH loss from
-\
-um{0.328} to \
-um{0.239} points; a small SAC agent does not reproduce
-the gain.
+\item A measured-validated SOH observation path across chemistries. A PINN
+trained on 18 XJTU cells reaches \SI{1.042}{\percent} MAPE on six held-out
+cells, while a temporal monotonicity-regularized selective state-space
+observer (\texttt{PG-Mamba}) \cite{gu2023mamba} trained across 387 cells
+(XJTU, MIT, HUST, TJU) reaches \SI{1.2235}{\percent} MAPE and enables
+\SI{2.65}{\percent} 5-shot transfer to held-out TJU cells, paired with
+Stanford Arrhenius calendar aging \cite{lam2025decade}.
+\item A state-dependent flexibility envelope, traffic--grid coupling, and
+safety layer. The envelope is a backward-reachable power set over the
+remaining dwell coupled with dual-group price-elastic arrival/participation
+and CTM feeder congestion (\texttt{T0}--\texttt{T3}). The safety layer
+projects base power, upward reserve, and downward reserve onto the joint
+feasible set and enforces ramp-limited departure protection.
+\item A controlled four-family attribution and statistical validation. We
+benchmark rule-based, DP-MPC, stochastic, and HiGHS MILP solvers
+\cite{huangfu2018parallelizing}, full-budget evolutionary/heuristic policies
+(\texttt{CMA-ES} \cite{hansen2001completely}, \texttt{NSGA-II}
+\cite{deb2002fast}, \texttt{DE}, \texttt{PSO}, \texttt{GA}, \texttt{SA},
+\texttt{CEM}, \texttt{Memetic-PSODE}), and 500-episode multi-seed DRL
+(\texttt{PPO} \cite{schulman2017proximal}, \texttt{TD3}
+\cite{fujimoto2018addressing}, \texttt{DDPG}, \texttt{QR-DQN}, \texttt{HRL},
+\texttt{SAC-Full}, and \texttt{ShieldedWarmSAC}), alongside 2$\times$2
+health$\times$traffic attribution and 30-day Wilcoxon/Bootstrap tests.
 \item An honest boundary. A \SI{4}{\second} synthetic AGC replay gives a
-normalized RMS tracking error of \
-um{0.38} for 15-minute reserve
-declarations, so we do not claim frequency-regulation performance. The
-public-data case uses OPSD load and day-ahead price, Open-Meteo weather, and
-ST-EVCDP arrival shapes; scenario columns remain labelled as scenario.
+normalized RMS tracking error of \num{0.38} for 15-minute reserve
+declarations, so we do not claim frequency-regulation performance. Public
+and scenario data columns remain strictly separated.
 \end{enumerate}
 
 Section~\ref{sec:method} describes the twin, envelope, grid, and controllers.

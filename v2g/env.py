@@ -171,7 +171,8 @@ class V2GEnv:
                  aging_price: str = "binned", public: bool = False,
                  thermal: bool = False, zone_buses=(18,),
                  calendar_aging: bool = False, chemistry: str = "NMC",
-                 age_days: float = 365.0, traffic_layer: str = "T0"):
+                 age_days: float = 365.0, traffic_layer: str = "T0",
+                 reward_shaping: bool = False):
         validate_data(data_dir)
         self.seed = int(seed)
         self.soh_observer = soh_observer or SohObserver()
@@ -203,6 +204,9 @@ class V2GEnv:
         self.grid: Case33 = load_case33(data_dir, zone_buses=self.zone_buses)
         self.public = bool(public)
         self.traffic_layer = str(traffic_layer).upper()
+        self.reward_shaping = bool(reward_shaping)
+        self._prev_p_total = 0.0
+        self._prev_phi = 0.0
         self.traffic_response = None
         self.day: DayProfile = load_day(
             data_dir, "day_public.csv" if self.public else "day.csv"
@@ -280,6 +284,8 @@ class V2GEnv:
         self.p_last = np.zeros(self.n_ev)
         self.h_est = list(self.soh_init_est)
         self.k = 0
+        self._prev_p_total = 0.0
+        self._prev_phi = 0.0
         self._cache_k = -1
         self.history = []
         self.ledger = {
@@ -620,6 +626,33 @@ class V2GEnv:
         self.ledger["shortfall_kwh"] += shortfall_kwh
         self.ledger["reward"] += reward
 
+        # 可选训练势能奖励塑形（PBRS + 功率平滑 + 热预降额缓冲）：
+        # 绝不污染 self.ledger["reward"] 与 info["true_reward"]，保证评测完全同口径。
+        step_reward = reward
+        if self.reward_shaping:
+            # 1) PBRS 势能：Phi(s) = -0.35 * 剩余在站能量缺口 (kWh)
+            rem_gap = 0.0
+            for i, ev in enumerate(self.fleet):
+                if is_present(ev, k + 1):
+                    rem_gap += max(
+                        0.0,
+                        target_energy_kwh(ev, self.h_est[i])
+                        - energy_kwh(ev, float(np.clip(self.twins[i].z_hat, 0.0, 1.0)), self.h_est[i]),
+                    )
+            phi_next = -0.35 * rem_gap
+            pbrs = 0.99 * phi_next - self._prev_phi
+            self._prev_phi = phi_next
+            # 2) 轻微配电网净负荷爬坡平滑项
+            ramp_pen = 0.0005 * abs(p_actual - self._prev_p_total)
+            self._prev_p_total = p_actual
+            # 3) 热安全软缓冲（逼近 38 °C 时温和扣分）
+            therm_pen = 0.0
+            if self.thermal and present_idx:
+                max_t_now = max(self.states[i].temp_c for i in present_idx)
+                if max_t_now > 38.0:
+                    therm_pen = 0.5 * (max_t_now - 38.0)
+            step_reward = reward + pbrs - ramp_pen - therm_pen
+
         present_idx = [i for i in range(self.n_ev) if present[i]]
         if present_idx:
             mean_soc = float(np.mean([self.twins[i].z_hat for i in present_idx]))
@@ -669,11 +702,12 @@ class V2GEnv:
             "max_temp": max_temp,
             "derate_min": derate_min,
             "shortfall_kwh": shortfall_kwh,
-            "reward": reward,
+            "true_reward": reward,
+            "reward": step_reward,
         }
         self.history.append(info)
 
         self.k += 1
         done = self.k >= STEPS_PER_DAY
         obs = self._observation()
-        return obs, reward, done, info
+        return obs, step_reward, done, info

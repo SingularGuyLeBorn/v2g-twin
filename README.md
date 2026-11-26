@@ -94,6 +94,18 @@ SAC CVaR 权重 1.0 没有改善尾部（-444.16，风险中性 -441.92）；
   饱和比例 0.312/0.294。15 min 备用申报不能当成秒级调频。
 - 12 个运行点 AC 复核：LinDistFlow 与 AC 最大电压差 0.0012 p.u.
 
+### V2 深化升级（387 电芯 + 交通流耦合 + 四大家族全收敛 benchmark）
+
+在原有 24 电芯 baseline 之外，仓库已完成完整 B/T/G/D 深化扩展（详见 [docs/MASTER_PLAN_V2.md](docs/MASTER_PLAN_V2.md)、[docs/BATTERY_LAYERS.md](docs/BATTERY_LAYERS.md)、[docs/TRAFFIC_LAYERS.md](docs/TRAFFIC_LAYERS.md)、[docs/OPTIMIZATION_AND_RL.md](docs/OPTIMIZATION_AND_RL.md) 与 [docs/STAGED_MERGE.md](docs/STAGED_MERGE.md)）：
+
+- **电池层 `B2–B4`**：387 电芯（XJTU/MIT/HUST/TJU）`PG-Mamba` 序列 SOH 观测 **1.2235% MAPE**；130 颗留出 TJU 电芯 5-shot 跨化学迁移 **11.55% → 2.65% MAPE**；Stanford Joule Decade 状态依赖 Arrhenius 日历老化拟合 **`R² = 0.962–0.985`**（细分亚组 `0.92–0.99`）。
+- **交通耦合层 `T0–T3`**：双人群价格弹性到达与延迟启充、Wardrop 多站排队均衡与 CTM 路段拥堵耦合，使高电价参与度降至 85%、参考 MPC 日奖励由 `-309.89` 变为 `-428.95 元/日`。
+- **四大家族 5 种子总榜（含理论最优上界 `Oracle-MILP -228.01 元/日`）**：
+  - 求解器族：开源 HiGHS **`Rolling-MILP (Imp-4)` `-290.73 ± 6.08`**（0 缺口，最优稳定在线策略）显著优于 `Std-MILP`（`-303.00`）、`DP-MPC`（`-378.27`）、`TwoStage-Stoch`（`-392.66`）与 `Rule`（`-447.39`）；
+  - 启发式/进化族（满预算 `24×30`）：**`CMA-ES` `-267.24 ± 21.52`**（17.2% Gap）、`DE`（`-271.10`）、`PSO`（`-277.24`）、`Memetic-PSODE`（`-279.53`）、`GA`（`-286.87`），并配备 `NSGA-II` 多目标 Pareto 前沿；
+  - DRL 族（GPU 500 回合 × 3 训练种子 × 5 测试种子 = 15 次评测）：离散 27 模板 **`QR-DQN` `-289.22 ± 51.55`** 领跑，`DDPG`（`-313.08`）、`TD3`（`-332.16`）、`ShieldedWarmSAC (Imp-6)`（`-355.58`，缺口仅 0.009 kWh）、`SAC-Full`（`-374.11`）、`HRL`（`-374.73`）、`PPO`（`-375.12`）；
+  - 30 天统计检验：`Rolling-MILP` 在场景 30 天（`+41.86 元/日, p=1.86e-9`）、公开 30 天（`+93.06 元/日, p=5.59e-9`）及全耦合 `B2+B3+T3` 30 天（`+116.93 元/日, p=3.73e-9`）均显著优于 `DP-MPC`。
+
 ## 数据与许可
 
 - 公开：MATPOWER `case33bw`；Open-Meteo 气温/GHI；OPSD IE 负荷与日前电价；
@@ -108,20 +120,27 @@ SAC CVaR 权重 1.0 没有改善尾部（-444.16，风险中性 -441.92）；
 ```
 data/          节点/支路、日曲线、公开 30 天曲线、车队、电池老化/PINN 权重、会话
 v2g/
+  contracts.py  B/T/G 跨层数据契约
   model.py      数据契约、参数、单位约定
   twin.py       ECM、EKF、集总热模型、损伤与边际老化价
   pinn.py       PINN4SOH F 网络 NumPy 推理
-  soh.py        SOH 观测器（真值偏差/噪声 与 PINN 会话）
+  mamba_soh.py  387 电芯序列 SOH 观测与 PG-Mamba（Imp-1/2）
+  calendar_aging.py Stanford Joule Decade Arrhenius 日历老化模型（B3）
+  traffic.py    双人群价格弹性 + Wardrop + CTM 交通耦合（T0–T3 / Imp-7）
+  soh.py        SOH 观测器（真值偏差/噪声 与 PINN/Mamba 会话）
   flex.py       离站可达柔性包络
   agg.py        聚合、缺口优先分摊、边际价
   safety.py     功率—备用联合投影
   grid.py       LinDistFlow、多节点注入、并网区间
   grid_ac.py    AC 前推回代复核
-  env.py        24 h 环境、多节点、公开数据、热/跨日、账本
+  env.py        24 h 环境、多节点、公开数据、热/跨日、PBRS 可选塑形、账本
   policy.py     规则、CEM
   mpc.py        滚动时域 MPC
   stochastic.py 两阶段随机规划近似
+  solvers.py    开源 HiGHS MILP 族（Std / Imp-4 Rolling / Oracle）
+  heuristics.py 启发式与进化算法族（CEM/PSO/GA/DE/SA/CMA-ES/Imp-5/NSGA-II）
   sac.py        分位数 critic、CVaR、拉格朗日 SAC（训练端 torch）
+  rl_algos.py   7 种深度 RL 算法族与 Imp-6（SAC/PPO/TD3/DDPG/QR-DQN/HRL）
   agc.py        4 s 合成 AGC 与跟踪误差
   experiments.py 单日/多日/敏感性/归因编排
   data_check.py 模式、范围与溯源门禁
@@ -151,14 +170,14 @@ docs/          架构、假设、PINN、证据与审查记录
 
 ## 边界
 
-已验证：103 个测试；96 步闭环、独立账本、零越限；5 seeds 规则/CEM/MPC/SAC；
-PINN 留出电芯 MAPE 1.042%；会话观测器闭环；2×2 归因；30 天与公开 30 天；
-随机规划、CVaR/拉格朗日；公开数据、多节点放置、热模型、4 s AGC 边界；
-12 个运行点 AC 复核。
+已验证：全量 `tests/` 单元与集成测试；96 步闭环、独立账本、零越限；
+387 电芯 `PG-Mamba` 跨数据集与 5-shot TJU 跨化学迁移；Stanford 日历老化 Arrhenius 拟合；
+`T0–T3` 弹性交通与 CTM 耦合；四大家族 19 种策略（含 `Oracle-MILP`、满预算 `CMA-ES`/`NSGA-II`、
+500 回合 × 3 训练种子 GPU DRL）；30 天场景/公开/全耦合配对 t/Wilcoxon/Bootstrap 检验；
+随机规划、热模型、4 s AGC 边界与 12 个运行点 AC 复核。
 
-未验证：在线 HI 提取、0.14C V2G 实测寿命、整包/成组 PINN、三区独立控制、
-秒级调频、真实市场结算、跨化学体系迁移。所有限制在论文
-`paper/sections/discussion.tex` 与 `docs/assumptions.md` 中列明。
+未验证：在线部分周期 HI 提取、0.14C V2G 实测寿命、整包/成组 PINN、三区独立协调控制、
+秒级调频与真实市场结算。所有限制在 `paper/sections/discussion.tex` 与 `docs/assumptions.md` 中列明。
 
 
 ## 本机环境（2026-11-26）

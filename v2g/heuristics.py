@@ -322,3 +322,204 @@ def train_memetic_health_psode(
 
     policy.set_vector(gbest)
     return policy, curve
+
+
+def train_cma_es(env: V2GEnv, seed: int = 0, pop_size: int = 24,
+                 iters: int = 30, sigma0: float = 0.5) -> Tuple[LinearControlPolicy, List[float]]:
+    """完整协方差矩阵自适应进化策略 (μ/μ_w, λ)-CMA-ES。"""
+    policy = LinearControlPolicy(name="cma_es")
+    dim = policy.n_param
+    rng = np.random.RandomState(seed)
+
+    lam = max(8, int(pop_size))
+    mu = lam // 2
+    weights = np.log(mu + 0.5) - np.log(np.arange(1, mu + 1))
+    weights /= np.sum(weights)
+    mu_eff = 1.0 / np.sum(weights ** 2)
+
+    cc = (4.0 + mu_eff / dim) / (dim + 4.0 + 2.0 * mu_eff / dim)
+    cs = (mu_eff + 2.0) / (dim + mu_eff + 5.0)
+    c1 = 2.0 / ((dim + 1.3) ** 2 + mu_eff)
+    cmu = min(1.0 - c1, 2.0 * (mu_eff - 2.0 + 1.0 / mu_eff) / ((dim + 2.0) ** 2 + mu_eff))
+    damps = 1.0 + 2.0 * max(0.0, math.sqrt((mu_eff - 1.0) / (dim + 1.0)) - 1.0) + cs
+    chi_n = math.sqrt(dim) * (1.0 - 1.0 / (4.0 * dim) + 1.0 / (21.0 * dim * dim))
+
+    mean = np.zeros(dim, dtype=float)
+    sigma = float(sigma0)
+    pc = np.zeros(dim, dtype=float)
+    ps = np.zeros(dim, dtype=float)
+    C = np.eye(dim, dtype=float)
+    best_vec = mean.copy()
+    best_val = evaluate_vector(env, policy, best_vec, seed)
+    curve = [best_val]
+
+    for _ in range(iters):
+        eigvals, eigvecs = np.linalg.eigh(0.5 * (C + C.T))
+        eigvals = np.maximum(eigvals, 1e-10)
+        sqrt_C = eigvecs @ np.diag(np.sqrt(eigvals)) @ eigvecs.T
+        invsqrt_C = eigvecs @ np.diag(1.0 / np.sqrt(eigvals)) @ eigvecs.T
+
+        arz = rng.randn(lam, dim)
+        arx = np.clip(mean[None, :] + sigma * (arz @ sqrt_C), -4.0, 4.0)
+        scores = np.array([evaluate_vector(env, policy, arx[k], seed) for k in range(lam)])
+        order = np.argsort(scores)[::-1]
+
+        if scores[order[0]] > best_val:
+            best_val = float(scores[order[0]])
+            best_vec = arx[order[0]].copy()
+        curve.append(best_val)
+
+        x_sel = arx[order[:mu]]
+        old_mean = mean.copy()
+        mean = weights @ x_sel
+        y_w = (mean - old_mean) / max(1e-8, sigma)
+
+        ps = (1.0 - cs) * ps + math.sqrt(cs * (2.0 - cs) * mu_eff) * (invsqrt_C @ y_w)
+        hsig = float(np.linalg.norm(ps) / math.sqrt(1.0 - (1.0 - cs) ** 2) / chi_n < 1.4 + 2.0 / (dim + 1.0))
+        pc = (1.0 - cc) * pc + hsig * math.sqrt(cc * (2.0 - cc) * mu_eff) * y_w
+
+        artmp = (x_sel - old_mean[None, :]) / max(1e-8, sigma)
+        C = (
+            (1.0 - c1 - cmu) * C
+            + c1 * (np.outer(pc, pc) + (1.0 - hsig) * cc * (2.0 - cc) * C)
+            + cmu * (artmp.T @ np.diag(weights) @ artmp)
+        )
+        sigma = float(np.clip(sigma * math.exp((cs / damps) * (np.linalg.norm(ps) / chi_n - 1.0)), 0.02, 2.0))
+
+    policy.set_vector(best_vec)
+    return policy, curve
+
+
+def _evaluate_multiobj(env: V2GEnv, policy: LinearControlPolicy, vec: np.ndarray,
+                       seed: int) -> Tuple[float, float, float]:
+    """返回双目标：(净运营成本 = 电费-备用+违约, SOH 平均损失百分点, 奖励)."""
+    policy.set_vector(vec)
+    obs = env.reset(seed=seed)
+    done = False
+    while not done:
+        obs, _, done, _ = env.step(policy.act(obs))
+    net_op = (
+        env.ledger["energy_cost"]
+        - env.ledger["reserve_revenue"]
+        + env.ledger["departure_penalty"]
+        + env.ledger["violation_penalty"]
+    )
+    soh_loss = float(np.mean([st.damage_pct for st in env.states]))
+    return float(net_op), soh_loss, float(env.ledger["reward"])
+
+
+def _fast_nondominated_sort(objs: np.ndarray) -> List[List[int]]:
+    """Deb 等人的快速非支配排序（均越小越好）。"""
+    n = len(objs)
+    S = [[] for _ in range(n)]
+    dom_cnt = np.zeros(n, dtype=int)
+    fronts: List[List[int]] = [[]]
+    for p in range(n):
+        for q in range(n):
+            if p == q:
+                continue
+            p_dom_q = bool(np.all(objs[p] <= objs[q]) and np.any(objs[p] < objs[q]))
+            q_dom_p = bool(np.all(objs[q] <= objs[p]) and np.any(objs[q] < objs[p]))
+            if p_dom_q:
+                S[p].append(q)
+            elif q_dom_p:
+                dom_cnt[p] += 1
+        if dom_cnt[p] == 0:
+            fronts[0].append(p)
+    i = 0
+    while fronts[i]:
+        nxt = []
+        for p in fronts[i]:
+            for q in S[p]:
+                dom_cnt[q] -= 1
+                if dom_cnt[q] == 0:
+                    nxt.append(q)
+        i += 1
+        fronts.append(nxt)
+    return fronts[:-1]
+
+
+def _crowding_distance(objs: np.ndarray, front: List[int]) -> Dict[int, float]:
+    dist = {i: 0.0 for i in front}
+    if len(front) <= 2:
+        for i in front:
+            dist[i] = float("inf")
+        return dist
+    for m in range(objs.shape[1]):
+        sf = sorted(front, key=lambda i: objs[i, m])
+        dist[sf[0]] = float("inf")
+        dist[sf[-1]] = float("inf")
+        span = objs[sf[-1], m] - objs[sf[0], m]
+        if span <= 1e-12:
+            continue
+        for k in range(1, len(sf) - 1):
+            dist[sf[k]] += (objs[sf[k + 1], m] - objs[sf[k - 1], m]) / span
+    return dist
+
+
+def train_nsga2_pareto(env: V2GEnv, seed: int = 0, pop_size: int = 32,
+                       generations: int = 20) -> List[Dict]:
+    """NSGA-II 多目标进化：直接进化（净运营成本 vs SOH 寿命损失）非支配 Pareto 前沿。"""
+    policy = LinearControlPolicy(name="nsga2")
+    dim = policy.n_param
+    rng = np.random.RandomState(seed)
+    prior = health_prior_vector(policy.obs_dim)
+
+    pop = np.zeros((pop_size, dim), dtype=float)
+    for i in range(pop_size // 2):
+        pop[i] = np.clip(prior + rng.normal(0.0, 0.45 * (i + 1) / pop_size, size=dim), -4.0, 4.0)
+    for i in range(pop_size // 2, pop_size):
+        pop[i] = rng.uniform(-1.5, 1.5, size=dim)
+
+    def _eval_pop(arr):
+        objs, rews = [], []
+        for v in arr:
+            op, sl, rw = _evaluate_multiobj(env, policy, v, seed)
+            objs.append([op, sl])
+            rews.append(rw)
+        return np.asarray(objs, dtype=float), np.asarray(rews, dtype=float)
+
+    objs, rews = _eval_pop(pop)
+
+    for _ in range(generations):
+        children = []
+        while len(children) < pop_size:
+            a, b = rng.randint(0, pop_size, size=2)
+            p1 = pop[a] if np.all(objs[a] <= objs[b]) else pop[b]
+            c_, d = rng.randint(0, pop_size, size=2)
+            p2 = pop[c_] if np.all(objs[c_] <= objs[d]) else pop[d]
+            alpha = rng.uniform(-0.2, 1.2, size=dim)
+            ch = alpha * p1 + (1.0 - alpha) * p2
+            mask = rng.rand(dim) < 0.15
+            ch[mask] += rng.normal(0.0, 0.3, size=int(mask.sum()))
+            children.append(np.clip(ch, -4.0, 4.0))
+        ch_arr = np.asarray(children)
+        ch_objs, ch_rews = _eval_pop(ch_arr)
+
+        comb_pop = np.vstack([pop, ch_arr])
+        comb_objs = np.vstack([objs, ch_objs])
+        comb_rews = np.concatenate([rews, ch_rews])
+
+        fronts = _fast_nondominated_sort(comb_objs)
+        new_idx = []
+        for f in fronts:
+            if len(new_idx) + len(f) <= pop_size:
+                new_idx.extend(f)
+            else:
+                cd = _crowding_distance(comb_objs, f)
+                f_sorted = sorted(f, key=lambda i: cd[i], reverse=True)
+                new_idx.extend(f_sorted[:pop_size - len(new_idx)])
+                break
+        pop = comb_pop[new_idx]
+        objs = comb_objs[new_idx]
+        rews = comb_rews[new_idx]
+
+    fronts = _fast_nondominated_sort(objs)
+    pareto_pts = []
+    for idx in sorted(fronts[0], key=lambda i: objs[i, 1]):
+        pareto_pts.append({
+            "net_op_cost": round(float(objs[idx, 0]), 3),
+            "soh_loss_pct": round(float(objs[idx, 1]), 5),
+            "reward": round(float(rews[idx]), 3),
+        })
+    return pareto_pts

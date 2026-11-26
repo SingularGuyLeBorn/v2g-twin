@@ -72,10 +72,8 @@ value of one SOH point in yuan. The throughput form follows standard
 cycle-life models \cite{wang2011cycle,schmalstieg2014holistic}. The temperature factor
 $\exp[\gamma(T-25\,^{\circ}\mathrm{C})]$ multiplies both $a_b$ and $k_b$,
 with $\gamma=\SI{0.03}{\per\celsius}$. The mid-bin $k$ is fitted from 24
-XJTU cells (2C/3C/R2.5), giving \
-um{0.0417} percentage points per cycle
-and \
-um{4.17e-4} points per kWh for a \SI{50}{kWh} pack; the low and high
+XJTU cells (2C/3C/R2.5), giving \num{0.0417} percentage points per cycle
+and \num{4.17e-4} points per kWh for a \SI{50}{kWh} pack; the low and high
 bins use 0.8 and 1.6 times this value. The calendar term is a placeholder
 and is not identified from data.
 
@@ -158,8 +156,7 @@ three-bus case, vehicles are placed at buses 6, 18, and 30, and the
 intersection of the per-bus intervals is used as a conservative aggregate
 bound; the realized multi-bus injection is checked with the full linear
 power flow. Twelve operating points are rechecked with an AC
-backward-forward sweep; the maximum voltage difference is \
-um{0.0012} per
+backward-forward sweep; the maximum voltage difference is \num{0.0012} per
 unit.
 
 \subsection{Dispatch policies}
@@ -167,15 +164,13 @@ unit.
 
 \paragraph{Rule.} The rule charges at the upper bound when a departure gap
 exceeds \SI{0.1}{kWh}; otherwise it charges at low price, discharges at high
-price only when the marginal damage price is below \
-um{0.10} yuan/kWh, and
+price only when the marginal damage price is below \num{0.10} yuan/kWh, and
 declares half of the remaining headroom as reserve.
 
 \paragraph{MPC.} The model-based controller uses an aggregate energy state
 $E$, aggregate capacity $C$, and the current aggregate interval. It solves
 an eight-step dynamic program on a 31-point energy grid and a 21-point power
-grid, with a \SI{1}{\percent} capacity margin and a \
-um{100} yuan/kWh
+grid, with a \SI{1}{\percent} capacity margin and a \num{100} yuan/kWh
 terminal penalty. It applies the first power and recomputes at the next
 observation. The forecast is the public day profile; the battery state is
 the observation, not the simulator truth.
@@ -202,6 +197,43 @@ r^{\mathrm{aug}}_k=r_k-\lambda\,c^{\mathrm{age}}_k,\qquad
 \end{equation}
 The safety layer and the departure guard remain active for every action, so
 the comparison is about decisions inside the same feasible set.
+
+\subsection{Multi-chemistry SOH observer, calendar aging, and traffic--grid coupling}
+\label{sec:extended_layers}
+
+To extend beyond the single-dataset XJTU baseline, we introduce a
+temporal finite-difference physics-guided selective state-space observer
+(\texttt{PG-Mamba}) \cite{gu2023mamba} trained across 387 cells from XJTU,
+MIT, HUST, and TJU, penalizing non-monotonic positive cycle-to-cycle SOH
+jumps while supporting five-shot cross-chemistry fine-tuning on held-out TJU
+cells. Calendar aging parameters are fitted per chemistry and temperature/cell
+subgroup on the Stanford Joule Decade dataset \cite{lam2025decade} using
+$L = A_{25}\exp(-E_a/R(1/T_K - 1/298.15))(\mathrm{SOC}/100)^\beta t^\alpha$
+and coupled directly into step degradation. On the behavioral side, a
+four-layer traffic interface (\texttt{T0}--\texttt{T3}) captures dual-group
+price-elastic participation and delayed arrival (\texttt{T1}), Wardrop-like
+bus queue equilibrium across buses 6, 18, and 30 (\texttt{T2}), and an
+upstream Cell Transmission Model feeder corridor (\texttt{T3}).
+
+\subsection{Solver, evolutionary, and DRL benchmark family}
+\label{sec:four_families}
+
+In addition to Rule, DP-MPC, and two-stage stochastic planning, we evaluate
+three open-source HiGHS MILP formulations \cite{huangfu2018parallelizing}:
+\texttt{Std-MILP}, a segmented high-SOC-penalized \texttt{Rolling-MILP}, and
+a foresight \texttt{Oracle-MILP} knowing future AGC realizations on the
+unclipped feasible domain to measure optimality gaps. For derivative-free
+policy search over the 69-parameter policy MLP, we run \texttt{CEM},
+\texttt{PSO}, \texttt{GA}, \texttt{DE}, \texttt{SA}, full-covariance
+\texttt{CMA-ES} \cite{hansen2001completely}, physics-prior-seeded
+\texttt{Memetic-PSODE}, and multi-objective \texttt{NSGA-II} \cite{deb2002fast}
+evolving net operating cost versus SOH loss. For deep RL, we train
+\texttt{SAC-Full}, \texttt{PPO} \cite{schulman2017proximal}, \texttt{TD3}
+\cite{fujimoto2018addressing}, \texttt{DDPG}, 27-template discrete
+\texttt{QR-DQN} \cite{dabney2018distributional}, hierarchical \texttt{HRL},
+and warm-started \texttt{ShieldedWarmSAC} using running observation
+normalization and optional potential-based reward shaping (disabled during
+evaluation so all ledger comparisons remain strictly unshaped).
 
 \paragraph{Metrics.} We report daily reward (negative cost), energy cost,
 aging cost, reserve revenue, departure shortfall, mean and minimum SOH, RMS
