@@ -1,0 +1,98 @@
+{
+  "dataset": "Stanford Joule Decade Calendar Aging (OSF ju325)",
+  "source": "https://osf.io/ju325/ ; https://github.com/viveklam/Joule-Decade-Calendar-Aging",
+  "model": "L = A25 * exp(-Ea/R*(1/T_K - 1/298.15)) * (SOC/100)^beta * t^alpha",
+  "units": {
+    "L": "SOH percentage points",
+    "t": "days",
+    "T": "degC"
+  },
+  "strategy": "按化学体系分开拟合（阶梯化：先分后合）",
+  "by_chemistry": {
+    "LCO": {
+      "cells": 58,
+      "points": 1642,
+      "params": {
+        "A25": 0.0020070014344439574,
+        "Ea_j_per_mol": 87927.7651327157,
+        "alpha": 1.104929229959372,
+        "beta": 1.2136745527975253e-46
+      },
+      "fit": {
+        "rmse_pct": 5.6635,
+        "r2": 0.675,
+        "mape_pct": 78.239
+      }
+    },
+    "LFP": {
+      "cells": 80,
+      "points": 5700,
+      "params": {
+        "A25": 0.1919523417968118,
+        "Ea_j_per_mol": 32225.656160698865,
+        "alpha": 0.5505106620289337,
+        "beta": 0.22841102928299617
+      },
+      "fit": {
+        "rmse_pct": 2.135,
+        "r2": 0.9622,
+        "mape_pct": 17.883
+      }
+    },
+    "NCA": {
+      "cells": 50,
+      "points": 1682,
+      "params": {
+        "A25": 0.3690227255818303,
+        "Ea_j_per_mol": 28774.363371400275,
+        "alpha": 0.5307802129867222,
+        "beta": 0.9052414673967757
+      },
+      "fit": {
+        "rmse_pct": 4.6404,
+        "r2": 0.6726,
+        "mape_pct": 30.251
+      }
+    },
+    "NMC": {
+      "cells": 12,
+      "points": 411,
+      "params": {
+        "A25": 0.7176052178910562,
+        "Ea_j_per_mol": 21348.91206868963,
+        "alpha": 0.5084093557832593,
+        "beta": 0.5
+      },
+      "fit": {
+        "rmse_pct": 1.0655,
+        "r2": 0.9848,
+        "mape_pct": 10.488
+      }
+    }
+  },
+  "overall": {
+    "cells": 200,
+    "points": 9435,
+    "params": {
+      "A25": 0.37128275170501585,
+      "Ea_j_per_mol": 29043.539527774974,
+      "alpha": 0.47601075745688853,
+      "beta": 0.2979980853192622
+    },
+    "fit": {
+      "rmse_pct": 5.2392,
+      "r2": 0.7651,
+      "mape_pct": 54.958
+    }
+  },
+  "conversion": {
+    "rate_per_day_pct": "dL/dt = A25 * exp(...) * (SOC/100)^beta * alpha * t^(alpha-1)",
+    "per_15min_step_pct": "rate_per_day_pct / 96",
+    "note": "接入 env 时用当前日龄 t 与当步 SOC；baseline 的 a_b 是常数，这里改为状态依赖。"
+  },
+  "notes": [
+    "拟合的是容量保持率损失（百分点），不是剩余容量本身。",
+    "t 是存储天数；V2G 日均 SOC 应替代固定存储 SOC，需做分时段积分。",
+    "本步只产出参数，不修改 v2g/model.py 的 AgingParams；合并阶段再接入。"
+  ]
+}

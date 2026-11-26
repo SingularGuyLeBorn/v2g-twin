@@ -128,7 +128,7 @@ def build_arrays(cells, names, feat_mean, feat_std, t_max):
     )
 
 
-def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed):
+def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed, swan=None):
     torch.manual_seed(seed)
     opt = torch.optim.Adam(list(F.parameters()) + list(G.parameters()), lr=lr)
     n = x.shape[0]
@@ -159,6 +159,8 @@ def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed):
             total += float(loss.item()) * len(idx)
         losses.append(total / n)
         print("epoch %d/%d loss %.6e" % (epoch + 1, epochs, losses[-1]), flush=True)
+        if swan is not None:
+            swan.log({"train_loss": losses[-1]}, step=epoch + 1)
     return losses
 
 
@@ -206,6 +208,9 @@ def main():
                    help="每颗电芯最多取前 N 个循环，留空表示全部")
     p.add_argument("--holdout-dataset", default=None,
                    help="留出一个数据集做跨化学体系测试，如 'TJU data'")
+    p.add_argument("--swanlab", action="store_true",
+                   help="用 SwanLab 记录实验（需要先 swanlab login）")
+    p.add_argument("--swanlab-project", default="v2g-twin")
     args = p.parse_args()
 
     torch.set_num_threads(args.threads)
@@ -219,6 +224,23 @@ def main():
         device, batch,
         torch.cuda.get_device_name(0) if device.type == "cuda" else "-"),
         flush=True)
+
+    swan = None
+    if args.swanlab:
+        import swanlab
+        tag = (args.holdout_dataset or "stratified").replace(" ", "")
+        swanlab.init(
+            project=args.swanlab_project,
+            experiment_name="pinn387_%s_s%d_e%d" % (tag, args.seed, args.epochs),
+            config={
+                "epochs": args.epochs, "batch": batch, "lr": args.lr,
+                "alpha": args.alpha, "beta": args.beta, "seed": args.seed,
+                "device": str(device), "holdout": args.holdout_dataset,
+                "cells_train_expected": 309,
+            },
+        )
+        swan = swanlab
+
     t0 = time.perf_counter()
     cells = load_cells(args.max_cycles)
     train_names, test_names = split_cells(cells, args.holdout_dataset)
@@ -237,7 +259,7 @@ def main():
 
     F, G = make_f().to(device), make_g().to(device)
     losses = train_pinn(F, G, x, t, y, args.epochs, batch,
-                        args.lr, args.alpha, args.beta, args.seed)
+                        args.lr, args.alpha, args.beta, args.seed, swan)
 
     def pinn_predict(arr):
         F.eval()
@@ -334,6 +356,18 @@ def main():
                       ["cells_train", "cells_test", "rows_train", "pinn_mape",
                        "mlp_mape", "linear_mape", "pinn_mape_by_dataset",
                        "runtime_s"]}, ensure_ascii=False, indent=2), flush=True)
+
+    if swan is not None:
+        metrics = {
+            "pinn_mape": report["pinn_mape"],
+            "mlp_mape": report["mlp_mape"],
+            "linear_mape": report["linear_mape"],
+            "runtime_s": report["runtime_s"],
+        }
+        for ds, v in ds_mape.items():
+            metrics["mape_" + ds.replace(" ", "_").lower()] = v
+        swan.log(metrics)
+        swan.finish()
 
 
 if __name__ == "__main__":
