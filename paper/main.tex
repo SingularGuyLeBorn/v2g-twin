@@ -67,9 +67,18 @@ Conformal Inference cuts non-stationary chemistry/protocol SOH error from
 \SI{35}{\percent} packet drop and switch reconfiguration, Stackelberg pricing
 adds \num{46.47} yuan/day under early-unplugging shocks, Conformal hedging halves
 two-stage DA--RT imbalance penalties, and a co-located fast hybrid BESS reduces
-\SI{4}{\second} AGC NRMSE from \num{0.4296} to \num{0.0253}. Together, these
-results demonstrate an end-to-end, risk-calibrated, and experimentally grounded
-digital-twin V2G framework.
+\SI{4}{\second} AGC NRMSE from \num{0.4296} to \num{0.0253}. Finally, exact
+physics-level trajectory refinement pins down the zero-shortfall theoretical
+ceiling at $-\num{207.39}$ yuan/day (\texttt{test}) and $-\num{205.27}$ yuan/day
+(\texttt{unseen}), guiding a dynamic time-varying departure shield,
+gap-gated \texttt{ReserveMax-MILP} ($-\num{256.81}$ / $-\num{257.67}$ yuan/day,
+\SI{0.0000}{kWh} shortfall), soft advantage-gated \texttt{Reserve-Guided-TD3}
+($-\num{257.92}\pm\num{20.30}$ / $-\num{254.55}\pm\num{19.00}$ yuan/day), and
+causal AR(4) \texttt{AGC} inverse compensation ($-\num{249.06}\pm\num{22.70}$ /
+$-\num{251.13}\pm\num{18.72}$ yuan/day, \SI{0.0000}{kWh} shortfall) that cuts
+the causal optimality gap in half. Together, these results demonstrate an
+end-to-end, risk-calibrated, and experimentally grounded digital-twin V2G
+framework.
 \end{abstract}
 
 \begin{keyword}

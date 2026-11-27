@@ -35,12 +35,13 @@ projection leaves sub-kWh shortfalls on short-dwell patterns, which
 tracking (\num{0.4296} nRMSE), a hybrid station BESS compensator brings 4\,s
 tracking error down to \num{0.0253}. Moreover, offline-to-online
 \texttt{Guided-TD3} (\texttt{Imp-20}) and \texttt{Reserve-Guided-TD3} (\texttt{Imp-26b})
-reconcile MILP reliability with DRL upside: gap-gated overcharge regularization in
-\texttt{ReserveMax-MILP} (\texttt{Imp-26a}) boosts causal MILP returns by $+\num{35.7}$
-to $+\num{37.4}$ yuan/day, while \texttt{Reserve-Guided-TD3} cuts unseen-seed
-dispersion $4.09\times$ relative to \texttt{TD3} ($\pm\num{19.00}$ vs $\pm\num{77.63}$)
-and eliminates nearly half of the apparent gap to the omniscient
-\texttt{ExactTrajectoryCeiling} ($-\num{207.39}$ yuan/day), confirming that remaining headroom stems primarily from non-causal foresight of random AGC realizations rather than algorithmic non-convergence. Concurrently,
+reconcile MILP reliability with DRL upside, while pairing gap-gated
+\texttt{ReserveMax-MILP} with our dynamic Conformal departure shield (\texttt{Imp-27a})
+and causal AR(4) \texttt{AGC} inverse compensation (\texttt{Imp-27b}) achieves
+$-\num{249.06}\pm\num{22.70}$ (\texttt{test}) and $-\num{251.13}\pm\num{18.72}$
+(\texttt{unseen}) at \SI{0.0000}{kWh} shortfall---halving the gap to the omniscient
+\texttt{ExactTrajectoryCeiling} ($-\num{207.39}$ yuan/day) and cutting dispersion
+$2.8\text{--}4.1\times$ relative to \texttt{TD3}. Concurrently,
 online \texttt{Continual-TTA + ACI} (\texttt{Imp-22}) closes the 7.92-point
 non-stationary chemistry/protocol SOH gap back to \SI{1.41}{pt} with \SI{89.7}{\percent}
 empirical coverage.

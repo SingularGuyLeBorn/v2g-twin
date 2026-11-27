@@ -1173,6 +1173,23 @@ def train_rl_adaptive(
             lam_bc=float(hp_cfg.get("lam_bc", 2.0)),
             bc_decay=float(hp_cfg.get("bc_decay", 0.990)),
             expl_std=float(hp_cfg.get("expl_std", 0.12)),
+            use_agc_memory=bool(hp_cfg.get("use_agc_memory", False)),
+            device=device,
+        )
+    if key in ("Reserve-Guided-TD3-AGC", "Reserve-Guided-TD3-AGC (Imp-27b)"):
+        return train_reserve_guided_td3(
+            env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
+            n_demo_eps=int(hp_cfg.get("n_demo_eps", 12)),
+            offline_updates=int(hp_cfg.get("offline_updates", 260)),
+            max_episodes=max_episodes,
+            lr=float(hp_cfg.get("lr", 3e-4)),
+            hidden_dim=int(hp_cfg.get("hidden_dim", 256)),
+            gamma=float(hp_cfg.get("gamma", 0.99)),
+            batch_size=int(hp_cfg.get("batch_size", 256)),
+            lam_bc=float(hp_cfg.get("lam_bc", 2.5)),
+            bc_decay=float(hp_cfg.get("bc_decay", 0.990)),
+            expl_std=float(hp_cfg.get("expl_std", 0.11)),
+            use_agc_memory=True,
             device=device,
         )
 
@@ -1674,50 +1691,81 @@ def train_reserve_guided_td3(
     lam_bc: float = 2.0,
     bc_decay: float = 0.990,
     expl_std: float = 0.12,
+    use_agc_memory: bool = False,
     device: str = "cuda",
 ):
-    """Imp-26b：ReserveMaxMILP 强示范 + Q-Filtered 优势门控 TD3+BC。
+    """Imp-26b / Imp-27b：ReserveMaxMILP 强示范 + 软优势门控 TD3+BC（可选 4 步因果 AGC 记忆）。
 
-    针对原 ``Guided-TD3 (Imp-20)`` 受限于弱示范（RollH12）且全周期无差别拉向教师的问题：
-    1. 混采标准与紧凑缓冲两组 ``ReserveMaxMILPPolicy`` 零违约高质量离线轨迹；
-    2. 在线阶段对离线半批实施 **Q-Filtered BC**（仅在 ``Q_teacher > Q_pi`` 时激活行为克隆约束，
-       当智能体学出更优备用与荷电调度时自动松绑，兼顾向 ``TrueExactCeiling`` 攀升与低尾部方差）；
-    3. 结合 ``PlateauEscapeMonitor`` 平台期学习率减半与重启探索逃逸至更高收益平台。
+    1. 当 ``use_agc_memory=False`` 时（Imp-26b），使用 ``ReserveMaxMILPPolicy`` 在 22 维基础观测上训练；
+    2. 当 ``use_agc_memory=True`` 时（Imp-27b），在内部为 Actor/Critic 拼接 4 步实测 AGC 记忆与
+       ``CausalAGCPredictor`` 外推 ``a_hat_k``（共 27 维纯因果特征），并以 ``CausalAGCReserveMaxMILPPolicy``
+       生成离线强示范，严守外部 22 维 ``OBS_DIM`` 契约同时逼近物理极限。
     """
-    from .solvers import ReserveMaxMILPPolicy, RollingMILPPolicy
+    import math
+    from .model import STEPS_PER_DAY
+    from .solvers import CausalAGCPredictor, CausalAGCReserveMaxMILPPolicy, ReserveMaxMILPPolicy, RollingMILPPolicy
     from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
 
     dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
     torch.manual_seed(seed)
     rng = np.random.RandomState(seed)
-    actor = DetActor(OBS_DIM, hidden=hidden_dim).to(dev)
-    actor_tgt = DetActor(OBS_DIM, hidden=hidden_dim).to(dev)
+
+    in_dim = OBS_DIM + (5 if use_agc_memory else 0)
+    actor = DetActor(in_dim, hidden=hidden_dim).to(dev)
+    actor_tgt = DetActor(in_dim, hidden=hidden_dim).to(dev)
     actor_tgt.load_state_dict(actor.state_dict())
-    q1 = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
-    q2 = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
-    q1_t = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
-    q2_t = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
+    q1 = DetCritic(in_dim, hidden=hidden_dim).to(dev)
+    q2 = DetCritic(in_dim, hidden=hidden_dim).to(dev)
+    q1_t = DetCritic(in_dim, hidden=hidden_dim).to(dev)
+    q2_t = DetCritic(in_dim, hidden=hidden_dim).to(dev)
     q1_t.load_state_dict(q1.state_dict())
     q2_t.load_state_dict(q2.state_dict())
     opt_a = torch.optim.Adam(actor.parameters(), lr=lr)
     opt_q = torch.optim.Adam(list(q1.parameters()) + list(q2.parameters()), lr=lr)
     norm = RunningObsNorm(OBS_DIM)
 
+    class _CausalAugment:
+        def __init__(self):
+            self.pred = CausalAGCPredictor(order=4, ridge=1e-2)
+            self.last_k = 999
+
+        def encode(self, raw_obs, norm_obs: np.ndarray) -> np.ndarray:
+            if not use_agc_memory:
+                return norm_obs
+            ang = math.atan2(float(raw_obs[ObsIndex.TIME_SIN]), float(raw_obs[ObsIndex.TIME_COS])) % (2.0 * math.pi)
+            step_k = int(round(ang * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+            if step_k <= self.last_k:
+                self.pred.reset()
+            if step_k > 0:
+                self.pred.observe(float(raw_obs[ObsIndex.AGC]))
+            self.last_k = step_k
+            win = self.pred.recent_window(4)
+            a_hat = np.array([self.pred.predict_one()], dtype=np.float32)
+            return np.concatenate([norm_obs, win, a_hat]).astype(np.float32)
+
+    aug_tr = _CausalAugment()
+    aug_eval = _CausalAugment()
+
     cap_off, cap_on = 30000, 120000
-    off_s = np.zeros((cap_off, OBS_DIM), dtype=np.float32)
+    off_s = np.zeros((cap_off, in_dim), dtype=np.float32)
     off_a = np.zeros((cap_off, 3), dtype=np.float32)
     off_r = np.zeros(cap_off, dtype=np.float32)
-    off_ns = np.zeros((cap_off, OBS_DIM), dtype=np.float32)
+    off_ns = np.zeros((cap_off, in_dim), dtype=np.float32)
     off_d = np.zeros(cap_off, dtype=np.float32)
     n_off = 0
 
-    pol_rm = ReserveMaxMILPPolicy(env.day, horizon=10, overcharge_penalty=0.30, buf_kwh=10.0, gate_gap_kwh=5.0, params=env.params, aging=env.aging)
+    pol_rm = (
+        CausalAGCReserveMaxMILPPolicy(env.day, horizon=10, overcharge_penalty=0.30, buf_kwh=10.0, gate_gap_kwh=5.0, params=env.params, aging=env.aging)
+        if use_agc_memory
+        else ReserveMaxMILPPolicy(env.day, horizon=10, overcharge_penalty=0.30, buf_kwh=10.0, gate_gap_kwh=5.0, params=env.params, aging=env.aging)
+    )
     pol_r8 = RollingMILPPolicy(env.day, horizon=8, params=env.params, aging=env.aging)
     raw_trajs = []
     for ep in range(max(4, int(n_demo_eps))):
         tr_seed = int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4
         ro = env.reset(seed=tr_seed)
-        teacher = pol_rm if (not getattr(env, "robust_tube", False) or ep % 2 == 0) else pol_r8
+        use_static_tube = bool(getattr(env, "robust_tube", False)) and not bool(getattr(env, "dynamic_tube", False))
+        teacher = pol_rm if (not use_static_tube or ep % 2 == 0) else pol_r8
         done = False
         while not done:
             norm.update(ro)
@@ -1732,11 +1780,12 @@ def train_reserve_guided_td3(
             norm.update(nx)
             raw_trajs.append((ro.copy(), u.copy(), float(r), nx.copy(), float(done)))
             ro = nx
+    aug_demo = _CausalAugment()
     for ro, u, r, nx, dn in raw_trajs[:cap_off]:
-        off_s[n_off] = norm.normalize(ro)
+        off_s[n_off] = aug_demo.encode(ro, norm.normalize(ro))
         off_a[n_off] = u
         off_r[n_off] = r
-        off_ns[n_off] = norm.normalize(nx)
+        off_ns[n_off] = aug_demo.encode(nx, norm.normalize(nx)) if not dn else aug_demo.encode(ro, norm.normalize(nx))
         off_d[n_off] = dn
         n_off += 1
 
@@ -1764,15 +1813,16 @@ def train_reserve_guided_td3(
                 for tp, p in zip(q1_t.parameters(), q1.parameters()): tp.mul_(0.99).add_(0.01 * p)
                 for tp, p in zip(q2_t.parameters(), q2.parameters()): tp.mul_(0.99).add_(0.01 * p)
 
-    on_s = np.zeros((cap_on, OBS_DIM), dtype=np.float32)
+    on_s = np.zeros((cap_on, in_dim), dtype=np.float32)
     on_a = np.zeros((cap_on, 3), dtype=np.float32)
     on_r = np.zeros(cap_on, dtype=np.float32)
-    on_ns = np.zeros((cap_on, OBS_DIM), dtype=np.float32)
+    on_ns = np.zeros((cap_on, in_dim), dtype=np.float32)
     on_d = np.zeros(cap_on, dtype=np.float32)
     pos, on_size, step_cnt = 0, 0, 0
 
     def _det(ro):
-        ot = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
+        feat = aug_eval.encode(ro, norm.normalize(ro))
+        ot = torch.as_tensor(feat, dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():
             return _to_action_continuous(np.clip(actor(ot).cpu().numpy().ravel(), -1.0, 1.0), ro)
 
@@ -1793,13 +1843,16 @@ def train_reserve_guided_td3(
         while not done:
             norm.update(ro)
             no = norm.normalize(ro)
-            ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+            s_feat = aug_tr.encode(ro, no)
+            ot = torch.as_tensor(s_feat, dtype=torch.float32, device=dev).unsqueeze(0)
             with torch.no_grad():
                 u_det = actor(ot).cpu().numpy().ravel()
                 noise_scale = np.array([cur_expl, 0.7 * cur_expl, 0.7 * cur_expl], dtype=np.float32)
                 u = np.clip(u_det + rng.normal(0.0, 1.0, size=3) * noise_scale, -1.0, 1.0)
             nx, r, done, inf = env.step(_to_action_continuous(u, ro))
-            on_s[pos] = no; on_a[pos] = u; on_r[pos] = r; on_ns[pos] = norm.normalize(nx); on_d[pos] = float(done)
+            norm.update(nx)
+            nx_feat = aug_tr.encode(nx, norm.normalize(nx)) if not done else aug_tr.encode(ro, norm.normalize(nx))
+            on_s[pos] = s_feat; on_a[pos] = u; on_r[pos] = r; on_ns[pos] = nx_feat; on_d[pos] = float(done)
             pos = (pos + 1) % cap_on; on_size = min(on_size + 1, cap_on); step_cnt += 1
             ro = nx; ep_true += inf.get("true_reward", r)
 
@@ -1854,7 +1907,8 @@ def train_reserve_guided_td3(
         snap, m_b, m2_b, cnt_b = mon.best_state
         actor.load_state_dict({k: v.to(dev) for k, v in snap.items()})
         norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
-    return ActorPolicyWrapper("reserve_guided_td3", _det), rewards_hist, mon.summary()
+    wrap_name = "reserve_guided_td3_agc" if use_agc_memory else "reserve_guided_td3"
+    return ActorPolicyWrapper(wrap_name, _det), rewards_hist, mon.summary()
 
 
 class StationGNNEncoder(nn.Module):

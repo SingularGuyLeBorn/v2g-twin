@@ -4,7 +4,9 @@ Electric vehicles can provide short-term flexibility to distribution
 networks, but every delivered kilowatt-hour also cycles the battery. The
 vehicle-to-grid (V2G) literature has therefore moved from feasibility
 studies \cite{kempton2005vehicle,clement2010impact,sortomme2011optimal} to
-degradation-aware dispatch. The common model remains a constant-efficiency power box: a fixed
+degradation-aware dispatch, two-timescale risk-aware envelope coordination under
+distribution constraints \cite{ge2026risk}, and transportation--power coupled
+operation \cite{guo2026coupled}. The common model remains a constant-efficiency power box: a fixed
 state-of-charge (SOC) window, a fixed charger limit, and a constant cost per
 kilowatt-hour of throughput. This representation is convenient, but it
 cannot express two facts that matter for a fleet: the feasible power set
@@ -13,8 +15,8 @@ depends on SOC, temperature, and current.
 
 Battery digital twins provide the missing state. Equivalent-circuit models
 with extended Kalman filters (EKF) estimate SOC in real time; physics-informed
-neural networks (PINN) can observe state of health (SOH) from charging
-features \cite{wang2024pinn}; and lumped thermal models bound power when the
+neural networks (PINN) and multicycle sequence models observe or forecast state
+of health (SOH) from charging features \cite{wang2024pinn,safitri2025enhanced}; and lumped thermal models bound power when the
 cell temperature approaches its limit. What is less clear is whether these
 states change dispatch decisions enough to justify the additional
 instrumentation, and whether the change survives the choice of controller.

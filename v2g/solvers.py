@@ -810,6 +810,112 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
         )
 
 
+class CausalAGCPredictor:
+    """Imp-27b：纯因果在线 AR(p) 岭回归 AGC 单步外推预测器（严禁窥视当步或未来真值）。"""
+
+    def __init__(self, order: int = 4, ridge: float = 1e-2):
+        self.order = max(1, int(order))
+        self.ridge = float(ridge)
+        self.hist = []
+
+    def reset(self) -> None:
+        self.hist.clear()
+
+    def observe(self, agc_prev: float) -> None:
+        self.hist.append(float(agc_prev))
+
+    def recent_window(self, size: int = 4) -> np.ndarray:
+        """返回最近 ``size`` 步历史实测 AGC（不足补 0），供策略/RL 因果记忆使用。"""
+        out = np.zeros(int(size), dtype=np.float32)
+        n = min(len(self.hist), int(size))
+        for i in range(n):
+            out[i] = float(self.hist[-1 - i])
+        return out
+
+    def predict_one(self) -> float:
+        n = len(self.hist)
+        if n <= 1:
+            return 0.0
+        if n < self.order + 4:
+            return float(np.clip(0.80 * self.hist[-1], -0.85, 0.85))
+        p = self.order
+        arr = np.asarray(self.hist, dtype=float)
+        x_mat = np.stack([arr[p - 1 - i : n - 1 - i] for i in range(p)], axis=1)
+        y_vec = arr[p:n]
+        w = np.linalg.solve(x_mat.T @ x_mat + self.ridge * np.eye(p), x_mat.T @ y_vec)
+        x_now = np.array([arr[-1 - i] for i in range(p)], dtype=float)
+        return float(np.clip(float(x_now @ w), -0.85, 0.85))
+
+
+class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
+    """Imp-27b：在 ``ReserveMaxMILPPolicy`` 上融合纯因果 ``CausalAGCPredictor`` 单步反演。
+
+    当车群主缺口已清空且负向边界 ``lo < 0`` 解锁时，保留微小正净功率安全缓冲 ``safe_buf_kw``
+    避免反演调频后电量回落重新锁死上调备用，并用因果预测 ``a_hat_k`` 解析偏移 ``base``，
+    保持 ``up + dn = hi - lo`` 满额备用同时抵消非必要电池往返老化与购电损耗。
+    """
+
+    name = "causal_agc_reserve_max_milp"
+
+    def __init__(
+        self,
+        day,
+        horizon: int = 10,
+        overcharge_penalty: float = 0.30,
+        buf_kwh: float = 10.0,
+        gate_gap_kwh: float = 5.0,
+        hi_soc_weight: float = 0.25,
+        safe_buf_kw: float = 1.0,
+        agc_gain: float = 1.0,
+        agc_order: int = 4,
+        params: Optional[BatteryParams] = None,
+        aging: Optional[AgingParams] = None,
+    ):
+        super().__init__(
+            day=day,
+            horizon=horizon,
+            overcharge_penalty=overcharge_penalty,
+            buf_kwh=buf_kwh,
+            gate_gap_kwh=gate_gap_kwh,
+            hi_soc_weight=hi_soc_weight,
+            params=params,
+            aging=aging,
+        )
+        self.safe_buf_kw = float(safe_buf_kw)
+        self.agc_gain = float(agc_gain)
+        self.agc_pred = CausalAGCPredictor(order=agc_order, ridge=1e-2)
+        self._last_k = 999
+
+    def act(self, obs) -> Action:
+        k = self._step_from_obs(obs)
+        if k <= self._last_k:
+            self.agc_pred.reset()
+        if k > 0:
+            self.agc_pred.observe(float(obs[ObsIndex.AGC]))
+        self._last_k = k
+
+        raw_act = super().act(obs)
+        bounds = action_bounds(obs)
+        if bounds is None:
+            return raw_act
+        lo_raw, hi_raw = bounds
+        gap_total = float(obs[ObsIndex.GAP_TOTAL]) * 500.0
+        if gap_total > 0.1 or hi_raw <= lo_raw + 1e-9 or lo_raw >= -1.0:
+            return raw_act
+
+        a_hat = self.agc_pred.predict_one()
+        a = float(np.clip(self.agc_gain * a_hat, -0.85, 0.85))
+        p_target = float(np.clip(max(raw_act.base_kw, self.safe_buf_kw), lo_raw, hi_raw))
+        if a > 1e-4:
+            base_new = float(np.clip((p_target - a * lo_raw) / (1.0 - a), lo_raw, hi_raw))
+        elif a < -1e-4:
+            ag = -a
+            base_new = float(np.clip((p_target - ag * hi_raw) / (1.0 - ag), lo_raw, hi_raw))
+        else:
+            base_new = p_target
+        return Action(base_new, max(0.0, base_new - lo_raw), max(0.0, hi_raw - base_new))
+
+
 class ExactTrajectoryCeilingSolver:
     """Imp-26 理论极限求解器：在真实 ``V2GEnv.step`` 物理引擎上执行精确全知轨迹精化。
 

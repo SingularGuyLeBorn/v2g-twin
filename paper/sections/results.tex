@@ -607,7 +607,7 @@ and dispersion compared against V3 MILP and DRL baselines.}
 \label{fig:v4frontier}
 \end{figure}
 
-\subsection{V5 physical ceiling quantification and causal gap closure}
+\subsection{V5 physical ceiling quantification, dynamic departure shield, and causal AGC gap closure}
 \label{sec:v5_results}
 
 Direct multi-pass trajectory refinement over exact \texttt{V2GEnv} physics
@@ -618,24 +618,31 @@ omniscient physical ceiling at $-\num{207.39}\pm\num{17.51}$ yuan/day on
 $-\num{228.01}$) upper bound by \num{20.62} yuan/day and exposing an
 \SI{83.3}{CNY/day} optimality gap for causal \texttt{Rolling-MILP} ($H=8$,
 $-\num{290.73}$). As shown in Figure~\ref{fig:v5breakthrough}, addressing
-post-target overcharging in \texttt{ReserveMax-MILP} (\texttt{Imp-26a}) cuts
-causal unseen aging from \num{183.17} to \num{163.26} yuan/day and grid energy
-cost from \num{272.03} to \num{258.08} yuan/day, improving deterministic performance
-by $+\num{35.67}$ yuan/day on \texttt{test(0..4)} ($-\num{255.06}\pm\num{14.05}$)
-and $+\num{37.36}$ yuan/day on unseen \texttt{test(10..14)} ($-\num{257.77}\pm\num{10.75}$).
-Building on these trajectories, \texttt{Reserve-Guided-TD3} (\texttt{Imp-26b})
-attains $-\num{257.92}\pm\num{20.30}$ on \texttt{test(0..4)} ($-\num{247.02}\pm\num{12.99}$
-best training seed; $3.14\times$ lower dispersion than \texttt{TD3}) and leads all causal
-controllers on unseen \texttt{test(10..14)} at $-\num{254.55}\pm\num{19.00}$
-($+\num{10.54}$ yuan/day over \texttt{TD3} with $4.09\times$ tighter spread, and
-$+\num{40.58}$ yuan/day over \texttt{Rolling-MILP}).
+post-target overcharging in \texttt{ReserveMax-MILP} (\texttt{Imp-26a}) improves
+deterministic performance to $-\num{255.06}\pm\num{14.05}$ on \texttt{test(0..4)}
+and $-\num{257.77}\pm\num{10.75}$ on unseen \texttt{test(10..14)}, while pairing
+with the time-varying \texttt{Dynamic Conformal Departure Shield} (\texttt{Imp-27a},
+$w=3$, \SI{0.08}{kWh}) eliminates the static-tube loss ($-\num{301.20} \rightarrow -\num{256.81}\pm\num{15.70}$ on \texttt{test}; $-\num{257.67}\pm\num{10.95}$ unseen) at \SI{0.0000}{kWh} shortfall across all seeds.
+Layering causal AR(4) \texttt{AGC} extrapolation (\texttt{Imp-27b}, one-step prediction
+MAE \num{0.0088}) yields \texttt{CausalAGC-ReserveMax+DynShield}, cutting unseen
+aging from \num{183.17} to \num{156.09} yuan/day (\SI{-14.8}{\percent}) and reaching
+$-\num{249.06}\pm\num{22.70}$ yuan/day on \texttt{test(0..4)} and
+$-\num{251.13}\pm\num{18.72}$ yuan/day on unseen \texttt{test(10..14)} with
+\SI{0.0000}{kWh} shortfall---halving the causal optimality gap to \SI{41.7}{CNY/day}
+while keeping variance $2.8\text{--}4.1\times$ tighter than \texttt{TD3}. Concurrently,
+\texttt{Reserve-Guided-TD3} (\texttt{Imp-26b}) attains $-\num{257.92}\pm\num{20.30}$
+on \texttt{test(0..4)} ($-\num{247.02}\pm\num{12.99}$ best seed) and
+$-\num{254.55}\pm\num{19.00}$ unseen (an ablation feeding raw 5-step AGC history directly
+to the actor, \texttt{Reserve-Guided-TD3-AGC}, degrades to $-\num{279.84}/-\num{286.61}$
+due to multi-seed input variance, underscoring the benefit of decoupling causal AGC
+compensation from convex optimization).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v5_ceiling_breakthrough.png}
-\caption{V5 \texttt{Imp-26} bottleneck diagnosis and causal breakthrough:
+\caption{V5/V5.1 \texttt{Imp-26}--\texttt{Imp-27} bottleneck diagnosis and causal breakthrough:
 (a)~closure of the optimality gap to the true \texttt{ExactTrajectoryCeiling}
-upper bound on \texttt{test(0..4)}; (b)~unseen cost decomposition showing
+upper bound on \texttt{test(0..4)} (causal gap halved from \num{83.3} to \SI{41.7}{CNY/day} at \SI{0.0000}{kWh} shortfall); (b)~unseen cost decomposition showing
 simultaneous grid-energy and battery-aging reduction alongside higher reserve
 capture.}
 \label{fig:v5breakthrough}

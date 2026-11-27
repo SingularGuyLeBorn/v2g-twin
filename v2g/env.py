@@ -178,6 +178,8 @@ class V2GEnv:
                  conformal_margin: float = 0.0,
                  robust_tube: bool = False,
                  tube_margin_kwh: float = 0.35,
+                 dynamic_tube: bool = False,
+                 tube_window_steps: int = 5,
                  volt_var: bool = False,
                  endogenous_price: bool = False,
                  aligned_public: bool = False):
@@ -195,6 +197,8 @@ class V2GEnv:
         )
         self.robust_tube = bool(robust_tube)
         self.tube_margin_kwh = float(tube_margin_kwh)
+        self.dynamic_tube = bool(dynamic_tube)
+        self.tube_window_steps = max(1, int(tube_window_steps))
         self.volt_var = bool(volt_var)
         self.endogenous_price = bool(endogenous_price)
         self.aligned_public = bool(aligned_public)
@@ -377,6 +381,8 @@ class V2GEnv:
                     soh_margin=self.conformal_margin,
                     robust_tube=self.robust_tube,
                     tube_margin_kwh=self.tube_margin_kwh,
+                    dynamic_tube=self.dynamic_tube,
+                    tube_window_steps=self.tube_window_steps,
                 )
             )
         agg = aggregate(boxes)
