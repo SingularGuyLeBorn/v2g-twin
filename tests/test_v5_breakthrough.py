@@ -157,6 +157,36 @@ class TestV5Breakthrough(unittest.TestCase):
         )
         self.assertLess(bess_tr["normalized_rms"], ev_tr["normalized_rms"] * 0.25)
 
+    def test_imp31_wallclock_telemetry_and_anytime_fallback(self):
+        from v2g.solvers import ScenarioTreeDROMILPPolicy, WallClockTimedPolicy
+
+        # 1) 不限时 (deadline_ms=None) 与宽松 5000ms 约束均不破坏主策略，且真实记录每步毫秒耗时
+        env_unlim = V2GEnv(seed=0, n_ev=10, robust_tube=True, dynamic_tube=True)
+        pol_unlim = WallClockTimedPolicy(CausalAGCReserveMaxMILPPolicy(env_unlim.day, horizon=10), deadline_ms=None)
+        run_episode(env_unlim, pol_unlim)
+        s_unlim = pol_unlim.budget_summary()
+        self.assertEqual(s_unlim["steps"], 96)
+        self.assertGreater(s_unlim["max_ms"], 0.0)
+        self.assertEqual(s_unlim["fallback_count"], 0)
+
+        env_gen = V2GEnv(seed=0, n_ev=10, robust_tube=True, dynamic_tube=True)
+        pol_gen = WallClockTimedPolicy(CausalAGCReserveMaxMILPPolicy(env_gen.day, horizon=10), deadline_ms=5000.0)
+        run_episode(env_gen, pol_gen)
+        s_gen = pol_gen.budget_summary()
+        self.assertEqual(s_gen["fallback_count"], 0)
+        self.assertAlmostEqual(env_gen.ledger["reward"], env_unlim.ledger["reward"], places=6)
+
+        # 2) 重负载多场景树下施加紧边缘预算 6ms（部分步完成建树并缓存移位计划，超时步触发 shifted 退避）
+        env_tight = V2GEnv(seed=0, n_ev=10, robust_tube=True, dynamic_tube=True)
+        heavy_pol = ScenarioTreeDROMILPPolicy(env_tight.day, horizon=24, n_scenarios=24)
+        pol_tight = WallClockTimedPolicy(heavy_pol, deadline_ms=6.0, fallback_mode="shifted")
+        run_episode(env_tight, pol_tight)
+        s_tight = pol_tight.budget_summary()
+        self.assertGreater(s_tight["fallback_count"], 0)
+        self.assertGreater(s_tight["shifted_hits"], 0)
+        self.assertEqual(env_tight.ledger["violation_penalty"], 0.0)
+        self.assertAlmostEqual(env_tight.ledger["shortfall_kwh"], 0.0, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

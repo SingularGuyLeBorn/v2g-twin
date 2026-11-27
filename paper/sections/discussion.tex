@@ -57,6 +57,6 @@ remain future experimental steps.
 registry, full unit/integration tests, exported PINN and \texttt{PG-Mamba}
 weights, the NumPy inference path, and automated scripts for every table
 and figure. The default rule and MILP paths run offline on CPU in under
-\SI{1.5}{\second}/day; GPU multi-seed DRL training is tracked via SwanLab,
+\SI{1.5}{\second}/day (unconstrained \texttt{CausalAGC} $H=10$ averages \SI{0.75}{\milli\second}/step, and explicit HiGHS \texttt{time\_limit} + shifted-horizon \texttt{WallClockTimedPolicy} safeguards heavy \texttt{DRO}/\texttt{SOCP} solvers against tail stalls); GPU multi-seed DRL training is tracked via SwanLab,
 and the GitHub Actions workflow separates core CPU tests from PyTorch/SciPy
 training tests.

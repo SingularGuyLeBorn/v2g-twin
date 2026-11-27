@@ -8,7 +8,8 @@
 """
 
 import math
-from typing import Optional
+import time
+from typing import Dict, List, Optional
 
 import numpy as np
 from scipy.sparse import csc_matrix
@@ -16,7 +17,70 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 
 from .env import ObsIndex
 from .model import Action, AgingParams, BatteryParams, DT_H, STEPS_PER_DAY
-from .policy import action_bounds
+from .policy import RuleBasedPolicy, action_bounds
+from .safety import project_action
+
+_FALLBACK_RULE = RuleBasedPolicy()
+
+
+def _safe_rule_fallback(obs, lo0: float, hi0: float, mode: str = "rule") -> Action:
+    """超时或未获可行 incumbent 时的毫秒级安全兜底动作（优先用规则策略而非哑中点）。"""
+    if obs is None or mode == "midpoint":
+        base_kw = float(np.clip(0.5 * (lo0 + hi0), lo0, hi0))
+        return Action(base_kw, 0.0, 0.0)
+    act = _FALLBACK_RULE.act(obs)
+    base_kw = float(np.clip(act.base_kw, lo0, hi0))
+    up_kw = float(np.clip(act.up_kw, 0.0, max(0.0, base_kw - lo0)))
+    dn_kw = float(np.clip(act.dn_kw, 0.0, max(0.0, hi0 - base_kw)))
+    return Action(base_kw, up_kw, dn_kw)
+
+
+def _solve_milp_anytime(c, integrality, bounds, constraints, time_limit_s: Optional[float] = None):
+    """调用 HiGHS ``milp``：不限时（默认 ``None``）时原样求解，限时时提取最佳可行 incumbent。"""
+    t0 = time.perf_counter()
+    opts = {"time_limit": float(time_limit_s)} if (time_limit_s is not None and time_limit_s > 0.0) else None
+    res = milp(
+        c=c,
+        integrality=integrality,
+        bounds=bounds,
+        constraints=constraints,
+        options=opts,
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    has_x = res.x is not None and np.all(np.isfinite(res.x))
+    used_incumbent = bool(has_x and not res.success)
+    return res, used_incumbent, elapsed_ms
+
+
+class _SolverTimingMixin:
+    """记录每步真实的墙钟求解耗时、incumbent 次数、移位热启动计划与安全退避次数。"""
+
+    def _init_timing(self, time_limit_s: Optional[float] = None):
+        self.time_limit_s = float(time_limit_s) if time_limit_s is not None else None
+        self.solve_times_ms: List[float] = []
+        self.incumbent_count: int = 0
+        self.fallback_count: int = 0
+        self.last_plan: List[Action] = []
+        self.last_plan_k: int = -1
+
+    def reset_timing(self) -> None:
+        self.solve_times_ms.clear()
+        self.incumbent_count = 0
+        self.fallback_count = 0
+        self.last_plan = []
+        self.last_plan_k = -1
+
+    def timing_summary(self) -> Dict[str, float]:
+        arr = np.asarray(self.solve_times_ms, dtype=float) if self.solve_times_ms else np.zeros(1, dtype=float)
+        return {
+            "steps_measured": int(len(self.solve_times_ms)),
+            "mean_ms": round(float(np.mean(arr)), 4),
+            "p95_ms": round(float(np.percentile(arr, 95)), 4),
+            "max_ms": round(float(np.max(arr)), 4),
+            "total_ms": round(float(np.sum(arr)), 3),
+            "incumbent_count": int(self.incumbent_count),
+            "fallback_count": int(self.fallback_count),
+        }
 
 
 def _solve_rolling_milp(
@@ -38,6 +102,9 @@ def _solve_rolling_milp(
     overcharge_penalty: float = 0.0,
     overcharge_buf_kwh: float = 0.0,
     hi_soc_weight: float = 0.25,
+    time_limit_s: Optional[float] = None,
+    obs=None,
+    tracker: Optional[_SolverTimingMixin] = None,
 ) -> Action:
     """求解滚动 H 步健康感知分段老化 MILP（与 DP-MPC 同观测边界）。
 
@@ -130,17 +197,32 @@ def _solve_rolling_milp(
 
     add_row([((H - 1) * n_per + 4, 1.0), (idx_short, 1.0)], e_target, np.inf)
 
-    res = milp(
+    res, used_incumbent, solve_ms = _solve_milp_anytime(
         c=c,
         integrality=integrality,
         bounds=Bounds(lb, ub),
         constraints=LinearConstraint(np.vstack(rows_a), rows_l, rows_u),
+        time_limit_s=time_limit_s,
     )
-    if not res.success or res.x is None:
-        base_kw = float(np.clip(0.5 * (lo0 + hi0), lo0, hi0))
-        return Action(base_kw, 0.0, 0.0)
+    if tracker is not None:
+        tracker.solve_times_ms.append(solve_ms)
+        if used_incumbent:
+            tracker.incumbent_count += 1
+    if res.x is None or not np.all(np.isfinite(res.x)):
+        if tracker is not None:
+            tracker.fallback_count += 1
+        return _safe_rule_fallback(obs, lo0, hi0)
 
     x = res.x
+    if tracker is not None and obs is not None:
+        sin_t = float(obs[ObsIndex.TIME_SIN])
+        cos_t = float(obs[ObsIndex.TIME_COS])
+        k_cur = int(round((math.atan2(sin_t, cos_t) % (2.0 * math.pi)) * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+        tracker.last_plan_k = k_cur
+        tracker.last_plan = [
+            Action(float(x[j * n_per + 0] - x[j * n_per + 1]), float(x[j * n_per + 2]), float(x[j * n_per + 3]))
+            for j in range(H)
+        ]
     base_kw = float(np.clip(x[0] - x[1], lo0, hi0))
     up_kw = float(np.clip(x[2], 0.0, max(0.0, base_kw - lo0)))
     dn_kw = float(np.clip(x[3], 0.0, max(0.0, hi0 - base_kw)))
@@ -239,17 +321,18 @@ class StandardMILPPolicy:
                       float(np.clip(x[3], 0.0, max(0.0, hi0 - base))))
 
 
-class RollingMILPPolicy:
+class RollingMILPPolicy(_SolverTimingMixin):
     """Imp-4：基于开源 HiGHS 的滚动时域健康感知分段 MILP-MPC 策略。"""
 
     name = "rolling_milp"
 
     def __init__(self, day, horizon: int = 12, params: Optional[BatteryParams] = None,
-                 aging: Optional[AgingParams] = None):
+                 aging: Optional[AgingParams] = None, time_limit_s: Optional[float] = None):
         self.day = day
         self.horizon = int(horizon)
         self.params = params or BatteryParams()
         self.aging = aging or AgingParams()
+        self._init_timing(time_limit_s=time_limit_s)
 
     def _step_from_obs(self, obs) -> int:
         sin_t = float(obs[ObsIndex.TIME_SIN])
@@ -294,6 +377,9 @@ class RollingMILPPolicy:
             params=self.params,
             agg_lo_est=agg_lo,
             agg_hi_est=agg_hi,
+            time_limit_s=self.time_limit_s,
+            obs=obs,
+            tracker=self,
         )
 
 
@@ -547,7 +633,7 @@ class ExactPerEVOracleMILP:
         return self._plan[k]
 
 
-class ScenarioTreeDROMILPPolicy:
+class ScenarioTreeDROMILPPolicy(_SolverTimingMixin):
     """Imp-14b：基于 HiGHS 的两阶段场景树分布鲁棒 CVaR-DRO MILP 策略。
 
     第一阶段决定共享 ``(base_0, up_0, dn_0)``；第二阶段在 S 个扰动场景
@@ -560,7 +646,8 @@ class ScenarioTreeDROMILPPolicy:
     def __init__(self, day, horizon: int = 8, n_scenarios: int = 5,
                  cvar_weight: float = 0.35, alpha: float = 0.25,
                  seed: int = 0, params: Optional[BatteryParams] = None,
-                 aging: Optional[AgingParams] = None):
+                 aging: Optional[AgingParams] = None,
+                 time_limit_s: Optional[float] = None):
         self.day = day
         self.horizon = int(horizon)
         self.n_scenarios = int(n_scenarios)
@@ -568,6 +655,7 @@ class ScenarioTreeDROMILPPolicy:
         self.alpha = float(alpha)
         self.params = params or BatteryParams()
         self.aging = aging or AgingParams()
+        self._init_timing(time_limit_s=time_limit_s)
         rng = np.random.RandomState(seed + 19)
         self.p_mults = np.clip(np.exp(rng.normal(0.0, 0.12, size=(self.n_scenarios, STEPS_PER_DAY))), 0.7, 1.45)
         self.agc_scen = np.clip(self.day.agc[None, :] + rng.normal(0.0, 0.18, size=(self.n_scenarios, STEPS_PER_DAY)), -1.0, 1.0)
@@ -672,10 +760,29 @@ class ScenarioTreeDROMILPPolicy:
             add_row([(4 + s, 1.0), (3, 1.0)] + scen_cost_entries_neg, 0.0, np.inf)
 
         a_mat = csc_matrix((vals, (rows, cols)), shape=(len(r_l), n_vars))
-        res = milp(c=c, integrality=np.zeros(n_vars, dtype=int),
-                   bounds=Bounds(lb, ub), constraints=LinearConstraint(a_mat, r_l, r_u))
-        if not res.success or res.x is None:
-            return Action(float(np.clip(0.5 * (lo0 + hi0), lo0, hi0)), 0.0, 0.0)
+        res, used_incumbent, solve_ms = _solve_milp_anytime(
+            c=c,
+            integrality=np.zeros(n_vars, dtype=int),
+            bounds=Bounds(lb, ub),
+            constraints=LinearConstraint(a_mat, r_l, r_u),
+            time_limit_s=self.time_limit_s,
+        )
+        self.solve_times_ms.append(solve_ms)
+        if used_incumbent:
+            self.incumbent_count += 1
+        if res.x is None or not np.all(np.isfinite(res.x)):
+            self.fallback_count += 1
+            return _safe_rule_fallback(obs, lo0, hi0)
+        self.last_plan_k = k
+        plan_list = [Action(float(res.x[0]), float(res.x[1]), float(res.x[2]))]
+        for j in range(1, H):
+            p_mean = float(np.mean([
+                res.x[n_shared + s * per_scen + j * per_step + 0]
+                - res.x[n_shared + s * per_scen + j * per_step + 1]
+                for s in range(S)
+            ]))
+            plan_list.append(Action(p_mean, 0.0, 0.0))
+        self.last_plan = plan_list
         base0 = float(np.clip(res.x[0], lo0, hi0))
         return Action(base0, float(np.clip(res.x[1], 0.0, max(0.0, base0 - lo0))),
                       float(np.clip(res.x[2], 0.0, max(0.0, hi0 - base0))))
@@ -695,8 +802,8 @@ class SOCPRollingMILPPolicy(RollingMILPPolicy):
 
     def __init__(self, day, grid=None, zone_buses=(6, 18, 30), horizon: int = 12,
                  q_max_kvar: float = 40.0, params: Optional[BatteryParams] = None,
-                 aging: Optional[AgingParams] = None):
-        super().__init__(day=day, horizon=horizon, params=params, aging=aging)
+                 aging: Optional[AgingParams] = None, time_limit_s: Optional[float] = None):
+        super().__init__(day=day, horizon=horizon, params=params, aging=aging, time_limit_s=time_limit_s)
         self.grid = grid
         self.zone_indices = [int(b) - 1 for b in zone_buses]
         self.q_max_kvar = float(q_max_kvar)
@@ -756,8 +863,9 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
         hi_soc_weight: float = 0.25,
         params: Optional[BatteryParams] = None,
         aging: Optional[AgingParams] = None,
+        time_limit_s: Optional[float] = None,
     ):
-        super().__init__(day=day, horizon=horizon, params=params, aging=aging)
+        super().__init__(day=day, horizon=horizon, params=params, aging=aging, time_limit_s=time_limit_s)
         self.overcharge_penalty = float(overcharge_penalty)
         self.buf_kwh = float(buf_kwh)
         self.gate_gap_kwh = float(gate_gap_kwh)
@@ -807,6 +915,9 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
             overcharge_penalty=ao_eff,
             overcharge_buf_kwh=buf_kwh,
             hi_soc_weight=self.hi_soc_weight,
+            time_limit_s=self.time_limit_s,
+            obs=obs,
+            tracker=self,
         )
 
 
@@ -870,6 +981,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
         agc_order: int = 4,
         params: Optional[BatteryParams] = None,
         aging: Optional[AgingParams] = None,
+        time_limit_s: Optional[float] = None,
     ):
         super().__init__(
             day=day,
@@ -880,6 +992,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
             hi_soc_weight=hi_soc_weight,
             params=params,
             aging=aging,
+            time_limit_s=time_limit_s,
         )
         self.safe_buf_kw = float(safe_buf_kw)
         self.agc_gain = float(agc_gain)
@@ -1046,4 +1159,83 @@ class ExactTrajectoryCeilingSolver:
             "std_reward": float(np.std(rews)),
             "mean_shortfall_kwh": float(np.mean(shs)),
             "records": records,
+        }
+
+
+class WallClockTimedPolicy:
+    """Imp-31：单步墙钟耗时计量与显式截止超时安全退避封装（WallClockSafeFallback）。
+
+    - ``deadline_ms=None``（默认建议基线配置）：**不人为限制时间**，仅无侵入计量
+      每步真实的端到端耗时分布（``mean / p95 / max / total ms``）与内部 incumbent 统计；
+    - ``deadline_ms > 0``：将 ``0.80 * deadline_ms`` 同步注入支持 ``time_limit_s`` 的
+      内部优化器，同时用高精度墙钟监控 ``act(obs)``。若任意步超时越限，立刻执行毫秒级
+      安全兜底动作（默认电价感知 ``RuleBasedPolicy`` 投影，可选 ``midpoint`` 对照）并统计退避次数。
+    """
+
+    def __init__(
+        self,
+        inner_policy,
+        deadline_ms: Optional[float] = None,
+        fallback_mode: str = "shifted",
+        sync_inner_limit: bool = True,
+    ):
+        self.inner = inner_policy
+        self.deadline_ms = float(deadline_ms) if deadline_ms is not None else None
+        self.fallback_mode = str(fallback_mode)
+        self.sync_inner_limit = bool(sync_inner_limit)
+        if self.deadline_ms is not None and self.sync_inner_limit and hasattr(self.inner, "time_limit_s"):
+            self.inner.time_limit_s = max(1e-4, 0.75 * self.deadline_ms / 1000.0)
+        self.name = f"timed_{getattr(inner_policy, 'name', type(inner_policy).__name__)}"
+        self.step_wall_ms: List[float] = []
+        self.deadline_exceeded_count: int = 0
+        self.fallback_triggered_count: int = 0
+        self.shifted_hits: int = 0
+
+    def act(self, obs) -> Action:
+        # 先保存上一拍残留的多步规划，避免本步超时写坏 last_plan 之前先取好移位备用解
+        prev_plan = list(getattr(self.inner, "last_plan", []))
+        prev_k = int(getattr(self.inner, "last_plan_k", -1))
+
+        t0 = time.perf_counter()
+        try:
+            act = self.inner.act(obs)
+        except Exception:
+            act = None
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.step_wall_ms.append(float(elapsed_ms))
+
+        if act is None or (self.deadline_ms is not None and elapsed_ms > self.deadline_ms):
+            self.deadline_exceeded_count += 1
+            self.fallback_triggered_count += 1
+            bounds = action_bounds(obs)
+            if bounds is None:
+                return Action(0.0, 0.0, 0.0)
+            lo0, hi0 = bounds
+            if self.fallback_mode == "shifted" and prev_plan and prev_k >= 0:
+                sin_t, cos_t = float(obs[ObsIndex.TIME_SIN]), float(obs[ObsIndex.TIME_COS])
+                k_cur = int(round((math.atan2(sin_t, cos_t) % (2.0 * math.pi)) * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+                offset = k_cur - prev_k
+                if 0 < offset < len(prev_plan):
+                    cand = prev_plan[offset]
+                    b, u, d = project_action(cand.base_kw, cand.up_kw, cand.dn_kw, lo0, hi0)
+                    self.shifted_hits += 1
+                    return Action(b, u, d)
+            return _safe_rule_fallback(obs, lo0, hi0, mode=("midpoint" if self.fallback_mode == "midpoint" else "rule"))
+        return act
+
+    def budget_summary(self) -> Dict[str, float]:
+        arr = np.asarray(self.step_wall_ms, dtype=float) if self.step_wall_ms else np.zeros(1, dtype=float)
+        inner_inc = int(getattr(self.inner, "incumbent_count", 0))
+        inner_fb = int(getattr(self.inner, "fallback_count", 0))
+        return {
+            "deadline_ms": self.deadline_ms if self.deadline_ms is not None else -1.0,
+            "steps": int(len(self.step_wall_ms)),
+            "mean_ms": round(float(np.mean(arr)), 4),
+            "p95_ms": round(float(np.percentile(arr, 95)), 4),
+            "max_ms": round(float(np.max(arr)), 4),
+            "total_ms": round(float(np.sum(arr)), 3),
+            "deadline_exceeded_count": int(self.deadline_exceeded_count),
+            "fallback_count": int(self.fallback_triggered_count + inner_fb),
+            "shifted_hits": int(self.shifted_hits),
+            "inner_incumbent_count": inner_inc,
         }

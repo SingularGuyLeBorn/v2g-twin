@@ -83,6 +83,12 @@
 - **盲测弱电芯自动识别与分流保护**：`Dual-EKF` 无需获知真值，即可从端电压动态中追踪出高内阻弱电芯（`r0_hat` 升高）并抬升边际老化单价 `c_deg`，使 `allocate` 自动将最弱 25% 电芯的日吞吐量削减 **`4.81%`（`H2`）至 `9.54%`（`H3`）**；
 - **5 种子极端离散+真实数据收益**：在 `25%` 离散工况（`H2`）下，`CausalAGC+DynShield+ACI` 较无 `Dual-EKF/ACI` 基线提升 **`+45.45 元/日`**（`-477.28 ± 50.59, sh=0.0000`）；在 `40%` 极端离散 + 3 年老化低温 + 真实 PJM `RegD`/深圳 `UrbanEV` 工况（`H3`）下，`Rolling-MILP` 崩塌至 `-757.94 ± 442.24`（缺口 `3.9735 kWh`），而 **`CausalAGC+DynShield+ACI` 取得 `-358.10 ± 54.93`（净优 `+399.84 元/日`，缺口 `0.0036 kWh`）**。
 
+### 三之五、`Imp-31`：无限制真实单步耗时测绘 + HiGHS `time_limit` / Incumbent + `WallClockTimedPolicy` 超时移位退避
+
+在 [solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py) 为全系列 MILP/DRO/SOCP 策略接入内置 `time_limit_s`、HiGHS Anytime 可行 incumbent 提取、上一拍多步热启动移位计划缓存 `last_plan` 与外层 `WallClockTimedPolicy`（[run_v5_imp31_wallclock_anytime.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp31_wallclock_anytime.py) · [v5_imp31_wallclock_anytime.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp31_wallclock_anytime.png)）：
+- **不限时间（`deadline_ms=None`）真实耗时**：`CausalAGC (H=10, 20 EV)` 仅需 **`0.75 ms/step`** 均值（峰值 **`3.12 ms`**，全天 `72.2 ms`），扩至 `200 EV` 仍为 **`0.99 ms/step`**（聚合模型呈现 $O(H)$ 而非 $O(N)$）；全天 `H=96` 均值 **`2.43 ms`**（峰值 `17.34 ms`）；重型 24 场景 `DRO-MILP (H=24)` 均值 **`6.03 ms`**；3 母线非线性 `SOCP-OPF` 峰值达 **`41.11 ms`**；
+- **宽松 5000 ms 护盾 vs 紧预算退避**：在 `CausalAGC (H=10)` 上加 `5000 ms` 上限触发 `0` 次退避（结果与不限时完全一致 `-223.25`）；在重型 `DRO-MILP` 上强压 `10 ms` 边缘预算（触发 41 次超时）时，**`Shifted-Horizon MPC Fallback`（移位热启动）保持 `0.0000 kWh` 缺口并将收益守在 `-427.58`**（优于哑中点 `-433.00` 与静态规则 `-472.19`）。
+
 ---
 
 ## 四、复现命令与产物
@@ -92,4 +98,5 @@
 - 真实多源数据验证：[run_v5_imp28_real_public.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp28_real_public.py)
 - V5.3 `B5` 全量动态孪生与延迟消融：[run_v5_imp29_dynamic_battery_twin.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp29_dynamic_battery_twin.py) → [v5_b5_dynamic_twin.png](file:///E:/papers/v2g-twin/paper/figures/v5_b5_dynamic_twin.png)
 - V5.4 `Imp-30` 电芯个体随机动力学方差验证：[run_v5_imp30_cell_heterogeneity.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp30_cell_heterogeneity.py) → [v5_imp30_cell_heterogeneity.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp30_cell_heterogeneity.png)
+- V5.5 `Imp-31` 墙钟耗时与超时移位退避：[run_v5_imp31_wallclock_anytime.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp31_wallclock_anytime.py) → [v5_imp31_wallclock_anytime.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp31_wallclock_anytime.png)
 - 论文主图：[render_pub_figures.py](file:///E:/papers/v2g-twin/scripts/render_pub_figures.py) → [v5_ceiling_breakthrough.png](file:///E:/papers/v2g-twin/paper/figures/v5_ceiling_breakthrough.png)

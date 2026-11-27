@@ -711,3 +711,12 @@ Injecting cell-to-cell stochastic degradation heterogeneity and microscopic proc
 \caption{\texttt{Imp-30} stochastic cell-to-cell degradation kinetics validation: (a)~identical-trajectory capacity-fade dispersion across deterministic, step process noise, and cell heterogeneity regimes; (b)~5-seed total cost and shortfall across \texttt{H0}--\texttt{H3}.}
 \label{fig:v5imp30}
 \end{figure}
+
+To verify real-time deployability without artificial horizon truncation, Figure~\ref{fig:v5imp31} measures unconstrained single-step wall-clock latency (\texttt{Imp-31}). Aggregated \texttt{CausalAGC} solves in \SI{0.75}{\milli\second} mean (\SI{3.12}{\milli\second} max) at $H=10$, $N=20$, and scales as $O(H)$ to \SI{0.99}{\milli\second} mean (\SI{4.43}{\milli\second} max) at $N=200$; full-day $H=96$ averages \SI{2.43}{\milli\second} (\SI{17.34}{\milli\second} max), while 24-scenario \texttt{DRO-MILP} ($H=24$) averages \SI{6.03}{\milli\second} and 3-bus \texttt{SOCP-OPF} reaches \SI{41.11}{\milli\second} max. Enforcing a generous \SI{5000}{\milli\second} guard triggers zero fallbacks (\num{-223.25} unchanged); under tight edge deadlines (\SI{10}{\milli\second}, 41 timeouts on \texttt{DRO-MILP}), HiGHS \texttt{time\_limit} + \texttt{WallClockTimedPolicy} shifted-horizon warm-start fallback sustains \SI{0.0000}{kWh} shortfall and retains $-\num{427.58}$ yuan/day versus $-\num{433.00}$ (midpoint fallback) and $-\num{472.19}$ (static rule fallback).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v5_imp31_wallclock_anytime.png}
+\caption{\texttt{Imp-31} unconstrained wall-clock runtime profile and anytime fallback: (a)~mean and maximum single-step solve latency without artificial limits; (b)~cost preservation on heavy 24-scenario \texttt{DRO-MILP} ($H=24$) under strict deadline budgets.}
+\label{fig:v5imp31}
+\end{figure}
