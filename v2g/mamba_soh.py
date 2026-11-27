@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .soh import SohObserver
+from .soh import AdaptiveConformalCalibrator, SohObserver
 
 
 class SelectiveSSM(nn.Module):
@@ -291,6 +291,97 @@ class MambaSohObserver(SohObserver):
             cyc = np.asarray([session["cycle"]], dtype=np.float64)
             h = self.predict_sequence(feat, cyc)
         return self._perturb(h, rng)
+
+
+class ContinualTTAMambaObserver(MambaSohObserver):
+    """Imp-22b：带物理正则、L2-SP 防遗忘锚定与 ACI 自适应区间的持续测试时自适应观测器。
+
+    工作方式（严格先验预测 -> 揭示真值 -> ACI 更新 -> 在线微调）：
+    1. 冻结浅层 ``embed`` 与早期块，仅开放末层 ``MambaBlock`` + ``norm_f`` + ``head``；
+    2. 对可调参数施加 ``L2-SP`` 弹性锚定 ``lam_anchor * ||theta - theta_src||^2`` 防止源化学体系灾难性遗忘；
+    3. 同步叠加时序单调性物理约束 ``ReLU(du)^2`` 与可选小批量源域回放锚定；
+    4. 通过 ``AdaptiveConformalCalibrator`` 实时输出动态置信半宽 ``q_t``。
+    """
+
+    def __init__(self, ckpt_path=None, params=None, device: str = "cpu",
+                 tta_lr: float = 8e-4, lam_anchor: float = 0.05,
+                 lam_mono: float = 1.0, alpha_target: float = 0.10,
+                 gamma_aci: float = 0.05):
+        super().__init__(ckpt_path=ckpt_path, params=params, device=device)
+        self.lam_anchor = float(lam_anchor)
+        self.lam_mono = float(lam_mono)
+        self.aci = AdaptiveConformalCalibrator(
+            alpha_target=alpha_target, gamma_aci=gamma_aci, window_len=64, init_q_hat=0.015,
+        )
+        for p in self.model.parameters():
+            p.requires_grad_(False)
+        adapt_modules = [self.model.blocks[-1], self.model.norm_f, self.model.head]
+        self._adapt_params = []
+        for mod in adapt_modules:
+            for p in mod.parameters():
+                p.requires_grad_(True)
+                self._adapt_params.append(p)
+        self._anchor_weights = [p.detach().clone() for p in self._adapt_params]
+        self._tta_opt = torch.optim.AdamW(self._adapt_params, lr=float(tta_lr), weight_decay=1e-4)
+
+    def _to_tensor(self, seq_features: np.ndarray, seq_cycles: np.ndarray) -> torch.Tensor:
+        x = np.asarray(seq_features, dtype=np.float64)
+        c = np.asarray(seq_cycles, dtype=np.float64).reshape(-1, 1)
+        if len(x) < self.seq_len:
+            pad_n = self.seq_len - len(x)
+            x = np.concatenate([np.repeat(x[:1], pad_n, axis=0), x], axis=0)
+            c = np.concatenate([np.repeat(c[:1], pad_n, axis=0), c], axis=0)
+        elif len(x) > self.seq_len:
+            x = x[-self.seq_len:]
+            c = c[-self.seq_len:]
+        xn = (x - self.feat_mean) / self.feat_std
+        tn = np.clip(c / self.t_max, 0.0, 1.2)
+        xt = np.concatenate([xn, tn], axis=1)[None, :, :]
+        return torch.tensor(xt, dtype=torch.float32, device=self.device)
+
+    def adapt_step(
+        self,
+        seq_features: np.ndarray,
+        seq_cycles: np.ndarray,
+        target_soh: float,
+        n_inner: int = 1,
+        replay_xt: Optional[torch.Tensor] = None,
+        replay_y: Optional[torch.Tensor] = None,
+    ) -> Dict[str, float]:
+        """严格在线序列前向预测，随后以真值更新 ACI 与末层参数。"""
+        h_pred = self.predict_sequence(seq_features, seq_cycles)
+        aci_info = self.aci.update(float(target_soh), h_pred)
+
+        xt = self._to_tensor(seq_features, seq_cycles)
+        yt = torch.tensor([[float(target_soh)]], dtype=torch.float32, device=self.device)
+        self.model.train()
+        last_loss = 0.0
+        for _ in range(max(1, int(n_inner))):
+            u_seq = self.model.forward_sequence(xt)
+            pred = u_seq[:, -1, :]
+            loss_mse = F.mse_loss(pred, yt)
+            du = u_seq[:, 1:, :] - u_seq[:, :-1, :]
+            loss_mono = torch.mean(F.relu(du) ** 2)
+            loss_anchor = torch.tensor(0.0, device=self.device)
+            for p, p0 in zip(self._adapt_params, self._anchor_weights):
+                loss_anchor = loss_anchor + torch.sum((p - p0) ** 2)
+            loss = loss_mse + self.lam_mono * loss_mono + self.lam_anchor * loss_anchor
+            if replay_xt is not None and replay_y is not None:
+                r_pred = self.model.forward_sequence(replay_xt)[:, -1, :]
+                loss = loss + 0.5 * F.mse_loss(r_pred, replay_y)
+            self._tta_opt.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self._adapt_params, 1.0)
+            self._tta_opt.step()
+            last_loss = float(loss.item())
+        self.model.eval()
+        return {
+            "h_pred": h_pred,
+            "q_hat": aci_info["q_hat"],
+            "covered": float(aci_info["covered"]),
+            "cum_coverage": aci_info["cum_coverage"],
+            "tta_loss": last_loss,
+        }
 
 
 def load_seq_sessions(path=None):

@@ -8,8 +8,10 @@ AC 潮流复核。
 import csv
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Dict, Optional, Tuple
 
 import numpy as np
+from scipy.optimize import minimize
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,25 @@ class GridResult:
     v_min: float
     v_max: float
     max_loading: float
+
+
+@dataclass
+class SOCPResult:
+    """Imp-21：二阶锥松弛支路潮流（DistFlow SOCP-OPF）结果。"""
+
+    v_pu: np.ndarray
+    p_branch_kw: np.ndarray
+    q_branch_kvar: np.ndarray
+    ell_pu: np.ndarray
+    p_loss_kw: float
+    cone_gap_max: float
+    p_ev_kw: Dict[int, float]
+    q_ev_kvar: Dict[int, float]
+    feasible: bool
+    v_min: float
+    v_max: float
+    max_loading: float
+    converged: bool
 
 
 class Case33:
@@ -79,6 +100,39 @@ class Case33:
             raise ValueError("存在未连通的节点或支路")
         self.branch_order = order
         self.reverse_order = list(reversed(order))
+
+        # Imp-21 / Imp-23：预计算支路-子树关联矩阵，用于向量化 SOCP-OPF 与图邻接矩阵
+        nb = len(self.branches)
+        self._from_idx = np.array([b.from_bus - 1 for b in self.branches], dtype=int)
+        self._to_idx = np.array([b.to_bus - 1 for b in self.branches], dtype=int)
+        self._r_arr = np.array([b.r_pu for b in self.branches], dtype=float)
+        self._x_arr = np.array([b.x_pu for b in self.branches], dtype=float)
+        self._rates = np.array([b.rate_mva for b in self.branches], dtype=float)
+
+        m_sub = np.zeros((nb, self.n_bus), dtype=float)
+        e_sub = np.zeros((nb, nb), dtype=float)
+        d_path = np.zeros((self.n_bus, nb), dtype=float)
+
+        parent_branch = {}
+        for bi, b in enumerate(self.branches):
+            parent_branch[b.to_bus - 1] = bi
+        for bus_j in range(1, self.n_bus):
+            cur = bus_j
+            while cur in parent_branch:
+                bi = parent_branch[cur]
+                d_path[bus_j, bi] = 1.0
+                m_sub[bi, bus_j] = 1.0
+                cur = self.branches[bi].from_bus - 1
+
+        for bi in range(nb):
+            e_sub[bi, bi] = 1.0
+            for bi2 in range(nb):
+                if m_sub[bi, self._to_idx[bi2]] > 0.5:
+                    e_sub[bi, bi2] = 1.0
+
+        self._m_sub = m_sub
+        self._e_sub = e_sub
+        self._d_path = d_path
 
     def solve(self, p_zone_kw: float = 0.0, load_mult: float = 1.0,
               pv_kw: float = 0.0) -> GridResult:
@@ -207,6 +261,182 @@ class Case33:
                 best_start, best_end = s, n - 1
             start, end = best_start, best_end
         return float(grid[start]), float(grid[end])
+
+    def adjacency_matrix(self, self_loops: bool = True) -> np.ndarray:
+        """返回无向归一化图邻接矩阵（供 Imp-23b GNN-MAPPO 拓扑感知）。"""
+        adj = np.eye(self.n_bus, dtype=np.float32) if self_loops else np.zeros((self.n_bus, self.n_bus), dtype=np.float32)
+        for br in self.branches:
+            u, v = br.from_bus - 1, br.to_bus - 1
+            adj[u, v] = 1.0
+            adj[v, u] = 1.0
+        deg = np.maximum(1.0, adj.sum(axis=1, keepdims=True))
+        return adj / np.sqrt(deg @ deg.T)
+
+    def reconfigure_tie(
+        self,
+        open_edge: Tuple[int, int] = (11, 12),
+        close_edge: Tuple[int, int] = (22, 12),
+        r_pu: float = 0.04,
+        x_pu: float = 0.04,
+        rate_mva: float = 3.0,
+    ) -> "Case33":
+        """构造开关重构/故障转供后的径向新拓扑 ``Case33``（Imp-23b）。"""
+        o_pair = {int(open_edge[0]), int(open_edge[1])}
+        undirected = {i: [] for i in range(1, self.n_bus + 1)}
+        edge_attr = {}
+        for br in self.branches:
+            pair = frozenset((br.from_bus, br.to_bus))
+            if set(pair) == o_pair:
+                continue
+            undirected[br.from_bus].append(br.to_bus)
+            undirected[br.to_bus].append(br.from_bus)
+            edge_attr[pair] = (br.r_pu, br.x_pu, br.rate_mva)
+        c_u, c_v = int(close_edge[0]), int(close_edge[1])
+        undirected[c_u].append(c_v)
+        undirected[c_v].append(c_u)
+        edge_attr[frozenset((c_u, c_v))] = (float(r_pu), float(x_pu), float(rate_mva))
+
+        new_branches = []
+        seen = {1}
+        q = [1]
+        while q:
+            u = q.pop(0)
+            for v in sorted(undirected[u]):
+                if v not in seen:
+                    seen.add(v)
+                    r, x, rate = edge_attr[frozenset((u, v))]
+                    new_branches.append(Branch(from_bus=u, to_bus=v, r_pu=r, x_pu=x, rate_mva=rate))
+                    q.append(v)
+        zones = tuple(idx + 1 for idx in self.zone_indices)
+        return Case33(self.bus_p_kw, self.bus_q_kvar, new_branches, zone_buses=zones,
+                      base_mva=self.base_mva, v_min=self.v_min, v_max=self.v_max)
+
+    def solve_socp_multi(
+        self,
+        p_by_bus: Optional[Dict[int, float]] = None,
+        load_mult: float = 1.0,
+        pv_kw: float = 0.0,
+        q_max_kvar: float = 40.0,
+        optimize_p: bool = False,
+        p_bounds_by_bus: Optional[Dict[int, Tuple[float, float]]] = None,
+        loss_weight: float = 8.0,
+    ) -> SOCPResult:
+        """Imp-21：精确支路潮流二阶锥松弛最优化（DistFlow SOCP-OPF）。
+
+        同时计及支路有功/无功网损（``r*ell``, ``x*ell``）、旋转二阶锥松弛
+        （``v_i * ell_e = P_e^2 + Q_e^2`` 收敛至紧界）、电压幅值与支路容量热约束。
+        """
+        import warnings
+
+        zones = sorted((p_by_bus or {}).keys()) if p_by_bus else list(self.zone_indices)
+        nz = len(zones)
+        scale_kw = 1000.0 * self.base_mva
+
+        p_base = self.bus_p_kw * load_mult / scale_kw
+        q_base = self.bus_q_kvar * load_mult / scale_kw
+        if self.pv_bus_idx >= 0:
+            p_base[self.pv_bus_idx] -= pv_kw / scale_kw
+
+        p_ref = np.array([float((p_by_bus or {}).get(z, 0.0)) / scale_kw for z in zones], dtype=float)
+        r, x = self._r_arr, self._x_arr
+        z2 = r ** 2 + x ** 2
+        rates_pu_sq = (self._rates / self.base_mva) ** 2
+        v_min_sq = self.v_min ** 2
+        v_max_sq = self.v_max ** 2
+        q_max_pu = float(q_max_kvar) / scale_kw
+
+        def _exact_distflow(vec):
+            if optimize_p:
+                p_z = np.asarray(vec[:nz], dtype=float)
+                q_z = np.asarray(vec[nz:2 * nz], dtype=float)
+            else:
+                p_z = p_ref
+                q_z = np.asarray(vec[:nz], dtype=float)
+            p_bus = p_base.copy()
+            q_bus = q_base.copy()
+            for i, z in enumerate(zones):
+                p_bus[z] += p_z[i]
+                q_bus[z] += q_z[i]
+            p_lin = self._m_sub @ p_bus
+            q_lin = self._m_sub @ q_bus
+            ell = np.zeros(len(r), dtype=float)
+            for _ in range(6):
+                P = p_lin + self._e_sub @ (r * ell)
+                Q = q_lin + self._e_sub @ (x * ell)
+                v_sq = 1.0 - 2.0 * (self._d_path @ (r * P + x * Q)) + self._d_path @ (z2 * ell)
+                v_from = np.maximum(0.45, v_sq[self._from_idx])
+                ell = (P ** 2 + Q ** 2) / v_from
+            P = p_lin + self._e_sub @ (r * ell)
+            Q = q_lin + self._e_sub @ (x * ell)
+            v_sq = 1.0 - 2.0 * (self._d_path @ (r * P + x * Q)) + self._d_path @ (z2 * ell)
+            return p_z, q_z, ell, P, Q, v_sq
+
+        def _obj(vec):
+            p_z, q_z, ell, _, _, v_sq = _exact_distflow(vec)
+            p_loss = float(np.sum(r * ell)) * scale_kw
+            track_err = float(np.sum(((p_z - p_ref) * scale_kw) ** 2)) * 0.08 if optimize_p else 0.0
+            v_dev = float(np.mean((v_sq - 1.0) ** 2)) * 100.0
+            q_reg = 0.002 * float(np.sum((q_z * scale_kw) ** 2))
+            return loss_weight * p_loss + track_err + v_dev + q_reg
+
+        def _ineq_cons(vec):
+            _, _, _, P, Q, v_sq = _exact_distflow(vec)
+            s_sq = P ** 2 + Q ** 2
+            therm = (rates_pu_sq - s_sq) * 10.0
+            v_lo = (v_sq[1:] - v_min_sq) * 100.0
+            v_hi = (v_max_sq - v_sq[1:]) * 100.0
+            return np.concatenate([therm, v_lo, v_hi])
+
+        q0_z = np.zeros(nz, dtype=float)
+        if optimize_p:
+            x0 = np.concatenate([p_ref, q0_z])
+            bnds = []
+            for i, z in enumerate(zones):
+                if p_bounds_by_bus and z in p_bounds_by_bus:
+                    lo_p, hi_p = p_bounds_by_bus[z]
+                    bnds.append((min(lo_p, hi_p) / scale_kw, max(lo_p, hi_p) / scale_kw))
+                else:
+                    bnds.append((-0.04, 0.04))
+            bnds += [(-q_max_pu, q_max_pu)] * nz
+        else:
+            x0 = q0_z
+            bnds = [(-q_max_pu, q_max_pu)] * nz
+
+        # 按可行域裁剪初值，避免 SLSQP 边界微调告警
+        x0 = np.array([np.clip(x0[i], bnds[i][0], bnds[i][1]) for i in range(len(x0))], dtype=float)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            res = minimize(
+                _obj, x0, method="SLSQP", bounds=bnds,
+                constraints=[{"type": "ineq", "fun": _ineq_cons}],
+                options={"maxiter": 45, "ftol": 1e-7},
+            )
+        x_sol = np.array([np.clip(res.x[i], bnds[i][0], bnds[i][1]) for i in range(len(res.x))], dtype=float)
+        p_z, q_z, ell, P, Q, v_sq = _exact_distflow(x_sol)
+        v_pu = np.sqrt(np.clip(v_sq, 0.0, None))
+        s_mva = np.sqrt(P ** 2 + Q ** 2) * self.base_mva
+        loading = np.divide(s_mva, self._rates, out=np.full_like(s_mva, np.inf), where=self._rates > 0)
+        cone_gap = np.abs(v_sq[self._from_idx] * ell - (P ** 2 + Q ** 2))
+        feasible = bool(
+            np.all(v_pu[1:] >= self.v_min - 1e-4)
+            and np.all(v_pu[1:] <= self.v_max + 1e-4)
+            and np.all(s_mva <= self._rates + 1e-4)
+        )
+        return SOCPResult(
+            v_pu=v_pu,
+            p_branch_kw=P * scale_kw,
+            q_branch_kvar=Q * scale_kw,
+            ell_pu=ell,
+            p_loss_kw=float(np.sum(r * ell) * scale_kw),
+            cone_gap_max=float(np.max(cone_gap)),
+            p_ev_kw={int(z + 1): float(p_z[i] * scale_kw) for i, z in enumerate(zones)},
+            q_ev_kvar={int(z + 1): float(q_z[i] * scale_kw) for i, z in enumerate(zones)},
+            feasible=feasible,
+            v_min=float(v_pu.min()),
+            v_max=float(v_pu.max()),
+            max_loading=float(loading.max()),
+            converged=bool(res.success),
+        )
 
 
 def load_case33(data_dir=None, zone_buses=None) -> Case33:

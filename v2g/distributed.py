@@ -122,3 +122,103 @@ def run_fleet_scaling_benchmark(
                 "runtime_s": round(float(dt), 3),
             })
     return rows
+
+
+class AsyncGossipADMMPolicy(DistributedADMMPolicy):
+    """Imp-23a：带随机丢包与陈旧异步延迟的去中心化 Gossip-ADMM 协调策略。
+
+    取消全局中心协调器广播：每站仅与邻接站通过双随机 Gossip 权重交换对偶/一致性估计，
+    并显式注入链路丢包率 ``drop_prob`` 与最大陈旧延迟步 ``max_delay``。
+    """
+
+    name = "async_gossip_admm"
+
+    def __init__(
+        self,
+        day,
+        zone_buses: Tuple[int, ...] = (6, 18, 30),
+        rho: float = 0.08,
+        n_iters: int = 16,
+        drop_prob: float = 0.20,
+        max_delay: int = 2,
+        seed: int = 0,
+        params: BatteryParams = None,
+    ):
+        super().__init__(day=day, zone_buses=zone_buses, rho=rho, n_iters=n_iters, params=params)
+        self.drop_prob = float(np.clip(drop_prob, 0.0, 0.95))
+        self.max_delay = max(0, int(max_delay))
+        self.rng = np.random.RandomState(seed)
+        self.last_consensus_gap = 0.0
+        self.msg_sent = 0
+        self.msg_delivered = 0
+
+    def act(self, obs) -> Action:
+        bounds = action_bounds(obs)
+        if bounds is None:
+            return Action(0.0, 0.0, 0.0)
+        lo, hi = bounds
+        if hi <= lo + 1e-9:
+            return Action(lo, 0.0, 0.0)
+
+        sin_t, cos_t = float(obs[ObsIndex.TIME_SIN]), float(obs[ObsIndex.TIME_COS])
+        k = int(round((math.atan2(sin_t, cos_t) % (2.0 * math.pi)) * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+        p_buy = float(self.day.price_buy[k])
+        p_sell = float(self.day.price_sell[k])
+        p_res = float(self.day.reserve_price[k])
+        c_deg = float(obs[ObsIndex.MARGINAL_PRICE]) * 0.20
+        gap_kwh = float(obs[ObsIndex.GAP_TOTAL]) * 500.0
+
+        n_z = max(1, len(self.zone_buses))
+        lo_z, hi_z = lo / n_z, hi / n_z
+        p_z = np.full(n_z, np.clip(gap_kwh / max(1, n_z * 2.0), lo_z, hi_z), dtype=float)
+        z_local = p_z.copy()
+        u_dual = np.zeros(n_z, dtype=float)
+        hist_p = [p_z.copy()]
+
+        adj = np.eye(n_z, dtype=float) * 0.5
+        for i in range(n_z):
+            for j in (i - 1, i + 1):
+                if 0 <= j < n_z:
+                    adj[i, j] = 0.25
+        adj = adj / np.maximum(1e-9, adj.sum(axis=1, keepdims=True))
+
+        slope_chg = (p_buy + c_deg * self.params.eta_c) * DT_H
+        slope_dis = (-p_sell + c_deg / self.params.eta_d) * DT_H
+        req_fill = max(0.0, gap_kwh / max(0.25, 4.0 * n_z))
+
+        for _ in range(self.n_iters):
+            for zi in range(n_z):
+                target_zi = req_fill if gap_kwh > 0.1 else (lo_z * 0.15 if slope_dis < 0 else 0.0)
+                if p_buy <= 0.68 and gap_kwh > 0.1:
+                    target_zi = hi_z * 0.75
+                elif p_buy >= 0.95 and gap_kwh > 0.1:
+                    target_zi = lo_z
+                adj_term = -(slope_chg + self.bus_shadow[zi]) * 5.0
+                cand = (target_zi + self.rho * (z_local[zi] - u_dual[zi]) + 0.1 * adj_term) / (1.0 + self.rho)
+                p_z[zi] = float(np.clip(cand, lo_z, hi_z))
+            hist_p.append(p_z.copy())
+
+            new_z = z_local.copy()
+            for zi in range(n_z):
+                acc, w_sum = adj[zi, zi] * (p_z[zi] + u_dual[zi]), adj[zi, zi]
+                for zj in range(n_z):
+                    if zj == zi or adj[zi, zj] <= 0.0:
+                        continue
+                    self.msg_sent += 1
+                    if self.rng.rand() >= self.drop_prob:
+                        self.msg_delivered += 1
+                        delay = int(self.rng.randint(0, self.max_delay + 1)) if self.max_delay > 0 else 0
+                        src_it = max(0, len(hist_p) - 1 - delay)
+                        msg_val = hist_p[src_it][zj] + u_dual[zi] * 0.5
+                        acc += adj[zi, zj] * msg_val
+                        w_sum += adj[zi, zj]
+                z_cand = acc / max(1e-9, w_sum)
+                if gap_kwh <= 0.1 and p_res > 0.0:
+                    z_cand = 0.7 * z_cand + 0.3 * (0.5 * (lo_z + hi_z))
+                new_z[zi] = float(np.clip(z_cand, lo_z, hi_z))
+            u_dual += 0.85 * (p_z - new_z)
+            z_local = new_z
+
+        self.last_consensus_gap = float(np.max(p_z) - np.min(p_z))
+        base = float(np.clip(np.sum(p_z), lo, hi))
+        return Action(base, max(0.0, base - lo), max(0.0, hi - base))

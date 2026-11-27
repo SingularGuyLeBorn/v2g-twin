@@ -33,7 +33,13 @@ projection leaves sub-kWh shortfalls on short-dwell patterns, which
 \texttt{RobustTubeFlex} eliminates completely (\SI{0.0000}{kWh} across both
 30-day cases). Similarly, while an unassisted EV fleet cannot meet 4\,s AGC
 tracking (\num{0.4296} nRMSE), a hybrid station BESS compensator brings 4\,s
-tracking error down to \num{0.0253}.
+tracking error down to \num{0.0253}. Moreover, offline-to-online
+\texttt{Guided-TD3} (\texttt{Imp-20}) reconciles MILP reliability with DRL
+upside, delivering zero shortfall alongside a 5$\times$ reduction in unseen-seed
+standard deviation ($\pm\num{15.45}$ vs $\pm\num{77.63}$ for \texttt{TD3}), while
+online \texttt{Continual-TTA + ACI} (\texttt{Imp-22}) closes the 7.92-point
+non-stationary chemistry/protocol SOH gap back to \SI{1.41}{pt} with \SI{89.7}{\percent}
+empirical coverage.
 
 \paragraph{Limitations.} Although online partial-cycle HI extraction,
 Conformal SOH intervals, two-node electro-thermal dynamics, multi-bus Volt-VAR

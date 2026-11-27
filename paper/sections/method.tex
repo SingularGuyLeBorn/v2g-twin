@@ -265,6 +265,23 @@ fast-response BESS high-pass compensator for 4\,s AGC tracking. Finally,
 distributed consensus ADMM \cite{boyd2011distributed} with CTDE \texttt{MAPPO}
 across 20--200 EVs, and a temporally aligned Shenzhen TOU/ST-EVCDP benchmark.
 
+\subsection{V4 frontiers: guided offline-to-online RL, SOCP-OPF, continual TTA, async/GNN coordination, Stackelberg pricing, and two-stage markets}
+\label{sec:v4_methods}
+
+We further extend the benchmark with six frontier capabilities (\texttt{Imp-20}--\texttt{Imp-25}):
+\begin{itemize}
+\item \emph{Offline-to-Online MILP-Guided RL (\texttt{Imp-20}, \texttt{Guided-TD3}).}
+Offline rolling-MILP demonstrations warm-start Twin-Critic value functions via normalized Q-maximization plus behavioral-cloning regularization \cite{fujimoto2021minimalist}, followed by 50/50 mixed replay fine-tuning under decaying BC anchoring, Conformal-safe projection, and validation-monitored plateau-escape re-heating.
+\item \emph{Branch-Flow SOCP-OPF Embedding (\texttt{Imp-21}).}
+To capture active/reactive branch losses and thermal limits ($v_i \ell_e = P_e^2 + Q_e^2$) \cite{farivar2013branch}, \texttt{SOCPRollingMILPPolicy} couples lookahead MILP economic dispatch with nonlinear DistFlow SOCP co-optimization over multi-bus active power and Volt-VAR reactive support, verified against exact forward--backward sweep AC power flow.
+\item \emph{Continual TTA with Adaptive Conformal Inference (\texttt{Imp-22}).}
+Under non-stationary chemistry/protocol drift, \texttt{ContinualTTAMambaObserver} freezes shallow representations and updates only the terminal SSM block and prediction head with L2-SP elastic anchors, source replay, and monotonic regularization, paired with Adaptive Conformal Inference (ACI) \cite{gibbs2021adaptive} adjusting $\alpha_{t+1} = \alpha_t + \gamma(\alpha_{\text{target}} - \text{err}_t)$ over a sliding residual window.
+\item \emph{Asynchronous Gossip-ADMM & Topology-Aware GNN-MAPPO (\texttt{Imp-23}).}
+Multi-station coordination relaxes synchronous broadcasting to stochastic neighbor Gossip-ADMM under packet drops and stale delays, while a two-layer graph encoder over the 33-bus normalized adjacency embeds tie-switch feeder reconfigurations directly into multi-agent actors and the centralized critic.
+\item \emph{Stackelberg Dynamic Pricing & DA--RT Two-Stage Settlement (\texttt{Imp-24}, \texttt{Imp-25}).}
+An aggregator leader optimizes retail TOU/PV incentives against \texttt{T3\_REROUTE} followers subject to stochastic early-unplugging shocks, while a two-stage Day-Ahead/Real-Time market engine tests Conformal risk-hedged reserve bids under asymmetric upward/downward imbalance and reserve-clawback penalties.
+\end{itemize}
+
 \paragraph{Metrics.} We report daily reward (negative cost), energy cost,
 aging cost, reserve revenue, departure shortfall, mean and minimum SOH, RMS
 voltage error, and branch loading. Reserve settlement follows the 15-minute

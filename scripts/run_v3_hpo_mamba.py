@@ -91,6 +91,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--seq-len", type=int, default=16)
+    p.add_argument("--refit-only", action="store_true",
+                   help="直接读取已保存的 HPO 最优配置重训并导出 data/mamba_soh_387.pt")
     p.add_argument("--swanlab", action="store_true")
     p.add_argument("--swanlab-project", default="v2g-twin")
     args = p.parse_args()
@@ -108,6 +110,10 @@ def main():
     feat_std = all_x.std(axis=0) + 1e-8
     t_max = float(max(len(cells[n][1]) - 1 for n in train_names))
 
+    out_dir = REPO_ROOT / "results" / "v3_hpo_mamba"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rep_path = out_dir / "report.json"
+
     space = {
         "d_model": ("choice", [48, 64, 96]),
         "n_layers": ("choice", [1, 2]),
@@ -115,23 +121,36 @@ def main():
         "lam_mono": ("log_uniform", 0.5, 4.0),
         "lam_smooth": ("log_uniform", 0.25, 2.0),
     }
-    hpo = AdaptiveHPO(space, n_init=4, n_refine=2, seed=7, maximize=False)
     sl = None
     if args.swanlab:
         import swanlab
         sl = swanlab.init(project=args.swanlab_project, experiment_name="v3_hpo_mamba_plateau")
 
-    def _eval_trial(cfg, tid):
-        _, conv, _ = _train_mamba_adaptive(
-            cells, sub_tr_names, val_names, feat_mean, feat_std, t_max,
-            args.seq_len, cfg, max_epochs=50, seed=tid, device=args.device,
-        )
-        if sl is not None:
-            sl.log({"hpo_mamba/val_mape": conv["best_score"], "hpo_mamba/best_ep": conv["best_step"]})
-        return float(conv["best_score"]), conv
+    if args.refit_only and rep_path.exists():
+        prev = json.loads(rep_path.read_text(encoding="utf-8"))
+        best_cfg = prev["best_hp_config"]
+        hpo_res = {
+            "best_config": best_cfg,
+            "val_score_mean": prev["hpo_val_mape_mean"],
+            "val_score_std": prev["hpo_val_mape_std"],
+            "trials": None,
+            "prev_trials": prev["hpo_trials"],
+        }
+    else:
+        hpo = AdaptiveHPO(space, n_init=4, n_refine=2, seed=7, maximize=False)
 
-    hpo_res = hpo.search(_eval_trial)
-    best_cfg = hpo_res["best_config"]
+        def _eval_trial(cfg, tid):
+            _, conv, _ = _train_mamba_adaptive(
+                cells, sub_tr_names, val_names, feat_mean, feat_std, t_max,
+                args.seq_len, cfg, max_epochs=50, seed=tid, device=args.device,
+            )
+            if sl is not None:
+                sl.log({"hpo_mamba/val_mape": conv["best_score"], "hpo_mamba/best_ep": conv["best_step"]})
+            return float(conv["best_score"]), conv
+
+        hpo_res = hpo.search(_eval_trial)
+        best_cfg = hpo_res["best_config"]
+
     model, conv, dev = _train_mamba_adaptive(
         cells, sub_tr_names, val_names, feat_mean, feat_std, t_max,
         args.seq_len, best_cfg, max_epochs=60, seed=99, device=args.device,
@@ -140,6 +159,27 @@ def main():
         model, cells, test_names, feat_mean, feat_std, t_max, args.seq_len, dev
     )
 
+    ckpt_payload = {
+        "state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
+        "seq_len": args.seq_len,
+        "feat_dim": 16,
+        "d_model": int(best_cfg["d_model"]),
+        "n_layers": int(best_cfg["n_layers"]),
+        "d_state": 16,
+        "feat_mean": feat_mean,
+        "feat_std": feat_std,
+        "t_max": t_max,
+        "mape_pct": te_mape,
+        "mvr_pct": te_mvr,
+        "v3_hpo_cfg": best_cfg,
+    }
+    for ckpt_name in ("mamba_soh_387.pt", "pg_mamba_soh_387.pt"):
+        torch.save(ckpt_payload, REPO_ROOT / "data" / ckpt_name)
+
+    trials_out = hpo_res.get("prev_trials") or [
+        {"id": t["trial_id"], "val_mape_pct": round(t["val_score"], 4), "best_ep": t["info"]["best_step"], "escapes": t["info"]["escapes_used"], "stop": t["info"]["stop_reason"], "cfg": t["config"]}
+        for t in hpo_res["trials"]
+    ]
     report = {
         "n_train_cells": len(sub_tr_names),
         "n_val_cells": len(val_names),
@@ -147,19 +187,15 @@ def main():
         "best_hp_config": best_cfg,
         "hpo_val_mape_mean": hpo_res["val_score_mean"],
         "hpo_val_mape_std": hpo_res["val_score_std"],
-        "hpo_trials": [
-            {"id": t["trial_id"], "val_mape_pct": round(t["val_score"], 4), "best_ep": t["info"]["best_step"], "escapes": t["info"]["escapes_used"], "stop": t["info"]["stop_reason"], "cfg": t["config"]}
-            for t in hpo_res["trials"]
-        ],
+        "hpo_trials": trials_out,
         "refit_convergence": conv,
         "test_mape_pct": te_mape,
         "test_monotonic_violation_pct": te_mvr,
         "test_by_dataset": te_by_ds,
+        "exported_checkpoints": ["data/mamba_soh_387.pt", "data/pg_mamba_soh_387.pt"],
         "runtime_s": round(time.perf_counter() - t0, 2),
     }
-    out_dir = REPO_ROOT / "results" / "v3_hpo_mamba"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    rep_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     if sl is not None:
         sl.log({"final_mamba/test_mape_pct": te_mape, "final_mamba/test_mvr_pct": te_mvr})
         sl.finish()

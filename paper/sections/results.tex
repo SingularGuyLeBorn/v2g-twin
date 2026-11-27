@@ -546,3 +546,63 @@ whereas \num{200} EVs saturate feeder hosting capacity (\SI{632.7}{kWh} shortfal
 30-day zero-shortfall robust tube (center), and 20--200 EV feeder scaling (right).}
 \label{fig:v3mech}
 \end{figure}
+
+\subsection{V4 frontiers: guided offline-to-online RL, SOCP-OPF, continual TTA, async/GNN coordination, and market equilibrium}
+\label{sec:v4_results}
+
+Under the V4 extensions (\texttt{Imp-20}--\texttt{Imp-25}), \texttt{Guided-TD3}
+(\texttt{Imp-20}, Fig.~\ref{fig:v4guided}) warm-starts from \texttt{Rolling-MILP}
+offline trajectories via \texttt{TD3+BC} and fine-tunes with Conformal-safe
+projection and plateau escape, achieving $-\num{263.67}\pm\num{44.17}$ yuan/day
+on \texttt{test(0..4)} and $-\num{249.48}\pm\num{15.45}$ yuan/day on unseen
+\texttt{test(10..14)} with \SI{0.0000}{kWh} departure shortfall---outperforming
+unseeded V3 \texttt{TD3} ($-\num{265.09}\pm\num{77.63}$) by \num{15.61} yuan/day
+while cutting unseen dispersion fivefold. Exporting the HPO-selected
+\texttt{PG-Mamba} ($d_{\text{model}}=96, L=2$, \num{157729} parameters) yields
+\SI{1.2864}{\percent}$\pm$\SI{0.1231}{\percent} blind-test MAPE across three
+initialization seeds (\SI{1.1274}{\percent} for the exported checkpoint).
+
+Figure~\ref{fig:v4frontier} highlights five physical and market mechanisms:
+\begin{itemize}
+\item \textbf{Continual TTA + ACI (\texttt{Imp-22}):} When streaming 20 drifted
+\emph{Nature 2024} cells (\texttt{XJTU RW/Sim\_satellite} and \texttt{TJU NCM/NCM\_NCA})
+from a 307-cell source model, static \texttt{Split Conformal} collapses to
+\SI{7.9231}{pt} MAE and \SI{1.58}{\percent} empirical coverage, whereas online
+\texttt{Continual-TTA + ACI} cuts MAE 5.6$\times$ to \SI{1.4108}{pt} and
+restores \SI{89.70}{\percent} empirical coverage (\SI{2.93}{pt} mean width).
+\item \textbf{SOCP-OPF (\texttt{Imp-21}):} Exact DistFlow SOCP achieves
+\SI{0.000000}{p.u.} maximum voltage discrepancy against forward--backward AC
+power flow (cone gap \num{1.64e-10}), quantifying \SI{46.46}{kW} closed-loop
+feeder losses ($-\num{362.06}\pm\num{56.56}$ vs $-\num{318.91}\pm\num{43.63}$ yuan/day
+for lossless \texttt{Rolling-MILP}).
+\item \textbf{Async Gossip-ADMM & GNN-MAPPO (\texttt{Imp-23}):} Under \SI{35}{\percent}
+packet drop and 2-step stale delay, \texttt{Async-Gossip-ADMM} retains
+$-\num{373.69}$ yuan/day (within \num{0.17} yuan of synchronous ADMM); over
+15 multi-seed runs ($3\times5$), \texttt{GNN-MAPPO} sustains $-\num{417.83}\pm\num{29.02}$
+yuan/day after radial tie-switch reconfiguration (open 11--12, close 22--12).
+\item \textbf{Stackelberg & DA--RT Market (\texttt{Imp-24}, \texttt{Imp-25}):}
+With \SI{12}{\percent} stochastic early-unplugging shocks, Stackelberg dynamic
+tariffs gain \num{46.47} yuan/day over flat TOU ($-\num{325.90}$ vs $-\num{372.37}$);
+under two-stage DA+RT clearing, Conformal reserve hedging ($\kappa=1.5$) halves
+\texttt{Rolling-MILP} real-time imbalance penalties (\num{48.37} $\rightarrow$
+\SI{21.40}{yuan/day}) and lowers reserve clawbacks (\num{33.28} $\rightarrow$
+\SI{24.89}{yuan/day}).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/v4_guided_rl.png}
+\caption{V4 \texttt{Imp-20} \texttt{Guided-TD3} offline-to-online 5-seed return
+and dispersion compared against V3 MILP and DRL baselines.}
+\label{fig:v4guided}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v4_frontier.png}
+\caption{V4 frontier evaluations: \texttt{Imp-22} continual TTA + ACI under
+\emph{Nature 2024} drift (top-left), \texttt{Imp-23a} packet-drop Gossip-ADMM
+(top-right), \texttt{Imp-24} Stackelberg equilibrium (bottom-left), and
+\texttt{Imp-25} DA+RT Conformal hedging (bottom-right).}
+\label{fig:v4frontier}
+\end{figure}

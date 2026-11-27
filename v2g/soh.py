@@ -112,6 +112,69 @@ class SplitConformalCalibrator:
         )
 
 
+class AdaptiveConformalCalibrator:
+    """Imp-22a：非平稳漂移下的在线自适应共形区间校准器（ACI, Gibbs & Candes 2021）。
+
+    当跨电芯化学体系、动态脉冲工况或长期老化引起残差分布漂移时，通过
+    ``alpha_{t+1} = alpha_t + gamma * (alpha_target - err_t)`` 动态调整有效显著性水平，
+    结合滑动残差窗自适应扩缩半宽 ``q_hat``，保证非平稳长程覆盖率趋近 ``1 - alpha_target``。
+    """
+
+    def __init__(self, alpha_target: float = 0.10, gamma_aci: float = 0.04,
+                 window_len: int = 64, init_q_hat: float = 0.015):
+        self.alpha_target = float(alpha_target)
+        self.alpha_t = float(alpha_target)
+        self.gamma_aci = float(gamma_aci)
+        self.window_len = max(8, int(window_len))
+        self.q_hat = float(init_q_hat)
+        self._res = [float(init_q_hat)] * 8
+        self.n_updates = 0
+        self.n_covered = 0
+
+    def _recompute_q(self) -> float:
+        arr = np.asarray(self._res[-self.window_len:], dtype=float)
+        n = len(arr)
+        eff_cov = min(1.0, max(0.0, 1.0 - self.alpha_t))
+        level = min(1.0, ((n + 1.0) * eff_cov) / float(max(1, n)))
+        self.q_hat = float(np.quantile(arr, level, method="higher") if hasattr(np, "quantile") else np.percentile(arr, 100.0 * level))
+        return self.q_hat
+
+    def seed_residuals(self, y_true, y_pred) -> float:
+        res = np.abs(np.asarray(y_true, dtype=float) - np.asarray(y_pred, dtype=float))
+        if len(res) > 0:
+            self._res = [float(r) for r in res[-self.window_len:]]
+        return self._recompute_q()
+
+    def bounds(self, h_est: float) -> tuple:
+        return (
+            float(np.clip(h_est - self.q_hat, 0.50, 1.0)),
+            float(np.clip(h_est + self.q_hat, 0.50, 1.0)),
+        )
+
+    def update(self, y_true: float, y_pred: float) -> dict:
+        err = abs(float(y_true) - float(y_pred))
+        covered = bool(err <= self.q_hat + 1e-12)
+        err_ind = 0.0 if covered else 1.0
+        self.n_updates += 1
+        if covered:
+            self.n_covered += 1
+        self.alpha_t = float(np.clip(
+            self.alpha_t + self.gamma_aci * (self.alpha_target - err_ind),
+            0.005, 0.45,
+        ))
+        self._res.append(err)
+        if len(self._res) > self.window_len:
+            self._res = self._res[-self.window_len:]
+        q_new = self._recompute_q()
+        return {
+            "err": err,
+            "covered": covered,
+            "q_hat": q_new,
+            "alpha_t": self.alpha_t,
+            "cum_coverage": self.n_covered / max(1, self.n_updates),
+        }
+
+
 class OnlineHIExtractor:
     """Imp-8：闭环部分充放电波形在线健康指标（HI）提取器。
 

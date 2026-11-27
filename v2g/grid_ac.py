@@ -20,11 +20,28 @@ class ACResult:
 def solve_ac(case, p_zone_kw=0.0, load_mult=1.0, pv_kw=0.0,
              tol=1e-9, max_iter=80) -> ACResult:
     """用恒功率负荷做前推回代，返回节点电压幅值（p.u.）。"""
+    return solve_ac_multi(
+        case,
+        p_by_bus={case.zone_idx: p_zone_kw},
+        load_mult=load_mult,
+        pv_kw=pv_kw,
+        tol=tol,
+        max_iter=max_iter,
+    )
+
+
+def solve_ac_multi(case, p_by_bus=None, load_mult=1.0, pv_kw=0.0,
+                   q_by_bus=None, tol=1e-9, max_iter=80) -> ACResult:
+    """多节点有功/无功注入精确前推回代 AC 潮流（用于 SOCP/LinDistFlow 复核）。"""
     n = case.n_bus
     p = case.bus_p_kw * load_mult / 1000.0 / case.base_mva
     q = case.bus_q_kvar * load_mult / 1000.0 / case.base_mva
-    p[case.zone_idx] += p_zone_kw / 1000.0 / case.base_mva
-    p[case.zone_idx] -= pv_kw / 1000.0 / case.base_mva
+    for idx, pk in (p_by_bus or {}).items():
+        p[int(idx)] += float(pk) / 1000.0 / case.base_mva
+    for idx, qk in (q_by_bus or {}).items():
+        q[int(idx)] += float(qk) / 1000.0 / case.base_mva
+    if case.pv_bus_idx >= 0:
+        p[case.pv_bus_idx] -= pv_kw / 1000.0 / case.base_mva
 
     z = np.array([br.r_pu + 1j * br.x_pu for br in case.branches])
     v = np.ones(n, dtype=complex)
@@ -52,7 +69,7 @@ def solve_ac(case, p_zone_kw=0.0, load_mult=1.0, pv_kw=0.0,
             break
 
     v_mag = np.abs(v)
-    lin = case.solve(p_zone_kw=p_zone_kw, load_mult=load_mult, pv_kw=pv_kw)
+    lin = case.solve_multi(p_by_bus=p_by_bus, load_mult=load_mult, pv_kw=pv_kw, q_by_bus=q_by_bus)
     return ACResult(
         v_pu=v_mag,
         iterations=iterations,

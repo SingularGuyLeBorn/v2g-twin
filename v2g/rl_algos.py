@@ -1145,6 +1145,21 @@ def train_rl_adaptive(
             batch_size=int(hp_cfg.get("batch_size", 128)),
             device=device,
         )
+    if key in ("Guided-TD3", "Guided-TD3 (Imp-20)"):
+        return train_guided_td3_iql(
+            env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
+            n_demo_eps=int(hp_cfg.get("n_demo_eps", 12)),
+            offline_updates=int(hp_cfg.get("offline_updates", 240)),
+            max_episodes=max_episodes,
+            lr=float(hp_cfg.get("lr", 3e-4)),
+            hidden_dim=int(hp_cfg.get("hidden_dim", 192)),
+            gamma=float(hp_cfg.get("gamma", 0.99)),
+            batch_size=int(hp_cfg.get("batch_size", 128)),
+            lam_bc=float(hp_cfg.get("lam_bc", 2.5)),
+            bc_decay=float(hp_cfg.get("bc_decay", 0.992)),
+            expl_std=float(hp_cfg.get("expl_std", 0.12)),
+            device=device,
+        )
 
     dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
     torch.manual_seed(seed)
@@ -1437,3 +1452,329 @@ def train_rl_adaptive(
         q_net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
         norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
     return ActorPolicyWrapper("qrdqn_adaptive", _det), rewards_hist, mon.summary()
+
+
+def train_guided_td3_iql(
+    env: V2GEnv,
+    seed: int = 0,
+    train_seeds=(0, 1, 2),
+    val_seeds=(100, 101),
+    n_demo_eps: int = 12,
+    offline_updates: int = 240,
+    max_episodes: int = 960,
+    lr: float = 3e-4,
+    hidden_dim: int = 192,
+    gamma: float = 0.99,
+    batch_size: int = 128,
+    lam_bc: float = 2.5,
+    bc_decay: float = 0.992,
+    expl_std: float = 0.12,
+    device: str = "cuda",
+):
+    """Imp-20：Offline-to-Online MILP 引导保守强化学习（TD3+BC 离线预热 + 平台期逃逸在线精调）。
+
+    把 ``Rolling-MILP`` 的低方差零缺口安全性与 ``TD3`` 的高收益探索上限融合为一：
+    1. 用 ``RollingMILPPolicy`` 在训练种子生成无缺口高质量轨迹与微扰负样本填入离线池；
+    2. 离线阶段执行 TD3+BC 更新（归一 Q 最大化 + 行为克隆锚定），直接从 MILP 安全基线起步；
+    3. 在线阶段采用 50/50 混合回放 + 指数衰减 BC 正则 + ``PlateauEscapeMonitor`` 平台期逃逸，
+       在保留稳定性的同时突破预测时域局部最优并严控 ``CVaR`` 尾部波动。
+    """
+    from .solvers import RollingMILPPolicy
+    from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
+
+    dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+    torch.manual_seed(seed)
+    rng = np.random.RandomState(seed)
+    actor = DetActor(OBS_DIM, hidden=hidden_dim).to(dev)
+    actor_tgt = DetActor(OBS_DIM, hidden=hidden_dim).to(dev)
+    actor_tgt.load_state_dict(actor.state_dict())
+    q1 = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
+    q2 = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
+    q1_t = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
+    q2_t = DetCritic(OBS_DIM, hidden=hidden_dim).to(dev)
+    q1_t.load_state_dict(q1.state_dict())
+    q2_t.load_state_dict(q2.state_dict())
+    opt_a = torch.optim.Adam(actor.parameters(), lr=lr)
+    opt_q = torch.optim.Adam(list(q1.parameters()) + list(q2.parameters()), lr=lr)
+    norm = RunningObsNorm(OBS_DIM)
+
+    cap_off, cap_on = 30000, 120000
+    off_s = np.zeros((cap_off, OBS_DIM), dtype=np.float32)
+    off_a = np.zeros((cap_off, 3), dtype=np.float32)
+    off_r = np.zeros(cap_off, dtype=np.float32)
+    off_ns = np.zeros((cap_off, OBS_DIM), dtype=np.float32)
+    off_d = np.zeros(cap_off, dtype=np.float32)
+    n_off = 0
+
+    # 1. 收集离线 Rolling-MILP 示范轨迹（先遍历更新归一化统计量）
+    milp_pol = RollingMILPPolicy(env.day, horizon=12, params=env.params, aging=env.aging)
+    raw_trajs = []
+    for ep in range(max(4, int(n_demo_eps))):
+        tr_seed = int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4
+        ro = env.reset(seed=tr_seed)
+        done = False
+        while not done:
+            norm.update(ro)
+            if ep % 3 == 2:
+                base_u = _action_to_u(milp_pol.act(ro), ro)
+                u = np.clip(base_u + rng.normal(0.0, 0.08, size=3), -1.0, 1.0).astype(np.float32)
+                act = _to_action_continuous(u, ro)
+            else:
+                act = milp_pol.act(ro)
+                u = _action_to_u(act, ro)
+            nx, r, done, _ = env.step(act)
+            norm.update(nx)
+            raw_trajs.append((ro.copy(), u.copy(), float(r), nx.copy(), float(done)))
+            ro = nx
+    for ro, u, r, nx, dn in raw_trajs[:cap_off]:
+        off_s[n_off] = norm.normalize(ro)
+        off_a[n_off] = u
+        off_r[n_off] = r
+        off_ns[n_off] = norm.normalize(nx)
+        off_d[n_off] = dn
+        n_off += 1
+
+    # 2. 离线 TD3+BC 预热
+    for step_off in range(max(40, int(offline_updates))):
+        idx = rng.randint(0, n_off, size=min(batch_size, n_off))
+        s_t = torch.as_tensor(off_s[idx], device=dev)
+        a_t = torch.as_tensor(off_a[idx], device=dev)
+        r_t = torch.as_tensor(off_r[idx], device=dev) * 0.05
+        ns_t = torch.as_tensor(off_ns[idx], device=dev)
+        d_t = torch.as_tensor(off_d[idx], device=dev)
+        with torch.no_grad():
+            noise = torch.clamp(torch.randn_like(a_t) * 0.15, -0.3, 0.3)
+            na = torch.clamp(actor_tgt(ns_t) + noise, -1.0, 1.0)
+            tgt = r_t + gamma * (1.0 - d_t) * torch.min(q1_t(ns_t, na), q2_t(ns_t, na))
+        loss_q = F.mse_loss(q1(s_t, a_t), tgt) + F.mse_loss(q2(s_t, a_t), tgt)
+        opt_q.zero_grad(); loss_q.backward(); opt_q.step()
+        if step_off % 2 == 0:
+            pi_s = actor(s_t)
+            q_val = q1(s_t, pi_s)
+            lmbda = 1.0 / (q_val.abs().mean().detach() + 1e-3)
+            loss_a = -lmbda * q_val.mean() + lam_bc * F.mse_loss(pi_s, a_t)
+            opt_a.zero_grad(); loss_a.backward(); opt_a.step()
+            with torch.no_grad():
+                for tp, p in zip(actor_tgt.parameters(), actor.parameters()): tp.mul_(0.99).add_(0.01 * p)
+                for tp, p in zip(q1_t.parameters(), q1.parameters()): tp.mul_(0.99).add_(0.01 * p)
+                for tp, p in zip(q2_t.parameters(), q2.parameters()): tp.mul_(0.99).add_(0.01 * p)
+
+    on_s = np.zeros((cap_on, OBS_DIM), dtype=np.float32)
+    on_a = np.zeros((cap_on, 3), dtype=np.float32)
+    on_r = np.zeros(cap_on, dtype=np.float32)
+    on_ns = np.zeros((cap_on, OBS_DIM), dtype=np.float32)
+    on_d = np.zeros(cap_on, dtype=np.float32)
+    pos, on_size, step_cnt = 0, 0, 0
+
+    def _det(ro):
+        ot = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
+        with torch.no_grad():
+            return _to_action_continuous(np.clip(actor(ot).cpu().numpy().ravel(), -1.0, 1.0), ro)
+
+    mon = PlateauEscapeMonitor(PlateauEscapeConfig(
+        min_steps=80, max_steps=max_episodes, eval_every=40,
+        patience_1=3, patience_2=3, min_delta=1.2, max_escapes=2, maximize=True,
+    ))
+    snap0 = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+    mon.update(0, _eval_rl_val(env, _det, val_seeds), state=(snap0, norm.mean.copy(), norm.m2.copy(), norm.count))
+
+    rewards_hist = []
+    cur_expl = float(expl_std)
+    for ep in range(1, max_episodes + 1):
+        tr_seed = int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4
+        ro = env.reset(seed=tr_seed)
+        done, ep_true = False, 0.0
+        cur_bc = max(0.05, lam_bc * (bc_decay ** ep))
+        while not done:
+            norm.update(ro)
+            no = norm.normalize(ro)
+            ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+            with torch.no_grad():
+                u = np.clip(actor(ot).cpu().numpy().ravel() + rng.normal(0.0, cur_expl, size=3), -1.0, 1.0)
+            nx, r, done, inf = env.step(_to_action_continuous(u, ro))
+            on_s[pos] = no; on_a[pos] = u; on_r[pos] = r; on_ns[pos] = norm.normalize(nx); on_d[pos] = float(done)
+            pos = (pos + 1) % cap_on; on_size = min(on_size + 1, cap_on); step_cnt += 1
+            ro = nx; ep_true += inf.get("true_reward", r)
+
+            if on_size >= batch_size and step_cnt % 2 == 0:
+                half = batch_size // 2
+                idx_on = rng.randint(0, on_size, size=half)
+                idx_off = rng.randint(0, n_off, size=batch_size - half)
+                s_t = torch.as_tensor(np.concatenate([on_s[idx_on], off_s[idx_off]], axis=0), device=dev)
+                a_t = torch.as_tensor(np.concatenate([on_a[idx_on], off_a[idx_off]], axis=0), device=dev)
+                r_t = torch.as_tensor(np.concatenate([on_r[idx_on], off_r[idx_off]], axis=0), device=dev) * 0.05
+                ns_t = torch.as_tensor(np.concatenate([on_ns[idx_on], off_ns[idx_off]], axis=0), device=dev)
+                d_t = torch.as_tensor(np.concatenate([on_d[idx_on], off_d[idx_off]], axis=0), device=dev)
+
+                with torch.no_grad():
+                    noise = torch.clamp(torch.randn_like(a_t) * 0.15, -0.3, 0.3)
+                    na = torch.clamp(actor_tgt(ns_t) + noise, -1.0, 1.0)
+                    tgt = r_t + gamma * (1.0 - d_t) * torch.min(q1_t(ns_t, na), q2_t(ns_t, na))
+                loss_q = F.mse_loss(q1(s_t, a_t), tgt) + F.mse_loss(q2(s_t, a_t), tgt)
+                opt_q.zero_grad(); loss_q.backward(); opt_q.step()
+                if step_cnt % 4 == 0:
+                    pi_s = actor(s_t)
+                    q_val = q1(s_t, pi_s)
+                    lmbda = 1.0 / (q_val.abs().mean().detach() + 1e-3)
+                    # 保守混合：在离线锚定子批保留适度 BC 锚定，防在线失控过冲
+                    off_pi = pi_s[half:]
+                    off_act = a_t[half:]
+                    loss_a = -lmbda * q_val.mean() + cur_bc * F.mse_loss(off_pi, off_act)
+                    opt_a.zero_grad(); loss_a.backward(); opt_a.step()
+                    with torch.no_grad():
+                        for tp, p in zip(actor_tgt.parameters(), actor.parameters()): tp.mul_(0.995).add_(0.005 * p)
+                        for tp, p in zip(q1_t.parameters(), q1.parameters()): tp.mul_(0.995).add_(0.005 * p)
+                        for tp, p in zip(q2_t.parameters(), q2.parameters()): tp.mul_(0.995).add_(0.005 * p)
+        rewards_hist.append(ep_true)
+        if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+            v_sc = _eval_rl_val(env, _det, val_seeds)
+            snap = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+            dec = mon.update(ep, v_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+            if dec.action == "escape":
+                for opt in (opt_a, opt_q):
+                    for g in opt.param_groups:
+                        g["lr"] = max(2e-5, g["lr"] * 0.5)
+                cur_expl = min(0.24, cur_expl * 1.4)
+            elif dec.action == "stop":
+                break
+    if mon.best_state is not None:
+        snap, m_b, m2_b, cnt_b = mon.best_state
+        actor.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+        norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+    return ActorPolicyWrapper("guided_td3_iql", _det), rewards_hist, mon.summary()
+
+
+class StationGNNEncoder(nn.Module):
+    """Imp-23b：IEEE 33 节点配电网双层图消息传递编码器，支持拓扑开关重构感知。"""
+
+    def __init__(self, node_feat_dim: int = 4, hidden: int = 32):
+        super().__init__()
+        self.lin_in = nn.Linear(node_feat_dim, hidden)
+        self.lin_mp1 = nn.Linear(hidden, hidden)
+        self.lin_mp2 = nn.Linear(hidden, hidden)
+
+    def forward(self, node_feats: torch.Tensor, adj_norm: torch.Tensor) -> torch.Tensor:
+        # node_feats: (B, N_bus, F), adj_norm: (B, N_bus, N_bus) or (N_bus, N_bus)
+        h = F.silu(self.lin_in(node_feats))
+        if adj_norm.dim() == 2:
+            a_h1 = torch.matmul(adj_norm.unsqueeze(0), h)
+            h = h + F.silu(self.lin_mp1(a_h1))
+            a_h2 = torch.matmul(adj_norm.unsqueeze(0), h)
+            h = h + F.silu(self.lin_mp2(a_h2))
+        else:
+            h = h + F.silu(self.lin_mp1(torch.bmm(adj_norm, h)))
+            h = h + F.silu(self.lin_mp2(torch.bmm(adj_norm, h)))
+        return h
+
+
+def train_gnn_mappo(
+    env: V2GEnv,
+    zone_buses=(6, 18, 30),
+    episodes: int = 120,
+    seed: int = 0,
+    lr: float = 3e-4,
+    device: str = "cuda",
+):
+    """Imp-23b：图神经网络拓扑感知多站点协同强化学习（GNN-MAPPO）。
+
+    以 33 节点邻接矩阵与节点基础负荷特征实时编码馈线拓扑（含正常放射网与联络开关重构网），
+    为多个分布式充电站提取拓扑嵌入并协同联合集中 Critic 更新策略。
+    """
+    dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+    torch.manual_seed(seed)
+    n_agents = len(zone_buses)
+    zone_idx = [int(b) - 1 for b in zone_buses]
+
+    grid_norm = env.grid
+    grid_reconf = env.grid.reconfigure_tie(open_edge=(11, 12), close_edge=(22, 12))
+    adj_list = [
+        torch.as_tensor(grid_norm.adjacency_matrix(), dtype=torch.float32, device=dev),
+        torch.as_tensor(grid_reconf.adjacency_matrix(), dtype=torch.float32, device=dev),
+    ]
+    n_bus = grid_norm.n_bus
+    base_node = np.zeros((n_bus, 4), dtype=np.float32)
+    base_node[:, 0] = grid_norm.bus_p_kw / 250.0
+    base_node[:, 1] = grid_norm.bus_q_kvar / 250.0
+    for zi in zone_idx:
+        base_node[zi, 2] = 1.0
+
+    gnn = StationGNNEncoder(node_feat_dim=4, hidden=32).to(dev)
+    actors = nn.ModuleList([
+        nn.Sequential(nn.Linear(OBS_DIM + 32 + n_agents, 64), nn.Tanh(), nn.Linear(64, 2))
+        for _ in range(n_agents)
+    ]).to(dev)
+    critic = nn.Sequential(nn.Linear(OBS_DIM + 32, 128), nn.Tanh(), nn.Linear(128, 1)).to(dev)
+    opt = torch.optim.Adam(list(gnn.parameters()) + list(actors.parameters()) + list(critic.parameters()), lr=lr)
+    norm = RunningObsNorm(OBS_DIM)
+    rewards_hist = []
+
+    def _node_tensor(raw_obs, adj_t):
+        nf = base_node.copy()
+        nf[:, 0] *= max(0.3, float(raw_obs[ObsIndex.AGG_HI]))
+        nf[zone_idx, 3] = float(raw_obs[ObsIndex.GAP_TOTAL])
+        nft = torch.as_tensor(nf, dtype=torch.float32, device=dev).unsqueeze(0)
+        return gnn(nft, adj_t)  # (1, N_bus, 32)
+
+    for ep in range(episodes):
+        adj_cur = adj_list[ep % 2]
+        raw_obs = env.reset(seed=seed + (ep % 6))
+        done = False
+        ep_lps, ep_r, ep_v = [], [], []
+        ep_true = 0.0
+        while not done:
+            norm.update(raw_obs)
+            no = norm.normalize(raw_obs)
+            ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+            g_emb = _node_tensor(raw_obs, adj_cur)
+            g_pool = g_emb[:, zone_idx, :].mean(dim=1)  # (1, 32)
+            us, lps = [], []
+            for ai, bi in enumerate(zone_idx):
+                one_hot = np.zeros(n_agents, dtype=np.float32); one_hot[ai] = 1.0
+                oh_t = torch.as_tensor(one_hot[None, :], dtype=torch.float32, device=dev)
+                inp = torch.cat([ot, g_emb[:, bi, :], oh_t], dim=-1)
+                mu = torch.tanh(actors[ai](inp))
+                dist = torch.distributions.Normal(mu, 0.22)
+                act_z = torch.clamp(dist.sample(), -1.0, 1.0)
+                us.append(act_z.squeeze(0).detach().cpu().numpy())
+                lps.append(dist.log_prob(act_z).sum(-1))
+            mean_u = np.mean(us, axis=0)
+            u3 = np.array([mean_u[0], mean_u[1], mean_u[1]], dtype=np.float32)
+            nxt, r, done, info = env.step(_to_action_continuous(u3, raw_obs))
+            ep_lps.append(torch.stack(lps).sum())
+            ep_r.append(float(r) * 0.02)
+            ep_v.append(critic(torch.cat([ot, g_pool], dim=-1)).squeeze())
+            ep_true += info.get("true_reward", r)
+            raw_obs = nxt
+        rewards_hist.append(ep_true)
+        rets = []
+        g_ret = 0.0
+        for rr in reversed(ep_r):
+            g_ret = rr + 0.99 * g_ret
+            rets.insert(0, g_ret)
+        rets_t = torch.as_tensor(rets, dtype=torch.float32, device=dev)
+        vals_t = torch.stack(ep_v)
+        adv_t = (rets_t - vals_t.detach())
+        adv_t = (adv_t - adv_t.mean()) / (adv_t.std() + 1e-6)
+        loss = -(torch.stack(ep_lps) * adv_t).mean() + 0.5 * F.mse_loss(vals_t, rets_t)
+        opt.zero_grad(); loss.backward()
+        nn.utils.clip_grad_norm_(list(gnn.parameters()) + list(actors.parameters()) + list(critic.parameters()), 1.0)
+        opt.step()
+
+    def _act_gnn(raw_obs, use_reconf: bool = False) -> Action:
+        adj_t = adj_list[1 if use_reconf else 0]
+        no = norm.normalize(raw_obs)
+        ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+        with torch.no_grad():
+            g_emb = _node_tensor(raw_obs, adj_t)
+            us = []
+            for ai, bi in enumerate(zone_idx):
+                one_hot = np.zeros(n_agents, dtype=np.float32); one_hot[ai] = 1.0
+                oh_t = torch.as_tensor(one_hot[None, :], dtype=torch.float32, device=dev)
+                inp = torch.cat([ot, g_emb[:, bi, :], oh_t], dim=-1)
+                us.append(torch.tanh(actors[ai](inp)).squeeze(0).cpu().numpy())
+        mean_u = np.mean(us, axis=0)
+        return _to_action_continuous(np.array([mean_u[0], mean_u[1], mean_u[1]], dtype=np.float32), raw_obs)
+
+    wrap = ActorPolicyWrapper("gnn_mappo", _act_gnn)
+    wrap.act_with_topology = _act_gnn
+    return wrap, rewards_hist

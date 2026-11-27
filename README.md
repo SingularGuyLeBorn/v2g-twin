@@ -226,3 +226,17 @@ docs/          架构、假设、PINN、证据与审查记录
   - **Imp-5 (`Memetic-PSODE`)**：[heuristics.py](v2g/heuristics.py) / [run_heuristics.py](scripts/run_heuristics.py) — 物理先验+混合进化精修，5 种子均值 **-336.87**（优于 DE/PSO/GA/CEM/SA）
   - **Imp-6 (`ShieldedWarmSAC`)**：[rl_algos.py](v2g/rl_algos.py) / [run_g3_rl.py](scripts/run_g3_rl.py) — 平滑护盾+专家预热+域随机化拉格朗日 SAC，5 种子均值 **-273.92**（老化最低 158.15、零缺口）
 - **阶梯合并与挖掘（D 层）**：[run_staged_merge.py](scripts/run_staged_merge.py) · [STAGED_MERGE.md](docs/STAGED_MERGE.md) — `S0→S5` 合并、2×2 交互归因、经济-寿命 Pareto 前沿与电价/热应力敏感性
+
+## V3 & V4 前沿升级（2026-11-27）
+
+- **方法学与 V3（`Imp-8 ~ Imp-19`，[MASTER_PLAN_V3.md](docs/MASTER_PLAN_V3.md) · [V3_DEEP_UPGRADE.md](docs/V3_DEEP_UPGRADE.md)）**：
+  - 引入反平台期自适应收敛 `PlateauEscapeMonitor` 与严格 `Train/Val/Test` 三集多超参寻优 `AdaptiveHPO`（[v2g/tuning.py](v2g/tuning.py)）；
+  - 并将 HPO 最优 `PG-Mamba (d=96, L=2)` 权重回写导出为默认 [data/mamba_soh_387.pt](data/mamba_soh_387.pt)（78 盲测电芯 MAPE **`1.1274%`**，3 种子初始化均值 **`1.2864% ± 0.1231%`**）；
+  - 完成两节点电热孪生、在线 HI、Split Conformal、`RobustTubeFlex`（30 天零缺口）、Volt-VAR、4 s 混合储能 BESS AGC（NRMSE `0.4296 → 0.0253`）、20→200 车扩展及深圳对齐算例。
+- **前沿六项扩展 V4（`Imp-20 ~ Imp-25`，[MASTER_PLAN_V4.md](docs/MASTER_PLAN_V4.md) · [V4_FRONTIER_UPGRADE.md](docs/V4_FRONTIER_UPGRADE.md)）**：
+  - **`Imp-20` Guided-TD3**：MILP 离线示范预热 + 在线逃逸微调，未见测试 `Unseen(10..14)` 达 **`-249.483 ± 15.452`**（0 缺口，方差较 V3 `TD3` 压缩 5 倍）；
+  - **`Imp-21` DistFlow SOCP-OPF**：`Case33.solve_socp_multi` + `SOCPRollingMILPPolicy` 实现 AC 潮流 `0.000000 p.u.` 一致性与精确网损调度；
+  - **`Imp-22` Continual TTA + ACI**：*Nature* 跨工况/体系漂移流 OOD MAE 从 `7.9231` 压降至 **`1.4108`** SOH 百分点，覆盖率从 `1.58%` 恢复至 **`89.70%`**；
+  - **`Imp-23` 异步 Gossip-ADMM & 开关重构感知 GNN-MAPPO**：35% 丢包+2 步延迟仅损耗 `0.17 元/日`；`GNN-MAPPO` 15 次多种子在重构拓扑上达 `-417.826 ± 29.023`；
+  - **`Imp-24` Stackelberg 动态零售博弈**（`+46.469 元/日`）与 **`Imp-25` DA+RT 两级市场清算**（`Rolling-MILP` 实时违约罚金降半）。
+- **验证与 SwanLab 看板**：129 项单元测试 `-W error` 全通过；纯净无干扰 SwanLab 曲线项目见 `v2g-twin-clean`。

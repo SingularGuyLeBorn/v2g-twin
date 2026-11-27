@@ -671,3 +671,57 @@ class ScenarioTreeDROMILPPolicy:
         base0 = float(np.clip(res.x[0], lo0, hi0))
         return Action(base0, float(np.clip(res.x[1], 0.0, max(0.0, base0 - lo0))),
                       float(np.clip(res.x[2], 0.0, max(0.0, hi0 - base0))))
+
+
+class SOCPRollingMILPPolicy(RollingMILPPolicy):
+    """Imp-21b：二阶锥最优潮流内嵌的健康感知滚动 MILP 调度器（SOCP-OPF + MILP）。
+
+    在每个调度步：
+    1. 用 ``RollingMILPPolicy`` 计及电价、高 SOC 老化与 AGC 备用求解名义总功率 ``base0``；
+    2. 按 ``Case33.solve_socp_multi(..., optimize_p=True)`` 把 ``base0`` 协同分配至各母线充电站
+       并同步求解逆变器无功支撑 ``q_ev_kvar``，把精确有功/无功网损 ``r*ell / x*ell``
+       和支路容量热极限直接嵌入决策。
+    """
+
+    name = "socp_rolling_milp"
+
+    def __init__(self, day, grid=None, zone_buses=(6, 18, 30), horizon: int = 12,
+                 q_max_kvar: float = 40.0, params: Optional[BatteryParams] = None,
+                 aging: Optional[AgingParams] = None):
+        super().__init__(day=day, horizon=horizon, params=params, aging=aging)
+        self.grid = grid
+        self.zone_indices = [int(b) - 1 for b in zone_buses]
+        self.q_max_kvar = float(q_max_kvar)
+        self.last_socp = None
+
+    def act(self, obs) -> Action:
+        nom = super().act(obs)
+        if self.grid is None:
+            return nom
+        bounds = action_bounds(obs)
+        if bounds is None:
+            return Action(0.0, 0.0, 0.0)
+        lo0, hi0 = bounds
+        if hi0 <= lo0 + 1e-9:
+            return Action(lo0, 0.0, 0.0)
+
+        k = self._step_from_obs(obs)
+        nz = max(1, len(self.zone_indices))
+        p_split = nom.base_kw / nz
+        p_by_bus = {z: p_split for z in self.zone_indices}
+        p_bounds = {z: (lo0 / nz, hi0 / nz) for z in self.zone_indices}
+        socp = self.grid.solve_socp_multi(
+            p_by_bus=p_by_bus,
+            load_mult=float(self.day.load_mult[k]),
+            pv_kw=float(self.day.pv_kw[k]),
+            q_max_kvar=self.q_max_kvar,
+            optimize_p=True,
+            p_bounds_by_bus=p_bounds,
+            loss_weight=8.0,
+        )
+        self.last_socp = socp
+        p_total = float(sum(socp.p_ev_kw.values()))
+        base = float(np.clip(p_total, lo0, hi0))
+        up = float(np.clip(nom.up_kw, 0.0, max(0.0, base - lo0)))
+        dn = float(np.clip(nom.dn_kw, 0.0, max(0.0, hi0 - base)))
+        return Action(base, up, dn)

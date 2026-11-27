@@ -52,19 +52,24 @@ estimation paired with distribution-free split conformal bounds
 30-day departure energy shortfalls to \SI{0.0000}{\kilo\watt\hour}. Across a
 unified four-family benchmark with validation-driven HPO and plateau-escape
 convergence, \texttt{TD3} leads 5-seed evaluation at $-\num{250.49}$ yuan/day
-($-\num{265.09}$ unseen), followed by recurrent \texttt{GRU-IQN}
-($-\num{271.00}$), \texttt{ShieldedWarmSAC} ($-\num{281.71}$),
-\texttt{QR-DQN} ($-\num{284.52}$), open-source HiGHS \texttt{Rolling-MILP}
-($-\num{290.73}$, zero shortfall), \texttt{SAC-Full} ($-\num{294.65}$), and
-zero-shot multi-seed \texttt{DE-Adaptive} ($-\num{302.68}$), while
-\texttt{NSGA-III} evolves 21 three-objective Pareto solutions across cost,
-SOH loss, and grid voltage deviation. A \SI{4}{\second} synthetic automatic
-generation control replay confirms that EV-only 15-minute reserve declarations
-cannot track second-level signals (NRMSE \num{0.4296}), whereas a co-located
-fast hybrid BESS reduces NRMSE to \num{0.0253}. The results establish that a
-measured two-node battery twin coupled with conformal robust tubes, adaptive
-HPO, and hybrid fast storage yields verifiable economic, aging, and grid-safe
-V2G operation.
+($-\num{265.09}$ unseen), while offline-to-online \texttt{Guided-TD3} achieves
+$-\num{249.48}\pm\num{15.45}$ yuan/day unseen with zero shortfall (5$\times$
+tighter variance), alongside \texttt{GRU-IQN} ($-\num{271.00}$),
+\texttt{ShieldedWarmSAC} ($-\num{281.71}$), \texttt{QR-DQN} ($-\num{284.52}$),
+open-source HiGHS \texttt{Rolling-MILP} ($-\num{290.73}$, zero shortfall),
+\texttt{SAC-Full} ($-\num{294.65}$), and zero-shot multi-seed \texttt{DE-Adaptive}
+($-\num{302.68}$), with \texttt{NSGA-III} evolving 21 three-objective Pareto
+solutions. In V4 extensions, continual test-time adaptation with Adaptive
+Conformal Inference cuts non-stationary chemistry/protocol SOH error from
+\num{7.92} to \num{1.41} points (\SI{89.7}{\percent} coverage), branch-flow
+\texttt{SOCP-OPF} matches AC power flow to \num{0.0000}\,p.u., asynchronous
+\texttt{Gossip-ADMM} and \texttt{GNN-MAPPO} sustain coordination under
+\SI{35}{\percent} packet drop and switch reconfiguration, Stackelberg pricing
+adds \num{46.47} yuan/day under early-unplugging shocks, Conformal hedging halves
+two-stage DA--RT imbalance penalties, and a co-located fast hybrid BESS reduces
+\SI{4}{\second} AGC NRMSE from \num{0.4296} to \num{0.0253}. Together, these
+results demonstrate an end-to-end, risk-calibrated, and experimentally grounded
+digital-twin V2G framework.
 \end{abstract}
 
 \begin{keyword}

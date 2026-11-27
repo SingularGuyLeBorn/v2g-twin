@@ -19,8 +19,17 @@ and fully coupled \texttt{B2+B3+T3} ($p=3.73\times10^{-9}$) horizons, while
 \texttt{RobustTubeFlex} eliminates all 30-day departure shortfalls (\SI{0.0000}{kWh}).
 Crucially, replacing fixed epochs and single hyperparameter guesses with
 Train/Val/Test HPO and plateau-escape probes improves blind-test \texttt{PG-Mamba}
-MAPE to \SI{1.1274}{\percent}, lifts tuned \texttt{TD3} to $-\num{250.49}$ yuan/day,
+MAPE to \SI{1.1274}{\percent} (\SI{1.2864}{\percent}$\pm$\SI{0.1231}{\percent}
+across three initialization seeds), lifts tuned \texttt{TD3} to $-\num{250.49}$ yuan/day,
 recurrent \texttt{GRU-IQN} to $-\num{271.00}$ yuan/day, and \texttt{ShieldedWarmSAC}
 to $-\num{281.71}$ yuan/day, while a co-located fast BESS reduces 4\,s AGC tracking
-error from \num{0.4296} to \num{0.0253}. Next steps focus on paired bench V2G
-aging validation and hardware-in-the-loop feeder testing.
+error from \num{0.4296} to \num{0.0253}. Extending the stack into V4,
+offline-to-online \texttt{Guided-TD3} reaches $-\num{249.48}\pm\num{15.45}$ yuan/day
+with zero unseen shortfall, \texttt{SOCP-OPF} matches AC power flow within
+\SI{0.0000}{p.u.}, \texttt{Continual-TTA + ACI} restores \SI{89.70}{\percent}
+drift coverage at \SI{1.4108}{pt} MAE, \texttt{Async-Gossip-ADMM} tolerates
+\SI{35}{\percent} packet loss, \texttt{GNN-MAPPO} handles feeder tie-switch
+reconfiguration ($-\num{417.83}$ yuan/day), and Stackelberg dynamic pricing with
+two-stage DA--RT clearing yields \num{46.47} yuan/day gains while halving
+imbalance penalties. Next steps focus on paired bench V2G aging validation and
+hardware-in-the-loop feeder testing.

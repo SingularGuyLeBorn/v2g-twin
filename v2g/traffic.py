@@ -460,3 +460,112 @@ def run_t3_enroute_reroute(req: TrafficRequest) -> TrafficResponse:
         bus_shares=_bus_shares(rerouted, buses),
         arrival_hist=_arrival_hist(rerouted),
     )
+
+
+def apply_early_unplug_shocks(fleet: List[EVSpec], early_leave_prob: float = 0.12,
+                              seed: int = 0) -> Tuple[List[EVSpec], int]:
+    """Imp-24 辅助：对非理性急事早走车主注入随机提前离站拔枪扰动（缩减 2~6 步停泊时间）。"""
+    rng = np.random.RandomState(seed + 909)
+    out = []
+    n_early = 0
+    for ev in fleet:
+        dwell = ev.dep_step - ev.arr_step
+        if dwell > 18 and rng.rand() < early_leave_prob:
+            cut = int(rng.randint(2, min(7, max(3, dwell - 14))))
+            dep_new = max(ev.arr_step + 14, ev.dep_step - cut)
+            # 早走往往伴随目标电量略降或紧迫补能压力不变，检验调度鲁棒性
+            out.append(replace(ev, dep_step=dep_new))
+            n_early += 1
+        else:
+            out.append(ev)
+    return out, n_early
+
+
+def solve_stackelberg_pricing(
+    day,
+    n_ev: int = 20,
+    seed: int = 0,
+    zone_buses=(6, 18, 30),
+    early_leave_prob: float = 0.12,
+    n_candidates: int = 12,
+) -> Dict:
+    """Imp-24：Stackelberg 主从博弈动态零售定价（Leader 聚合商 × Follower 异质车群）。
+
+    - **Leader（聚合商）** 在 ``(delta_valley, delta_peak, delta_pv)`` 零售激励电价乘子空间寻优，
+      以最大化：零售电费净差价 + 辅助服务收益 - 电池老化折旧 - 提前拔枪违约惩罚；
+    - **Follower（异质车主）** 响应新零售价表触发 ``T3_REROUTE`` 到达平移与站位改派，
+      同时叠加 ``early_leave_prob`` 非理性早走拔枪扰动；兼顾车主总福利/参与率约束。
+    """
+    from .env import V2GEnv
+    from .experiments import run_episode
+    from .solvers import RollingMILPPolicy
+
+    base_p = np.asarray(day.price_buy, dtype=float)
+    pv_kw = np.asarray(day.pv_kw, dtype=float)
+    rng = np.random.RandomState(seed + 313)
+
+    # 候选包含零激励基线 [0, 0, 0] + 多组谷充补贴 / 峰期加价引导策略
+    candidates = [np.array([0.0, 0.0, 0.0])]
+    for _ in range(max(4, int(n_candidates) - 1)):
+        candidates.append(np.array([
+            rng.uniform(-0.22, 0.05),   # 谷段电价折扣
+            rng.uniform(-0.05, 0.25),   # 峰段拥堵/高价上浮引导
+            rng.uniform(-0.20, 0.0),    # 光伏午间消纳折扣
+        ]))
+
+    best = None
+    baseline_res = None
+    for idx, delta in enumerate(candidates):
+        mult = np.ones(STEPS_PER_DAY, dtype=float)
+        mult[base_p <= 0.60] += delta[0]
+        mult[base_p >= 0.90] += delta[1]
+        mult[pv_kw >= 40.0] += delta[2]
+        retail_buy = np.clip(base_p * mult, 0.22, 1.45)
+
+        t_resp = run_t3_enroute_reroute(TrafficRequest(
+            n_ev=n_ev,
+            seed=seed,
+            price_buy=tuple(float(v) for v in retail_buy),
+            base_price_buy=tuple(float(v) for v in base_p),
+            zone_buses=zone_buses,
+        ))
+        shocked_fleet, n_early = apply_early_unplug_shocks(
+            t_resp.fleet, early_leave_prob=early_leave_prob, seed=seed + idx
+        )
+
+        # 使用一致的 Rolling-MILP 在真实电网批发价（day.price_buy）下评估聚合商运营表现，
+        # 并计入零售激励让利与车主出行福利。
+        env = V2GEnv(
+            seed=seed,
+            n_ev=n_ev,
+            zone_buses=zone_buses,
+            volt_var=True,
+            robust_tube=True,
+            traffic_layer="T3_REROUTE",
+        )
+        # 用含早走扰动的真实均衡车队替换默认车队后推演
+        env.fleet = shocked_fleet
+        env.n_ev = len(shocked_fleet)
+        run_episode(env, RollingMILPPolicy(day, horizon=10))
+        aggr_reward = float(env.ledger["reward"])
+        # 零售端相对于基准批发电价的激励让利（谷充补贴 + 峰期差价）
+        total_chg_kwh = sum(max(0.0, h["p_total_kw"]) * 0.25 for h in env.history)
+        mean_tariff = float(np.mean(retail_buy))
+        user_saving = (float(np.mean(base_p)) - mean_tariff) * total_chg_kwh
+        leader_obj = aggr_reward - 0.15 * max(0.0, float(t_resp.mean_wait_min) - 8.0) - 0.5 * max(0.0, -user_saving)
+        row = {
+            "delta": [round(float(x), 4) for x in delta],
+            "participation_rate": round(float(t_resp.participation_rate), 4),
+            "mean_wait_min": round(float(t_resp.mean_wait_min), 4),
+            "n_early_unplug": int(n_early),
+            "aggr_reward": round(aggr_reward, 3),
+            "aging_cost": round(float(env.ledger["aging_cost"]), 3),
+            "shortfall_kwh": round(float(env.ledger["shortfall_kwh"]), 4),
+            "user_saving_yuan": round(float(user_saving), 3),
+            "leader_objective": round(float(leader_obj), 3),
+        }
+        if idx == 0:
+            baseline_res = row
+        if best is None or row["leader_objective"] > best["leader_objective"]:
+            best = row
+    return {"baseline_flat_tariff": baseline_res, "stackelberg_equilibrium": best, "n_candidates": len(candidates)}

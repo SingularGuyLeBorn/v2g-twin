@@ -166,6 +166,8 @@ def main():
 
         # 使用筛选出的最优超参，在 3 个独立种子上进行无预设上限的平台期逃逸深训
         all_eval_a, all_eval_b, seed_convs = [], [], []
+        # 严格按全局递增 step 记录该算法各训练种子曲线（避免 step 回退导致网页丢点）
+        curve_step_map = {}
         for s_idx, ts in enumerate(tr_seeds):
             t_s0 = time.perf_counter()
             pol, hist, conv = train_rl_adaptive(
@@ -180,15 +182,16 @@ def main():
             res_b = eval_on_seeds(pol, test_seeds_b)
             all_eval_a.extend(res_a["rows"])
             all_eval_b.extend(res_b["rows"])
-            if sl is not None:
-                for ep_i, rw in enumerate(hist):
-                    if ep_i % 20 == 0 or ep_i == len(hist) - 1:
-                        sl.log({f"curve_{algo_key}/seed{ts}": rw}, step=ep_i + 1)
-                sl.log({
-                    f"final/{algo_key}_seed{ts}_testA": res_a["reward_mean"],
-                    f"final/{algo_key}_seed{ts}_testB": res_b["reward_mean"],
-                    f"final/{algo_key}_seed{ts}_stop_ep": conv["n_evals"] * 40,
-                })
+            for ep_i, rw in enumerate(hist):
+                if ep_i % 20 == 0 or ep_i == len(hist) - 1:
+                    curve_step_map.setdefault(ep_i + 1, {})[f"curve_{algo_key}/seed{ts}"] = float(rw)
+        if sl is not None:
+            for ep_st in sorted(curve_step_map):
+                sl.log(curve_step_map[ep_st])
+            sl.log({
+                f"final/{algo_key}_testA_mean": round(float(np.mean([r["reward"] for r in all_eval_a])), 3),
+                f"final/{algo_key}_testB_mean": round(float(np.mean([r["reward"] for r in all_eval_b])), 3),
+            })
 
         rew_a = [r["reward"] for r in all_eval_a]
         rew_b = [r["reward"] for r in all_eval_b]
