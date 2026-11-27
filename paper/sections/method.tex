@@ -102,7 +102,13 @@ feedback paired with a first-order latent lithium-plating relaxation pool
 capacity fade during zero-current rest \cite{yang2018plating,waldmann2018plating,koleti2020plating,carelli2022coupling},
 together with BMS observation/actuation delays ($d_{\mathrm{obs}}, d_{\mathrm{act}}$)
 \cite{ko2019delay} compensated inside the delay-aware dynamic conformal departure
-horizon $\max(1, n - d_{\mathrm{act}})$.
+horizon $\max(1, n - d_{\mathrm{act}})$, and (iv)~production-caused cell-to-cell
+stochastic degradation heterogeneity (\texttt{Imp-30}) \cite{baumhofer2014variation},
+where each EV draws lognormal multipliers on cycling/calendar rate, latent
+plating susceptibility, internal impedance, and thermal sensitivity alongside
+step-level stochastic side-reaction process noise ($\mathrm{CV}_{\mathrm{proc}}$)
+unknown to the controller, counteracted online by \texttt{Dual-EKF} impedance
+tracking and Adaptive Conformal Inference (\texttt{ACI}).
 
 \subsection{Health-dependent flexibility envelope}
 \label{sec:envelope}

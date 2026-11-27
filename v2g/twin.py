@@ -26,19 +26,21 @@ def rc2_coeff(params: BatteryParams, rp2_eff: float = None) -> float:
     return math.exp(-DT_H * 3600.0 / max(1e-6, rp2 * params.cp2_f))
 
 
-def effective_resistances(h: float, t_core_c: float, params: BatteryParams):
-    """老化与核心温度耦合的动态内阻 [Lin 2014; Carelli & Bessler 2022]。
+def effective_resistances(h: float, t_core_c: float, params: BatteryParams,
+                          r_cell_mult: float = 1.0):
+    """老化、核心温度与电芯出厂离散度耦合的动态内阻 [Lin 2014; Baumhofer 2014; Carelli & Bessler 2022]。
 
     随着 SOH ``h`` 下降（SEI 增厚与孔隙堵塞）以及核心温度 ``t_core_c`` 降低，
-    欧姆内阻与两支路极化内阻同步增大。返回 ``(r0_eff, rp1_eff, rp2_eff)``。
+    欧姆内阻与两支路极化内阻同步增大，并叠加个体离散倍率 ``r_cell_mult``。返回 ``(r0_eff, rp1_eff, rp2_eff)``。
     """
     aging_loss = max(0.0, 1.0 - float(h))
     dtemp = float(np.clip(25.0 - float(t_core_c), -40.0, 40.0))
     t_factor = float(np.clip(math.exp(params.r_temp_beta * dtemp), 0.40, 3.0))
     t_factor_p = float(np.clip(math.exp(0.6 * params.r_temp_beta * dtemp), 0.50, 2.5))
-    r0_eff = params.r0_ohm * (1.0 + params.r_age_alpha * aging_loss) * t_factor
-    rp1_eff = params.rp_ohm * (1.0 + 0.5 * params.r_age_alpha * aging_loss) * t_factor_p
-    rp2_eff = params.rp2_ohm * (1.0 + 0.8 * params.r_age_alpha * aging_loss) * t_factor
+    rm = max(0.5, float(r_cell_mult))
+    r0_eff = params.r0_ohm * rm * (1.0 + params.r_age_alpha * aging_loss) * t_factor
+    rp1_eff = params.rp_ohm * rm * (1.0 + 0.5 * params.r_age_alpha * aging_loss) * t_factor_p
+    rp2_eff = params.rp2_ohm * rm * (1.0 + 0.8 * params.r_age_alpha * aging_loss) * t_factor
     return float(r0_eff), float(rp1_eff), float(rp2_eff)
 
 
@@ -87,7 +89,8 @@ def predict(e_nom_kwh: float, z: float, v_rc: float, p_ac: float, h: float,
 
 def predict_dynamic(e_nom_kwh: float, z: float, v_rc1: float, v_rc2: float,
                     s_hys: float, p_ac: float, h: float, t_core_c: float,
-                    params: BatteryParams, r0_override: float = None):
+                    params: BatteryParams, r0_override: float = None,
+                    r_cell_mult: float = 1.0):
     """一步 B5 2RC + 单状态 OCV 迟滞 + 老化/温变耦合动态 ECM 推进 [Plett 2004]。
 
     返回 ``(z_next, v_rc1_next, v_rc2_next, s_hys_next, u_pred, p_dc, delta_e, i_a, r0_eff, rp1_eff, rp2_eff)``。
@@ -97,7 +100,7 @@ def predict_dynamic(e_nom_kwh: float, z: float, v_rc1: float, v_rc2: float,
     q_avail = max(1e-6, e_nom_kwh * h)
     z_next = z + delta_e / q_avail
     i_a = pack_current(p_dc, params)
-    r0_eff, rp1_eff, rp2_eff = effective_resistances(h, t_core_c, params)
+    r0_eff, rp1_eff, rp2_eff = effective_resistances(h, t_core_c, params, r_cell_mult=r_cell_mult)
     if r0_override is not None:
         r0_eff = float(r0_override)
     a1 = math.exp(-DT_H * 3600.0 / max(1e-6, rp1_eff * params.cp_f))
@@ -225,6 +228,11 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
     """
     t_surf = float(getattr(state, "temp_c", temp_c))
     t_core = float(getattr(state, "t_core_c", t_surf))
+    k_mult = float(getattr(state, "k_aging_mult", 1.0))
+    lat_mult = float(getattr(state, "latent_mult", 1.0))
+    r_mult = float(getattr(state, "r_cell_mult", 1.0))
+    ea_mult = float(getattr(state, "ea_temp_mult", 1.0))
+    proc_cv = float(getattr(state, "aging_noise_cv", 0.0))
     if dynamic_ecm:
         (
             z_next, v_rc_next, v_rc2_next, s_hys_next,
@@ -233,9 +241,9 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
             ev.e_nom_kwh, state.z, state.v_rc,
             float(getattr(state, "v_rc2", 0.0)),
             float(getattr(state, "s_hys", 0.0)),
-            p_ac, state.h, t_core, params,
+            p_ac, state.h, t_core, params, r_cell_mult=r_mult,
         )
-        r_heat = max(params.thermal_r_ohm, r0_eff + rp1_eff + rp2_eff)
+        r_heat = max(params.thermal_r_ohm * r_mult, r0_eff + rp1_eff + rp2_eff)
     else:
         z_next, v_rc_next, u_pred, p_dc, _, i_a = predict(
             ev.e_nom_kwh, state.z, state.v_rc, p_ac, state.h, params
@@ -281,10 +289,16 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
     dod_acc_next = float(getattr(state, "dod_acc", 0.0)) + dz_abs
     crate = abs(p_dc) / max(1e-6, ev.e_nom_kwh * state.h)
     z_mid = 0.5 * (state.z + z_clip)
+    aging_eff = aging if abs(ea_mult - 1.0) < 1e-12 else AgingParams(
+        a_low=aging.a_low, a_mid=aging.a_mid, a_high=aging.a_high,
+        k_low=aging.k_low, k_mid=aging.k_mid, k_high=aging.k_high,
+        v_loss_yuan_per_pct=aging.v_loss_yuan_per_pct,
+        temp_coeff_per_c=aging.temp_coeff_per_c * ea_mult,
+    )
     dmg_raw, c_deg = damage_step(
         z_mid,
         delta_e,
-        aging,
+        aging_eff,
         DT_H,
         aging_temp,
         crate=crate,
@@ -292,6 +306,15 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         nonlinear=nonlinear_aging,
         params=params,
     )
+    if abs(k_mult - 1.0) > 1e-12:
+        dmg_raw *= k_mult
+        c_deg *= k_mult
+    if proc_cv > 0.0:
+        proc_mult = float(np.clip(
+            math.exp(-0.5 * (proc_cv ** 2) + rng.normal(0.0, proc_cv)),
+            0.45, 1.90,
+        ))
+        dmg_raw *= proc_mult
     sei_rel_cur = float(getattr(state, "sei_rel", 1.0))
     latent_cur = float(getattr(state, "latent_dmg_pct", 0.0))
     if latent_aging:
@@ -304,7 +327,7 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
             stress_gate += 0.50 * max(0.0, (crate - 0.12) / 0.25)
         stress_gate += 0.40 * max(0.0, (15.0 - aging_temp) / 15.0)
         stress_gate += 0.30 * max(0.0, (aging_temp - 35.0) / 15.0)
-        f_lat = min(0.75, params.latent_frac * min(1.8, 0.40 + stress_gate))
+        f_lat = min(0.78, params.latent_frac * lat_mult * min(1.8, 0.40 + stress_gate))
         dmg_imm = (1.0 - f_lat) * dmg_eff
         latent_pool = latent_cur + f_lat * dmg_eff
         rel_coeff = 1.0 - math.exp(-DT_H / max(1e-3, params.latent_tau_h))
@@ -332,6 +355,11 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         r0_eff=r0_eff,
         latent_dmg_pct=latent_next,
         sei_rel=sei_rel_next,
+        k_aging_mult=k_mult,
+        latent_mult=lat_mult,
+        r_cell_mult=r_mult,
+        ea_temp_mult=ea_mult,
+        aging_noise_cv=proc_cv,
     )
     return new_state, u_meas, p_dc, delta_e, dmg, c_deg
 

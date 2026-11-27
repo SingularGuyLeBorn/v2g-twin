@@ -124,6 +124,12 @@ class EVState:
     r0_eff: float = 0.05
     latent_dmg_pct: float = 0.0
     sei_rel: float = 1.0
+    # Imp-30: 电芯个体间随机动力学离散度与微步老化过程噪声（Baumhofer et al. 2014）
+    k_aging_mult: float = 1.0
+    latent_mult: float = 1.0
+    r_cell_mult: float = 1.0
+    ea_temp_mult: float = 1.0
+    aging_noise_cv: float = 0.0
 
 
 @dataclass

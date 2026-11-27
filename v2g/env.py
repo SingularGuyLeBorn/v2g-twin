@@ -12,6 +12,7 @@ SOH 假设：控制器只读取 ``soh_observer`` 的输出 ``h_est``；默认零
 
 import csv
 from dataclasses import dataclass, replace
+import math
 from pathlib import Path
 
 import numpy as np
@@ -26,12 +27,13 @@ from .model import (
     Action, AgingParams, BatteryParams, DT_H, EVSpec, STEPS_PER_DAY, make_fleet,
 )
 from .safety import project_action
-from .soh import SohObserver
+from .soh import AdaptiveConformalCalibrator, SohObserver
 from .traffic import endogenous_price_rebound, generate_traffic_fleet
 from .twin import (
     damage_step,
     dc_power,
     dual_ekf_step,
+    effective_resistances,
     ekf_step,
     energy_kwh,
     initial_states,
@@ -190,7 +192,11 @@ class V2GEnv:
                  dual_ekf: bool = False,
                  obs_delay_steps: int = 0,
                  act_delay_steps: int = 0,
-                 dynamic_battery_twin: bool = False):
+                 dynamic_battery_twin: bool = False,
+                 cell_heterogeneity: bool = False,
+                 aging_cv: float = 0.25,
+                 aging_proc_cv: float = 0.12,
+                 adaptive_conformal: bool = False):
         validate_data(data_dir)
         self.seed = int(seed)
         self.soh_observer = soh_observer or SohObserver()
@@ -213,10 +219,16 @@ class V2GEnv:
         self.dual_ekf = bool(dual_ekf)
         self.obs_delay_steps = max(0, int(obs_delay_steps))
         self.act_delay_steps = max(0, int(act_delay_steps))
+        self.cell_heterogeneity = bool(cell_heterogeneity)
+        self.aging_cv = max(0.0, float(aging_cv))
+        self.aging_proc_cv = max(0.0, float(aging_proc_cv))
+        self.adaptive_conformal = bool(adaptive_conformal)
         cal = getattr(self.soh_observer, "calibrator", None)
         self.conformal_margin = float(conformal_margin) if conformal_margin > 0.0 else (
             float(getattr(cal, "q_hat", 0.0)) if (conformal_margin < 0.0 and cal is not None) else 0.0
         )
+        self._base_conformal_margin = float(self.conformal_margin)
+        self._aci_calibrator = None
         self.robust_tube = bool(robust_tube)
         self.tube_margin_kwh = float(tube_margin_kwh)
         self.dynamic_tube = bool(dynamic_tube)
@@ -320,6 +332,7 @@ class V2GEnv:
         self.sessions = []
         self.soh_init_true = []
         self.soh_init_est = []
+        het_rng = np.random.RandomState(self.seed + 7919) if self.cell_heterogeneity else None
         for i, ev in enumerate(self.fleet):
             session = None
             if self.soh_sessions:
@@ -334,6 +347,26 @@ class V2GEnv:
                 state.h = float(soh[i])
                 if damage_pct is not None:
                     state.damage_pct = float(damage_pct[i])
+            if self.cell_heterogeneity:
+                sig_k = self.aging_cv
+                sig_r = 0.60 * sig_k
+                sig_e = 0.50 * sig_k
+                state.k_aging_mult = float(np.clip(
+                    math.exp(-0.5 * sig_k ** 2 + het_rng.normal(0.0, sig_k)), 0.50, 2.20
+                )) if sig_k > 0.0 else 1.0
+                state.latent_mult = float(np.clip(
+                    math.exp(-0.5 * sig_k ** 2 + het_rng.normal(0.0, sig_k)), 0.50, 2.20
+                )) if sig_k > 0.0 else 1.0
+                state.r_cell_mult = float(np.clip(
+                    math.exp(-0.5 * sig_r ** 2 + het_rng.normal(0.0, sig_r)), 0.72, 1.50
+                )) if sig_r > 0.0 else 1.0
+                state.ea_temp_mult = float(np.clip(
+                    math.exp(-0.5 * sig_e ** 2 + het_rng.normal(0.0, sig_e)), 0.75, 1.35
+                )) if sig_e > 0.0 else 1.0
+                state.aging_noise_cv = self.aging_proc_cv
+                state.r0_eff = effective_resistances(
+                    state.h, ambient, self.params, r_cell_mult=state.r_cell_mult
+                )[0]
             h_init_est = self.soh_observer.initial(state.h, self.rng, session)
             twin.h_cap_hat = float(h_init_est)
             self.states.append(state)
@@ -341,6 +374,14 @@ class V2GEnv:
             self.sessions.append(session)
             self.soh_init_true.append(state.h)
             self.soh_init_est.append(h_init_est)
+        self.conformal_margin = float(self._base_conformal_margin)
+        self._aci_calibrator = (
+            AdaptiveConformalCalibrator(
+                alpha_target=0.10, gamma_aci=0.06, window_len=48,
+                init_q_hat=max(0.012, self._base_conformal_margin),
+            )
+            if self.adaptive_conformal else None
+        )
         self.p_last = np.zeros(self.n_ev)
         self.p_phys_last = np.zeros(self.n_ev)
         self.h_est = list(self.soh_init_est)
@@ -700,6 +741,8 @@ class V2GEnv:
             )
             if self.dual_ekf:
                 h_prop = float(np.clip(0.85 * h_prop + 0.15 * self.twins[i].h_cap_hat, 0.50, 1.0))
+                if self._aci_calibrator is not None:
+                    self._aci_calibrator.update(self.twins[i].h_cap_hat, h_prop)
             if hasattr(self.soh_observer, "update_online"):
                 h_prop = self.soh_observer.update_online(
                     i, h_prop, p_dc_step, u_meas, z_next, self.twins[i].v_rc_hat, self.params
@@ -720,6 +763,8 @@ class V2GEnv:
             delta_ev[i] = delta_e
             cdeg_ev[i] = c_deg
             aging_cost += c_deg * abs(delta_e)
+        if self._aci_calibrator is not None:
+            self.conformal_margin = max(self._base_conformal_margin, float(self._aci_calibrator.q_hat))
         p_grid_actual = float(np.sum(p_ev))
         if self.act_delay_steps == 0 and abs(p_actual - p_grid_actual) > 1e-9:
             raise RuntimeError("实发功率与逐车功率之和不一致")
@@ -871,6 +916,8 @@ class V2GEnv:
             "mean_r0_hat": mean_r0_hat,
             "mean_latent_dmg_pct": mean_latent_dmg,
             "mean_sei_rel": mean_sei_rel,
+            "mean_k_aging_mult": float(np.mean([self.states[i].k_aging_mult for i in present_idx])) if present_idx else float("nan"),
+            "dyn_conformal_margin": float(self.conformal_margin),
             "derate_min": derate_min,
             "shortfall_kwh": shortfall_kwh,
             "true_reward": reward,

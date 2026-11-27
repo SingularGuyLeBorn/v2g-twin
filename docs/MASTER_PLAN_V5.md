@@ -76,6 +76,13 @@
 - **Dual-EKF 参数共估计**：状态滤波器追踪 `[SOC, v_rc1, v_rc2]`，参数滤波器利用解析灵敏度 $\partial u/\partial R_0=-i_k$ 同步追踪增长中的真实内阻 $R_0(t)$ 与有效容量 $\hat{h}_{\text{cap}}$——在 3 年老化低温工况下将 `R0` 相对误差从静态 1RC 的 `48.12%` 压降至 **`13.49%`**，SOC MAE 从 `0.02849` 压降至 **`0.00424`**（提升 `6.7×`）；
 - **BMS 量测延迟 + 执行滞后（`obs_delay_steps=1, act_delay_steps=1`）与滞后感知动态护盾**：7 组渐进消融（`A0`~`A6`，5 种子）+ 30 天连续 `B5` 演化验证：在真实 PJM `RegD` + 深圳 `UrbanEV` + 老化低温 + 双延迟耦合工况（`A6`）下，未补偿 `Rolling-MILP` 崩塌至 `-940.14 ± 324.81`（缺口 `5.5456 kWh`），而 **`CausalAGC+DynShield` 严守 `0.0000 kWh` 零缺口并达 `-371.46 ± 81.38`（净优 +568.68 元/日）**；30 天连续 `B5` 跨日累计收益 **`-16,180.9`**（优于 `Rolling-MILP -16,415.9` 与 `Rule -17,771.3`）且 SOH 损失最低（**`0.6965%`** vs `0.7092% / 0.8008%`）。
 
+### 三之四、`Imp-30`：电芯个体间随机退化动力学离散 + 微步过程噪声 + 自适应共形 (`ACI`)
+
+对齐 Baumhöfer et al. (*J. Power Sources* 2014) 商业电芯制造一致性与衰减离散事实，为每辆车独立注入对数正态退化倍率（`k_aging_mult`、`latent_mult`、`r_cell_mult`、`ea_temp_mult`，均严格对调度侧隐蔽）以及步内随机过程噪声 `aging_noise_cv`（[run_v5_imp30_cell_heterogeneity.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp30_cell_heterogeneity.py) · [v5_imp30_cell_heterogeneity.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp30_cell_heterogeneity.png)）：
+- **同轨迹随机方差验证（$N=25$ 次蒙特卡洛）**：同一充放轨迹下，确定性物理 $\sigma=0$，开启 12% 微步过程噪声 $\sigma=0.1972\times 10^{-3}\%$，叠加 25% 个体制造离散度后 $\sigma=1.1779\times 10^{-3}\%$；
+- **盲测弱电芯自动识别与分流保护**：`Dual-EKF` 无需获知真值，即可从端电压动态中追踪出高内阻弱电芯（`r0_hat` 升高）并抬升边际老化单价 `c_deg`，使 `allocate` 自动将最弱 25% 电芯的日吞吐量削减 **`4.81%`（`H2`）至 `9.54%`（`H3`）**；
+- **5 种子极端离散+真实数据收益**：在 `25%` 离散工况（`H2`）下，`CausalAGC+DynShield+ACI` 较无 `Dual-EKF/ACI` 基线提升 **`+45.45 元/日`**（`-477.28 ± 50.59, sh=0.0000`）；在 `40%` 极端离散 + 3 年老化低温 + 真实 PJM `RegD`/深圳 `UrbanEV` 工况（`H3`）下，`Rolling-MILP` 崩塌至 `-757.94 ± 442.24`（缺口 `3.9735 kWh`），而 **`CausalAGC+DynShield+ACI` 取得 `-358.10 ± 54.93`（净优 `+399.84 元/日`，缺口 `0.0036 kWh`）**。
+
 ---
 
 ## 四、复现命令与产物
@@ -84,4 +91,5 @@
 - V5.1 基准：[run_v5_imp27.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp27.py)（`--device cuda --max-episodes 800 --swanlab --swanlab-project v2g-twin-clean`）
 - 真实多源数据验证：[run_v5_imp28_real_public.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp28_real_public.py)
 - V5.3 `B5` 全量动态孪生与延迟消融：[run_v5_imp29_dynamic_battery_twin.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp29_dynamic_battery_twin.py) → [v5_b5_dynamic_twin.png](file:///E:/papers/v2g-twin/paper/figures/v5_b5_dynamic_twin.png)
+- V5.4 `Imp-30` 电芯个体随机动力学方差验证：[run_v5_imp30_cell_heterogeneity.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp30_cell_heterogeneity.py) → [v5_imp30_cell_heterogeneity.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp30_cell_heterogeneity.png)
 - 论文主图：[render_pub_figures.py](file:///E:/papers/v2g-twin/scripts/render_pub_figures.py) → [v5_ceiling_breakthrough.png](file:///E:/papers/v2g-twin/paper/figures/v5_ceiling_breakthrough.png)

@@ -137,10 +137,47 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
         self.assertGreater(max(lat), 0.0)
         self.assertGreater(max(imbal), 0.0)
 
-        # 验证默认关闭时依然保持零延迟偏差
+        # 验证默认关闭时依然保持零延迟偏差与均质动力学系数
         env_base = V2GEnv(seed=0, n_ev=5)
         run_episode(env_base, RuleBasedPolicy())
         self.assertTrue(all(abs(h["delay_imbalance_kw"]) < 1e-12 for h in env_base.history))
+        self.assertTrue(all(abs(st.k_aging_mult - 1.0) < 1e-12 for st in env_base.states))
+
+    def test_stochastic_step_aging_and_cell_heterogeneity_with_aci(self):
+        # 1) 同一轨迹在开启 aging_noise_cv > 0 后不再产生确定性同一损耗，而是呈现微观退化方差
+        ev = self.ev
+        finals = []
+        for s in range(8):
+            st = EVState(z=0.50, v_rc=0.0, h=0.92, k_aging_mult=1.35, aging_noise_cv=0.15)
+            rng = np.random.RandomState(100 + s)
+            for _ in range(6):
+                st, _, _, _, _, _ = step_true(
+                    ev, st, 7.0, self.params, self.aging, rng,
+                    sigma_v=0.1, thermal=True, two_node_thermal=True,
+                    nonlinear_aging=True, dynamic_ecm=True, latent_aging=True,
+                )
+            finals.append(st.damage_pct)
+        self.assertGreater(float(np.std(finals)), 1e-6)
+
+        # 2) 车群尺度开启 cell_heterogeneity + adaptive_conformal 后，个体动力学各异且不泄漏给默认未开开关环境
+        env_het = V2GEnv(
+            seed=3, n_ev=12,
+            dynamic_battery_twin=True,
+            cell_heterogeneity=True, aging_cv=0.30, aging_proc_cv=0.12,
+            adaptive_conformal=True,
+            obs_delay_steps=1, act_delay_steps=1,
+            robust_tube=True, dynamic_tube=True, tube_window_steps=3, tube_margin_kwh=0.10,
+            volt_var=True,
+        )
+        run_episode(env_het, CausalAGCReserveMaxMILPPolicy(env_het.day, horizon=6))
+        k_mults = [st.k_aging_mult for st in env_het.states]
+        r_mults = [st.r_cell_mult for st in env_het.states]
+        self.assertGreater(float(np.std(k_mults)), 0.05)
+        self.assertGreater(float(np.std(r_mults)), 0.03)
+        self.assertEqual(env_het.ledger["violation_penalty"], 0.0)
+        self.assertAlmostEqual(env_het.ledger["shortfall_kwh"], 0.0, places=4)
+        margins = [h["dyn_conformal_margin"] for h in env_het.history]
+        self.assertTrue(all(np.isfinite(m) and m > 0.0 for m in margins))
 
 
 if __name__ == "__main__":

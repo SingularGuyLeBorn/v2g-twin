@@ -702,3 +702,12 @@ Regime & \texttt{Rule} (R / sh) & \texttt{Rolling-MILP} (R / sh) & \texttt{Causa
 \caption{\texttt{B5} (\texttt{Imp-29}) dynamic electro-thermal--degradation--delay twin validation: (a)~cumulative departure shortfall across regimes \texttt{A0}--\texttt{A6}; (b)~\texttt{Dual-EKF} online $R_0(h,T_c)$ tracking and core--surface thermal differential under \SI{3}{\year} cold aging; (c)~latent lithium-plating pool buildup and rest-window delayed capacity-fade stripping.}
 \label{fig:v5b5twin}
 \end{figure}
+
+Injecting cell-to-cell stochastic degradation heterogeneity and microscopic process noise (\texttt{Imp-30}, Figure~\ref{fig:v5imp30}) confirms that identical trajectories diverge once manufacturing dispersion is enabled ($N=25$ Monte Carlo runs: deterministic $\sigma=0$, \SI{12}{\percent} step noise $\sigma=\num{0.1972}\times 10^{-3}\%$, \SI{25}{\percent} cell+process dispersion $\sigma=\num{1.1779}\times 10^{-3}\%$). Without revealing per-cell latent multipliers to the scheduler, \texttt{CausalAGC+DynShield+ACI} with \texttt{Dual-EKF} improves 5-seed return under \SI{25}{\percent} heterogeneity from $-\num{522.73}\pm\num{26.37}$ (no \texttt{Dual-EKF}/ACI) to $-\num{477.28}\pm\num{50.59}$ (\SI{0.0000}{kWh} shortfall) and outperforms uncompensated \texttt{Rolling-MILP} by $+\num{399.84}$ yuan/day under \SI{40}{\percent} severe dispersion with real PJM \texttt{RegD} and Shenzhen \texttt{UrbanEV} feeds ($-\num{358.10}\pm\num{54.93}$, \num{0.0036}{kWh} shortfall vs $-\num{757.94}\pm\num{442.24}$, \num{3.9735}{kWh}); merit-order impedance pricing automatically reduces cycling throughput on the weakest \SI{25}{\percent} high-impedance EVs by \SI{4.81}{\percent}--\SI{9.54}{\percent}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v5_imp30_cell_heterogeneity.png}
+\caption{\texttt{Imp-30} stochastic cell-to-cell degradation kinetics validation: (a)~identical-trajectory capacity-fade dispersion across deterministic, step process noise, and cell heterogeneity regimes; (b)~5-seed total cost and shortfall across \texttt{H0}--\texttt{H3}.}
+\label{fig:v5imp30}
+\end{figure}
