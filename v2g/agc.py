@@ -65,16 +65,23 @@ def simulate_tracking(base_kw: float, up_kw: float, dn_kw: float,
 
 
 def track_day(history, ramp_kw_per_s: float, seed: int = 0,
-              dt_s: float = 4.0, mileage_price: float = 0.1):
-    """把 96 个 15 min 区间的 base/up/dn 展开成 4 s 跟踪。"""
+              dt_s: float = 4.0, mileage_price: float = 0.1,
+              agc_signal: np.ndarray = None):
+    """把 96 个 15 min 区间的 base/up/dn 展开成 4 s 跟踪；可选传入外部实测 4 s 波形。"""
     n_sub = int(round(900.0 / dt_s))
     all_error = []
     all_command = []
     all_actual = []
     mileage = 0.0
     throughput_kwh = 0.0
-    for h in history:
-        agc = make_agc_signal(n_sub, dt_s=dt_s, seed=seed + h["step"])
+    for idx_h, h in enumerate(history):
+        if agc_signal is not None:
+            sl = slice(idx_h * n_sub, (idx_h + 1) * n_sub)
+            agc = np.asarray(agc_signal[sl], dtype=float)
+            if len(agc) < n_sub:
+                agc = np.pad(agc, (0, n_sub - len(agc)), mode="edge")
+        else:
+            agc = make_agc_signal(n_sub, dt_s=dt_s, seed=seed + h["step"])
         res = simulate_tracking(
             h["base_kw"], h["up_kw"], h["dn_kw"], agc,
             ramp_kw_per_s=ramp_kw_per_s, dt_s=dt_s,
@@ -111,11 +118,12 @@ def track_day_hybrid_bess(
     seed: int = 0,
     dt_s: float = 4.0,
     mileage_price: float = 0.1,
+    agc_signal: np.ndarray = None,
 ):
     """Imp-15：慢斜坡 EV 车群 + 站内高倍率快响应缓冲储能（超级电容/飞轮/小 BESS）联合跟踪。
 
     EV 群以慢斜坡平滑追踪低频趋势与 BESS SOC 中心恢复漂移，
-    瞬时斜坡差额由站内快响应缓冲单元实时补齐，突破 4 s 秒级 AGC 负边界。
+    瞬时斜坡差额由站内快响应缓冲单元实时补齐，突破 4 s 秒级 AGC 负边界；支持注入外部实测波形。
     """
     n_sub = int(round(900.0 / dt_s))
     bess_e = 0.5 * float(bess_kwh)
@@ -124,8 +132,14 @@ def track_day_hybrid_bess(
     ev_last = float(history[0]["base_kw"]) if history else 0.0
     max_ev_step = float(ramp_kw_per_s) * dt_s
     dt_h = dt_s / 3600.0
-    for h in history:
-        agc = make_agc_signal(n_sub, dt_s=dt_s, seed=seed + h["step"])
+    for idx_h, h in enumerate(history):
+        if agc_signal is not None:
+            sl = slice(idx_h * n_sub, (idx_h + 1) * n_sub)
+            agc = np.asarray(agc_signal[sl], dtype=float)
+            if len(agc) < n_sub:
+                agc = np.pad(agc, (0, n_sub - len(agc)), mode="edge")
+        else:
+            agc = make_agc_signal(n_sub, dt_s=dt_s, seed=seed + h["step"])
         cmd = np.where(agc >= 0.0, h["base_kw"] - agc * h["up_kw"], h["base_kw"] + (-agc) * h["dn_kw"])
         act = np.empty_like(cmd)
         for i, target in enumerate(cmd):

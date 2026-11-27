@@ -56,8 +56,23 @@
 
 ---
 
+## 三之二、真实开源多源验证（`Imp-28`：[v5_imp28_real/report.json](file:///E:/papers/v2g-twin/results/v5_imp28_real/report.json)）
+
+已从 MIT 开源库拉取并校验三类真实高颗粒度数据（离线可复现切片位于 [real_public_case_v5.csv](file:///E:/papers/v2g-twin/data/real_public_case_v5.csv) 与 [pjm_regd_4s.csv](file:///E:/papers/v2g-twin/data/pjm_regd_4s.csv)）：
+- **真实调频波形**：PJM 2 秒实测 `RegD`（43,200 点，15 min 均值区间 `[-0.7075, +0.7324]`，一阶负自相关 `-0.2187`）；
+- **真实实时电价**：PJM Real-Time 2022-07 第 15 日小时级电价；
+- **真实城市充电电价与电量负荷**：深圳 `UrbanEV` 275 座站均值 `e_price / volume / duration`（平均单桩功率 `6.37 kW`）。
+
+5 车队种子实测显示：
+- **`PJM_RegD + PJM_RT`**：`Rolling-MILP (H=8)` 产生 `0.1148 kWh` 缺口（`-189.24 ± 38.35`），而 **`CausalAGC-ReserveMax+DynShield` 保持严格 `0.0000 kWh` 缺口并将收益提升至 `-155.89 ± 29.17`（净提 +33.35 元/日）**；
+- **`PJM_RegD + UrbanEV_Shenzhen`**：`Rolling-MILP` 产生 `0.2384 kWh` 缺口（`-326.24 ± 20.89`），**`CausalAGC-ReserveMax+DynShield` 依然严守 `0.0000 kWh` 零缺口（`-331.28 ± 23.75`）**；
+- **真实 4 s PJM `RegD` 全天 21,600 步跟踪**：纯 EV 车队 NRMSE 为 **`0.5457`**（饱和率 `24.36%`），接入 `75 kW / 25 kWh` 站内混储 BESS 后压降至 **`0.0660`**（饱和率 **`0.86%`**，误差压降 8.3×）。
+
+---
+
 ## 四、复现命令与产物
 
 - 单元测试：`python -W error -m unittest tests.test_v5_breakthrough -v`
 - V5.1 基准：[run_v5_imp27.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp27.py)（`--device cuda --max-episodes 800 --swanlab --swanlab-project v2g-twin-clean`）
+- 真实多源数据验证：[run_v5_imp28_real_public.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp28_real_public.py)
 - 论文主图：[render_pub_figures.py](file:///E:/papers/v2g-twin/scripts/render_pub_figures.py) → [v5_ceiling_breakthrough.png](file:///E:/papers/v2g-twin/paper/figures/v5_ceiling_breakthrough.png)

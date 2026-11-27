@@ -12,4 +12,5 @@ Thumbs.db
 
 # Nature 全量电池数据（92 MB，本地保留，不进版本库）
 data/nature2024/
+data_raw/public_v5/
 

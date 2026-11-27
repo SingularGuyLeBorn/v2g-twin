@@ -114,6 +114,49 @@ class TestV5Breakthrough(unittest.TestCase):
         run_episode(env, pol)
         self.assertTrue(np.isfinite(env.ledger["reward"]))
 
+    def test_imp28_real_public_pjm_and_urbanev_fixtures(self):
+        import csv
+        from pathlib import Path
+        from v2g.agc import track_day, track_day_hybrid_bess
+        from v2g.env import DayProfile, load_day
+
+        root = Path(__file__).resolve().parent.parent
+        case_path = root / "data" / "real_public_case_v5.csv"
+        regd4s_path = root / "data" / "pjm_regd_4s.csv"
+        self.assertTrue(case_path.exists())
+        self.assertTrue(regd4s_path.exists())
+
+        with open(case_path, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 96)
+        agc_15m = np.array([float(r["pjm_regd_15m"]) for r in rows], dtype=float)
+        pjm_rt = np.array([float(r["pjm_rt_cny_kwh"]) for r in rows], dtype=float)
+        self.assertTrue(np.all(np.isfinite(agc_15m)))
+        self.assertLessEqual(float(np.max(np.abs(agc_15m))), 1.0)
+
+        base_pub = load_day(filename="day_public.csv")
+        env = V2GEnv(seed=0, n_ev=20, robust_tube=True, dynamic_tube=True, tube_window_steps=3, tube_margin_kwh=0.08)
+        env.day = DayProfile(
+            load_mult=base_pub.load_mult.copy(),
+            pv_kw=base_pub.pv_kw.copy(),
+            temp_c=base_pub.temp_c.copy(),
+            price_buy=pjm_rt,
+            price_sell=0.80 * pjm_rt,
+            reserve_price=base_pub.reserve_price.copy(),
+            agc=agc_15m,
+        )
+        run_episode(env, CausalAGCReserveMaxMILPPolicy(env.day, horizon=10))
+        self.assertAlmostEqual(env.ledger["shortfall_kwh"], 0.0, places=4)
+
+        pjm_4s = np.loadtxt(regd4s_path, comments="#", skiprows=1)
+        self.assertEqual(len(pjm_4s), 21600)
+        ramp_4s = sum(ev.ramp_kw_per_step for ev in env.fleet) / 900.0
+        ev_tr = track_day(env.history, ramp_kw_per_s=ramp_4s, agc_signal=pjm_4s)
+        bess_tr = track_day_hybrid_bess(
+            env.history, ramp_kw_per_s=ramp_4s, bess_power_kw=75.0, bess_kwh=25.0, agc_signal=pjm_4s
+        )
+        self.assertLess(bess_tr["normalized_rms"], ev_tr["normalized_rms"] * 0.25)
+
 
 if __name__ == "__main__":
     unittest.main()

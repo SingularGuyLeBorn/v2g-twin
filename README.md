@@ -243,5 +243,6 @@ docs/          架构、假设、PINN、证据与审查记录
   - **`ExactTrajectoryCeilingSolver`（全知物理上限）**：直接基于 `V2GEnv.step` 物理引擎执行多轮精确轨迹精化，测得真实零缺口理论物理上限 `Test(0..4)` = **`-207.39 ± 17.51`**、`Unseen(10..14)` = **`-205.27 ± 18.76`**；
   - **`Imp-26a` & `Imp-27a` `ReserveMax-MILP+DynShield`**：缺口安全门控过充抑制 + 离站前 3 步时变 Conformal 护盾，消除静态安全管的 `-301.20` 过度保守亏损，将 `Test / Unseen` 稳定推升至 **`-256.81 ± 15.70 / -257.67 ± 10.95`** 并保持 **`0.0000 kWh`** 严格零缺口；
   - **`Imp-27b` `CausalAGC-ReserveMax+DynShield`**：结合纯因果在线 AR(4) `AGC` 外推与防逆流反演补偿，在 **`0.0000 kWh`** 缺口下拿下因果最佳双集成绩 **`Test = -249.06 ± 22.70` / `Unseen = -251.13 ± 18.72`**（较 `Rolling-MILP` 提升 **+41.7 ~ +44.0 元/日**，将与理论上限的因果间隙减半至 **41.7 元/日**，方差仅为 `TD3` 的 **1/2.8 ~ 1/4.1**）；
-  - **`Imp-26b` `Reserve-Guided-TD3`**：强示范 + 软优势门控 TD3+BC 多种子在 `Test(0..4)` 达 **`-257.92 ± 20.30`**（最佳种子 `-247.02 ± 12.99`），在 `Unseen(10..14)` 达 **`-254.55 ± 19.00`**。
+  - **`Imp-26b` `Reserve-Guided-TD3`**：强示范 + 软优势门控 TD3+BC 多种子在 `Test(0..4)` 达 **`-257.92 ± 20.30`**（最佳种子 `-247.02 ± 12.99`），在 `Unseen(10..14)` 达 **`-254.55 ± 19.00`**；
+  - **`Imp-28` 真实多源开源数据流验证**（[run_v5_imp28_real_public.py](scripts/run_v5_imp28_real_public.py) · [real_public_case_v5.csv](data/real_public_case_v5.csv)）：接入真实 2 s PJM `RegD`、PJM Real-Time 电价与深圳 `UrbanEV` 站级电价/负荷；在强负自相关 PJM `RegD` 下，`Rolling-MILP` 产生 `0.115–0.238 kWh` 缺口，而 `CausalAGC-ReserveMax+DynShield` 严守 **`0.0000 kWh`** 并在 PJM RT 净提 **+33.35 元/日**（`-155.89` vs `-189.24`），真实 4 s PJM `RegD` 下 EV+BESS 将跟踪误差由 `0.5457` 压降至 **`0.0660`**。
 - **验证与 SwanLab 看板**：全套单元测试 `-W error` 全通过；纯净无干扰 SwanLab 曲线项目见 `v2g-twin-clean`。
