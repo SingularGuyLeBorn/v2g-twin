@@ -46,6 +46,18 @@ class BatteryParams:
     dod_exp: float = 0.22
     t_max_c: float = 45.0
     t_derate_start_c: float = 40.0
+    # B5 动态电化学、迟滞、内阻演化与潜伏退化参数（Plett 2004; Lin 2014; Yang 2018; Carelli 2022）
+    rp2_ohm: float = 0.04
+    cp2_f: float = 22500.0
+    hys_max_v: float = 2.5
+    hys_kappa: float = 0.0025
+    r_age_alpha: float = 4.0
+    r_temp_beta: float = 0.015
+    u_min_v: float = 275.0
+    u_max_v: float = 420.0
+    latent_frac: float = 0.35
+    latent_tau_h: float = 1.5
+    sei_pore_feedback: float = 1.5
 
     def ocv(self, z: float) -> float:
         """开路电压，输入 SOC，输出 V。"""
@@ -107,16 +119,27 @@ class EVState:
     temp_c: float = 25.0
     t_core_c: float = 25.0
     dod_acc: float = 0.0
+    v_rc2: float = 0.0
+    s_hys: float = 0.0
+    r0_eff: float = 0.05
+    latent_dmg_pct: float = 0.0
+    sei_rel: float = 1.0
 
 
 @dataclass
 class TwinState:
-    """车端估计器的状态与协方差。"""
+    """车端估计器的状态与协方差（支持 1RC EKF 与 2RC+Hys Dual-EKF）。"""
 
     z_hat: float
     v_rc_hat: float
     cov: np.ndarray = field(default_factory=lambda: np.eye(2) * 1e-3)
     p_prev: float = 0.0
+    v_rc2_hat: float = 0.0
+    s_hys_hat: float = 0.0
+    r0_hat: float = 0.05
+    h_cap_hat: float = 0.95
+    cov3: np.ndarray = field(default_factory=lambda: np.diag([1e-4, 1e-2, 1e-2]))
+    theta_cov: np.ndarray = field(default_factory=lambda: np.diag([2e-4, 2e-4]))
 
 
 @dataclass

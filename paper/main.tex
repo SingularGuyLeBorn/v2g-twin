@@ -79,7 +79,12 @@ $-\num{251.13}\pm\num{18.72}$ yuan/day, \SI{0.0000}{kWh} shortfall) that cuts
 the causal optimality gap in half, and maintains \SI{0.0000}{kWh} shortfall under
 real \SI{2}{\second}/\SI{15}{\minute} PJM \texttt{RegD}, PJM Real-Time clearing
 prices, and Shenzhen \texttt{UrbanEV} feeds (EV+BESS \SI{4}{\second} RegD
-tracking NRMSE \num{0.5457} $\rightarrow$ \num{0.0660}). Together, these results demonstrate an
+tracking NRMSE \num{0.5457} $\rightarrow$ \num{0.0660}), while extending the battery
+plant to a full dynamic 2RC--hysteresis--resistance, core--surface thermal,
+latent lithium-plating delay, and BMS observation/actuation latency twin
+paired with \texttt{Dual-EKF} resistance tracking (\texttt{Imp-29}) preserves
+\SI{0.0000}{kWh} shortfall across real-data stress and lowers 30-day SOH fade
+to \num{0.6965}\%. Together, these results demonstrate an
 end-to-end, risk-calibrated, and experimentally grounded digital-twin V2G
 framework.
 \end{abstract}

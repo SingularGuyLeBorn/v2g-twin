@@ -68,11 +68,20 @@
 - **`PJM_RegD + UrbanEV_Shenzhen`**：`Rolling-MILP` 产生 `0.2384 kWh` 缺口（`-326.24 ± 20.89`），**`CausalAGC-ReserveMax+DynShield` 依然严守 `0.0000 kWh` 零缺口（`-331.28 ± 23.75`）**；
 - **真实 4 s PJM `RegD` 全天 21,600 步跟踪**：纯 EV 车队 NRMSE 为 **`0.5457`**（饱和率 `24.36%`），接入 `75 kW / 25 kWh` 站内混储 BESS 后压降至 **`0.0660`**（饱和率 **`0.86%`**，误差压降 8.3×）。
 
+### 三之三、`Imp-29`（`B5`）：大而全动态电化学–电热–潜伏退化–延迟孪生与 `Dual-EKF` 闭环
+
+针对电池孪生原本偏静态、缺滞后/延迟的薄弱点，新增完整 `B5` 物理机理与在线双滤波闭环（[model.py](file:///E:/papers/v2g-twin/v2g/model.py)、[twin.py](file:///E:/papers/v2g-twin/v2g/twin.py)、[flex.py](file:///E:/papers/v2g-twin/v2g/flex.py)、[env.py](file:///E:/papers/v2g-twin/v2g/env.py)），对齐 Plett (2004/2005)、Lin et al. (2014)、Yang et al. (2018)、Waldmann et al. (2018)、Koleti et al. (2020)、Carelli & Bessler (2022)、Ko et al. (2019) 与 Sagaria et al. (2025) 文献依据：
+- **2RC 扩散弛豫 + 单状态 OCV 迟滞 + 老化/温变耦合内阻 $R_0(h, T_c)$**：与双节点核心–表面（Core–Surface）热模型形成双向正反馈，内阻升高后触发端电压安全窗口非对称功率降额，并放大高内阻车辆边际老化单价；
+- **SEI 孔隙堵塞 + 潜伏析锂延迟池（Latent Plating Pool）**：快充/高 SOC/低温应力按比例进入潜伏池，在后续静置期（`P=0`）仍以时间常数 $\tau_{\mathrm{lat}}=1.5\,\text{h}$ 持续剥离暴露为永久 SOH 损失（静置暴露损伤较无延迟模型高 **`62.5×`**）；
+- **Dual-EKF 参数共估计**：状态滤波器追踪 `[SOC, v_rc1, v_rc2]`，参数滤波器利用解析灵敏度 $\partial u/\partial R_0=-i_k$ 同步追踪增长中的真实内阻 $R_0(t)$ 与有效容量 $\hat{h}_{\text{cap}}$——在 3 年老化低温工况下将 `R0` 相对误差从静态 1RC 的 `48.12%` 压降至 **`13.49%`**，SOC MAE 从 `0.02849` 压降至 **`0.00424`**（提升 `6.7×`）；
+- **BMS 量测延迟 + 执行滞后（`obs_delay_steps=1, act_delay_steps=1`）与滞后感知动态护盾**：7 组渐进消融（`A0`~`A6`，5 种子）+ 30 天连续 `B5` 演化验证：在真实 PJM `RegD` + 深圳 `UrbanEV` + 老化低温 + 双延迟耦合工况（`A6`）下，未补偿 `Rolling-MILP` 崩塌至 `-940.14 ± 324.81`（缺口 `5.5456 kWh`），而 **`CausalAGC+DynShield` 严守 `0.0000 kWh` 零缺口并达 `-371.46 ± 81.38`（净优 +568.68 元/日）**；30 天连续 `B5` 跨日累计收益 **`-16,180.9`**（优于 `Rolling-MILP -16,415.9` 与 `Rule -17,771.3`）且 SOH 损失最低（**`0.6965%`** vs `0.7092% / 0.8008%`）。
+
 ---
 
 ## 四、复现命令与产物
 
-- 单元测试：`python -W error -m unittest tests.test_v5_breakthrough -v`
+- 单元测试：`python -W error -m unittest tests.test_v5_breakthrough tests.test_b5_dynamic_twin -v`
 - V5.1 基准：[run_v5_imp27.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp27.py)（`--device cuda --max-episodes 800 --swanlab --swanlab-project v2g-twin-clean`）
 - 真实多源数据验证：[run_v5_imp28_real_public.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp28_real_public.py)
+- V5.3 `B5` 全量动态孪生与延迟消融：[run_v5_imp29_dynamic_battery_twin.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp29_dynamic_battery_twin.py) → [v5_b5_dynamic_twin.png](file:///E:/papers/v2g-twin/paper/figures/v5_b5_dynamic_twin.png)
 - 论文主图：[render_pub_figures.py](file:///E:/papers/v2g-twin/scripts/render_pub_figures.py) → [v5_ceiling_breakthrough.png](file:///E:/papers/v2g-twin/paper/figures/v5_ceiling_breakthrough.png)

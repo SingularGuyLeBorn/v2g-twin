@@ -85,8 +85,24 @@ C_{\mathrm{th}}\frac{dT}{dt}=I^2R_{\mathrm{th}}
 with $C_{\mathrm{th}}=\SI{2e4}{J/K}$, $hA=\SI{15}{W/K}$,
 $R_{\mathrm{th}}=\SI{0.15}{\ohm}$, and ambient $T_a$ from the day profile.
 The power limit is one below \SI{40}{\celsius} and decreases linearly to zero
-at \SI{45}{\celsius}. The thermal parameters are illustrative; they are used
-to demonstrate the mechanism, not to predict a specific pack.
+at \SI{45}{\celsius}. Beyond the lumped baseline, the comprehensive dynamic
+electro-thermal--degradation--delay mode (\texttt{B5}, \texttt{Imp-29})
+upgrades three coupled electrochemical mechanisms: (i)~a two-state core--surface
+thermal network ($C_{\mathrm{core}}, C_{\mathrm{surf}}, R_{c\text{--}s}$,
+15~substeps per \SI{15}{\minute} step) coupled bi-directionally to
+aging- and temperature-dependent ohmic and 2RC diffusion impedances
+$R_0(h,T_c)=r_0[1+\alpha_R(1-h)]\exp(\beta_R(25-T_c))$ with one-state OCV
+hysteresis $s_{\mathrm{hys}}$ and terminal-voltage derating
+\cite{plett2004ekf2,lin2014electrothermal}; (ii)~a Dual-EKF co-estimating fast
+states $[z,v_{rc1},v_{rc2}]$ and slow health parameters $[R_0,\hat{h}_{\mathrm{cap}}]$
+using analytical voltage sensitivities $\partial u/\partial R_0=-i_k$ and
+$\partial u/\partial h$ \cite{plett2004ekf3}; and (iii)~SEI pore-clogging
+feedback paired with a first-order latent lithium-plating relaxation pool
+($\tau_{\mathrm{lat}}=\SI{1.5}{\hour}$) that continues releasing irreversible
+capacity fade during zero-current rest \cite{yang2018plating,waldmann2018plating,koleti2020plating,carelli2022coupling},
+together with BMS observation/actuation delays ($d_{\mathrm{obs}}, d_{\mathrm{act}}$)
+\cite{ko2019delay} compensated inside the delay-aware dynamic conformal departure
+horizon $\max(1, n - d_{\mathrm{act}})$.
 
 \subsection{Health-dependent flexibility envelope}
 \label{sec:envelope}

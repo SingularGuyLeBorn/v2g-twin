@@ -24,17 +24,23 @@ A health-aware envelope that is ignored by a rule or by an under-trained
 reinforcement-learning agent is not evidence that health awareness matters.
 
 This paper builds the full chain and tests it by ablation rather than by
-claiming a new controller. The chain is: a one-resistance equivalent circuit
-with EKF; a PINN4SOH observer trained on the XJTU cells; a binned damage
-model calibrated from the same cells; a backward-reachable flexibility
-envelope over the remaining dwell; an aggregator with a joint power--reserve
-safety layer; an IEEE 33-bus LinDistFlow network with an AC backward-forward
-check; and four dispatch options (rule, receding-horizon MPC, two-stage
-stochastic planning, and distributional SAC with CVaR critics and a
-Lagrangian aging budget). The empirical question is a $2\times 2$: does a
-health-dependent envelope beat a constant-efficiency box, and does a
-model-based controller exploit the difference more reliably than a learned
-one?
+claiming a new controller. The chain extends from a baseline one-resistance
+equivalent circuit with EKF to a comprehensive dynamic electro-thermal
+degradation--delay twin (\texttt{B5}): a two-RC diffusion and one-state OCV
+hysteresis network with aging- and core-temperature-coupled ohmic/polarization
+resistances \cite{plett2004ekf2,lin2014electrothermal}, a Dual-EKF co-estimating
+$[\mathrm{SOC}, v_{rc1}, v_{rc2}]$ alongside slow resistance and effective
+capacity $[R_0, \hat{h}_{\mathrm{cap}}]$ \cite{plett2004ekf3}, coupled SEI pore
+clogging and latent lithium-plating stripping relaxation delays
+\cite{waldmann2018plating,yang2018plating,koleti2020plating,carelli2022coupling},
+and BMS telemetry/actuation latency \cite{ko2019delay,sagaria2025v2g}. Downstream,
+a PINN4SOH/PG-Mamba observer, a backward-reachable flexibility envelope with
+delay-aware dynamic conformal shielding, an aggregator with a joint
+power--reserve safety layer, and an IEEE 33-bus LinDistFlow/SOCP network complete
+the closed loop across rule, MPC, stochastic planning, evolutionary search, and
+deep RL controllers. The empirical question is both a $2\times 2$ health-envelope
+attribution and a cumulative physics--delay ablation: do dynamic battery states
+and latency compensation materially change dispatch feasibility and lifetime cost?
 
 The contributions are:
 \begin{enumerate}

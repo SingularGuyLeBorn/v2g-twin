@@ -73,14 +73,18 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
            params: BatteryParams, p_max_kw: float = None,
            soh_margin: float = 0.0, robust_tube: bool = False,
            tube_margin_kwh: float = 0.35, dynamic_tube: bool = False,
-           tube_window_steps: int = 5):
+           tube_window_steps: int = 5,
+           p_chg_max_kw: float = None, p_dis_max_kw: float = None,
+           delay_steps: int = 0, act_delay_steps: int = 0):
     """当前步的交流侧功率下界和上界，单位 kW。
 
     - ``soh_margin``（Imp-9 Conformal）：保守收缩可用容量上界并增设达标裕度；
     - ``robust_tube``（Imp-13）：预留 EKF 量测/AGC/爬坡鲁棒缓冲 ``tube_margin_kwh``，
       在不触发绝对不可行时把下界抬高至管内可达边界；
-    - ``dynamic_tube``（Imp-27a）：时变离站护盾，仅在距离站 ``n_steps <= tube_window_steps`` 时
-      按剩余步数比例平滑收紧缓冲裕度，避免提前锁死日内套利与双向备用释放。
+    - ``dynamic_tube``（Imp-27a / Imp-29）：时变离站护盾，仅在距离站 ``n_steps <= w`` 时
+      按剩余步数比例平滑收紧缓冲裕度，并在存在量测/执行延迟 ``delay_steps / act_delay_steps > 0``
+      时扣减执行滞后步数以保证到达离站瞬间前足额交付；
+    - ``p_chg_max_kw / p_dis_max_kw``（Imp-29）：由动态内阻与端电压上下限推导的非对称充/放限幅。
     """
     n_steps = ev.dep_step - k
     if n_steps <= 0:
@@ -92,35 +96,59 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
     e_max = ev.e_nom_kwh * h_safe * params.soc_max
     e_now = energy_kwh(ev, z_hat, h_est)
     p_max = ev.p_max_kw if p_max_kw is None else float(p_max_kw)
+    p_chg_cap = p_max if p_chg_max_kw is None else min(p_max, max(0.0, float(p_chg_max_kw)))
+    p_dis_cap = p_max if p_dis_max_kw is None else min(p_max, max(0.0, float(p_dis_max_kw)))
+    delay_k = max(0, int(delay_steps))
+    act_k = max(0, int(act_delay_steps))
 
     e_req = e_target
     eff_steps = n_steps
+    p_hi_now = min(p_chg_cap, p_prev + ev.ramp_kw_per_step)
     if robust_tube:
-        w = max(1, int(tube_window_steps))
+        base_w = max(1, int(tube_window_steps))
+        w = max(base_w, 3 + delay_k) if delay_k > 0 else base_w
         if dynamic_tube:
             tube_scale = 0.0 if n_steps > w else float(w + 1 - n_steps) / float(w)
         else:
             tube_scale = 1.0
+        # 扣除执行滞后步数 act_k：仅当本步可行上限 p_hi_now 内可达才前移地平线，绝不人为制造虚假不可行
+        n_ctrl_rem = max(1, n_steps - act_k) if act_k > 0 else n_steps
+        if n_ctrl_rem < n_steps and _reachable(
+            p_hi_now, e_now, e_target, n_ctrl_rem, p_chg_cap, ev.ramp_kw_per_step, params.eta_c, params.eta_d
+        ):
+            eff_steps = n_ctrl_rem
         if tube_scale > 0.0:
-            # Imp-13 / Imp-27a：兼顾 Conformal 下界差异、EKF 状态误差及最后步斜坡余量
-            e_req = min(
+            delay_mult = 1.0 + 0.50 * float(delay_k)
+            # Imp-13 / Imp-27a / Imp-29：兼顾 Conformal 下界差异、EKF/延迟状态误差及最后步斜坡余量
+            e_req_cand = min(
                 e_max,
-                e_target + tube_scale * (max(0.0, float(tube_margin_kwh)) + max(0.0, float(soh_margin)) * ev.e_nom_kwh * 0.25),
+                e_target + tube_scale * delay_mult * (max(0.0, float(tube_margin_kwh)) + max(0.0, float(soh_margin)) * ev.e_nom_kwh * 0.25),
             )
-            if (not dynamic_tube or n_steps <= w) and n_steps > 2 and _reachable(
-                p_max, e_now, e_req, n_steps - 1, p_max, ev.ramp_kw_per_step, params.eta_c, params.eta_d
+            if (not dynamic_tube or n_steps <= w) and eff_steps > 2 and _reachable(
+                p_hi_now, e_now, e_req_cand, eff_steps - 1, p_chg_cap, ev.ramp_kw_per_step, params.eta_c, params.eta_d
             ):
-                eff_steps = n_steps - 1
-            elif not _reachable(p_max, e_now, e_req, n_steps, p_max, ev.ramp_kw_per_step, params.eta_c, params.eta_d):
+                e_req = e_req_cand
+                eff_steps = eff_steps - 1
+            elif _reachable(
+                p_hi_now, e_now, e_req_cand, eff_steps, p_chg_cap, ev.ramp_kw_per_step, params.eta_c, params.eta_d
+            ):
+                e_req = e_req_cand
+            elif _reachable(
+                p_hi_now, e_now, e_req_cand, n_steps, p_chg_cap, ev.ramp_kw_per_step, params.eta_c, params.eta_d
+            ):
+                e_req = e_req_cand
+                eff_steps = n_steps
+            elif not _reachable(p_hi_now, e_now, e_req, eff_steps, p_chg_cap, ev.ramp_kw_per_step, params.eta_c, params.eta_d):
+                eff_steps = n_steps
                 e_req = e_target
 
     min_p = _min_charge_power(
-        e_now, e_req, eff_steps, p_max,
+        e_now, e_req, eff_steps, p_chg_cap,
         ev.ramp_kw_per_step, params.eta_c, params.eta_d,
     )
 
-    lo = max(min_p, p_prev - ev.ramp_kw_per_step, -p_max)
-    hi = min(p_max, p_prev + ev.ramp_kw_per_step)
+    lo = max(min_p, p_prev - ev.ramp_kw_per_step, -p_dis_cap)
+    hi = min(p_chg_cap, p_prev + ev.ramp_kw_per_step)
 
     if e_now >= e_max:
         hi = 0.0
@@ -142,22 +170,30 @@ def flex_box(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
              temp_c: float = 25.0, p_max_kw: float = None,
              soh_margin: float = 0.0, robust_tube: bool = False,
              tube_margin_kwh: float = 0.35, dynamic_tube: bool = False,
-             tube_window_steps: int = 5) -> FlexBox:
+             tube_window_steps: int = 5,
+             p_chg_max_kw: float = None, p_dis_max_kw: float = None,
+             delay_steps: int = 0, act_delay_steps: int = 0,
+             c_deg_mult: float = 1.0) -> FlexBox:
     """构造带老化价格与可选 Conformal/静态或时变鲁棒管约束的柔性盒；不可行时返回 feasible=False。"""
-    c_deg = marginal_aging_price(z_hat, aging, temp_c)
+    c_deg = marginal_aging_price(z_hat, aging, temp_c) * max(0.5, float(c_deg_mult))
     e_now = energy_kwh(ev, z_hat, h_est)
     gap = target_energy_kwh(ev, h_est) - e_now
     if robust_tube:
         n_steps = ev.dep_step - k
-        w = max(1, int(tube_window_steps))
+        delay_k = max(0, int(delay_steps))
+        base_w = max(1, int(tube_window_steps))
+        w = max(base_w, 3 + delay_k) if delay_k > 0 else base_w
         tube_scale = (0.0 if n_steps > w else float(w + 1 - n_steps) / float(w)) if dynamic_tube else 1.0
-        gap = max(gap, (target_energy_kwh(ev, h_est) + tube_scale * tube_margin_kwh) - e_now)
+        delay_mult = 1.0 + 0.50 * float(delay_k)
+        gap = max(gap, (target_energy_kwh(ev, h_est) + tube_scale * delay_mult * tube_margin_kwh) - e_now)
     try:
         lo, hi = bounds(
             ev, z_hat, h_est, p_prev, k, params, p_max_kw,
             soh_margin=soh_margin, robust_tube=robust_tube,
             tube_margin_kwh=tube_margin_kwh, dynamic_tube=dynamic_tube,
             tube_window_steps=tube_window_steps,
+            p_chg_max_kw=p_chg_max_kw, p_dis_max_kw=p_dis_max_kw,
+            delay_steps=delay_steps, act_delay_steps=act_delay_steps,
         )
     except InfeasibleError:
         return FlexBox(ev.index, ev.bus, 0.0, 0.0, c_deg, e_now, gap, feasible=False)

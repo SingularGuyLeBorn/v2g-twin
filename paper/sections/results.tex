@@ -672,3 +672,33 @@ Method / Bound & Causal? & \texttt{test(0..4)} (CNY/d) & \texttt{test(10..14)} (
 \end{table}
 
 Furthermore, replacing the synthetic sinusoidal AGC, scenario tariff, and occupancy profiles with real open-access feeds (\texttt{Imp-28}: real \SI{2}{\second} PJM \texttt{RegD} signal, PJM Real-Time clearing prices, and Shenzhen \texttt{UrbanEV} station retail tariffs and charging demand across 5 fleet seeds) confirms the transferability of the causal stack: under volatile mean-reverting PJM \texttt{RegD} ($\rho_1=-\num{0.219}$), \texttt{Rolling-MILP} ($H=8$) incurs \num{0.1148}--\SI{0.2384}{kWh} departure shortfalls ($-\num{189.24}\pm\num{38.35}$ on PJM RT; $-\num{326.24}\pm\num{20.89}$ on UrbanEV), whereas \texttt{CausalAGC-ReserveMax+DynShield} holds strict \SI{0.0000}{kWh} departure shortfall on both real-data benchmarks and improves PJM RT return by $+\num{33.35}$ yuan/day ($-\num{155.89}\pm\num{29.17}$). Replaying all \num{21600} real \SI{4}{\second} PJM \texttt{RegD} steps verifies that co-locating the \SI{75}{kW}/\SI{25}{kWh} hybrid BESS lowers tracking NRMSE from \num{0.5457} (\SI{24.36}{\percent} saturation) down to \num{0.0660} (\SI{0.86}{\percent} saturation).
+
+Finally, Table~\ref{tab:v5_b5_ablation} and Figure~\ref{fig:v5b5twin} evaluate the comprehensive dynamic electro-thermal--degradation--delay battery twin (\texttt{B5}, \texttt{Imp-29}) across seven cumulative ablation regimes (\texttt{A0}--\texttt{A6}, 5~seeds) and a 30-day longitudinal degradation horizon. Enabling 2RC diffusion, OCV hysteresis, and aging/thermal-coupled resistance (\texttt{A1}) with a mismatched static 1RC EKF degrades SOC estimation by $6.7\times$ (MAE \num{0.02849} vs \num{0.00424} under \texttt{Dual-EKF}) and causes \SI{3.36}{kWh} and \SI{4.87}{kWh} departure shortfalls for unshielded \texttt{Rolling-MILP} and \texttt{ReserveMax}. Adding the latent lithium-plating pool (\texttt{A2}) exposes delayed rest-window capacity fade ($\num{0.001125}\%$ vs $\num{0.000018}\%$ during rest, $62.5\times$ higher), raising daily aging cost by $\approx\SI{20}{yuan/day}$. Under full \texttt{B5} physics paired with BMS observation/actuation delays ($d_{\mathrm{obs}}=1, d_{\mathrm{act}}=1$, \texttt{A4}--\texttt{A6}), \texttt{Dual-EKF} online resistance co-estimation reduces \SI{3}{\year} cold-cell $R_0$ tracking error from \SI{48.12}{\percent} (static 1RC) to \SI{13.49}{\percent} (\num{83.38} vs \SI{96.38}{\milli\ohm}), while delay-aware \texttt{CausalAGC+DynShield} preserves \SI{0.0000}{kWh} departure shortfall across aged cold XJTU stress (\texttt{A5}: $-\num{389.95}\pm\num{33.59}$) and real PJM \texttt{RegD}+UrbanEV (\texttt{A6}: $-\num{371.46}\pm\num{81.38}$ vs $-\num{940.14}$, \SI{5.55}{kWh} shortfall for \texttt{Rolling-MILP}). Across 30 consecutive \texttt{B5} days, \texttt{CausalAGC+DynShield} achieves both the highest cumulative return ($-\num{16180.9}$ vs $-\num{16415.9}$ MILP and $-\num{17771.3}$ Rule) and the lowest SOH fade (\num{0.6965}\% vs \num{0.7092}\% and \num{0.8008}\%), supporting bidirectional degradation-compensation accounting \cite{sagaria2025v2g}.
+
+\begin{table}[t]
+\centering
+\caption{Comprehensive \texttt{B5} (\texttt{Imp-29}) 5-seed cumulative physics--delay ablation and 30-day degradation.}
+\label{tab:v5_b5_ablation}
+\begin{tabular}{lcccc}
+\toprule
+Regime & \texttt{Rule} (R / sh) & \texttt{Rolling-MILP} (R / sh) & \texttt{CausalAGC+DynShield} (R / sh) & $R_0$ true/hat (\si{\milli\ohm}) \\
+\midrule
+\texttt{A0}: Static Base & $-\num{447.39}$ / \num{0.0000} & $-\num{290.73}$ / \num{0.0000} & $-\num{259.67}$ / \num{0.0000} & \num{50.0} / \num{50.0} \\
+\texttt{A1}: 2RC+Hys+$R_0(h,T_c)$ (1RC EKF) & $-\num{462.09}$ / \num{0.0000} & $-\num{608.34}$ / \num{3.3598} & $-\num{461.83}$ / \num{2.0238} & \num{55.6} / \num{50.0} \\
+\texttt{A2}: \texttt{A1}+Latent Plating Pool & $-\num{491.45}$ / \num{0.0000} & $-\num{628.96}$ / \num{3.3598} & $-\num{480.24}$ / \num{2.0237} & \num{55.6} / \num{50.0} \\
+\texttt{A3}: \texttt{A2}+Obs/Act Delay (No DEKF) & $-\num{541.07}$ / \num{0.0215} & $-\num{515.32}$ / \num{0.0000} & $-\num{511.80}$ / \num{0.0000} & \num{55.0} / \num{50.0} \\
+\texttt{A4}: Full \texttt{B5}+Delay+\texttt{Dual-EKF} & $-\num{582.34}$ / \num{0.0000} & $-\num{513.70}$ / \num{0.0000} & $\mathbf{-\num{505.49}}$ / \textbf{\num{0.0000}} & \num{55.0} / \num{53.3} \\
+\texttt{A5}: Aged Cold XJTU+Delay & $-\num{478.30}$ / \num{0.0000} & $-\num{398.00}$ / \num{0.0000} & $\mathbf{-\num{389.95}}$ / \textbf{\num{0.0000}} & \num{66.8} / \num{57.4} \\
+\texttt{A6}: Real PJM+\texttt{UrbanEV}+Full \texttt{B5} & $-\num{785.20}$ / \num{2.1547} & $-\num{940.14}$ / \num{5.5456} & $\mathbf{-\num{371.46}}$ / \textbf{\num{0.0000}} & \num{66.8} / \num{57.6} \\
+\midrule
+30-day \texttt{B5} Cumulative & $-\num{17771.3}$ (\num{0.8008}\% loss) & $-\num{16415.9}$ (\num{0.7092}\% loss) & $\mathbf{-\num{16180.9}}$ (\textbf{\num{0.6965}\%} loss) & \num{56.33} vs \num{52.66} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/v5_b5_dynamic_twin.png}
+\caption{\texttt{B5} (\texttt{Imp-29}) dynamic electro-thermal--degradation--delay twin validation: (a)~cumulative departure shortfall across regimes \texttt{A0}--\texttt{A6}; (b)~\texttt{Dual-EKF} online $R_0(h,T_c)$ tracking and core--surface thermal differential under \SI{3}{\year} cold aging; (c)~latent lithium-plating pool buildup and rest-window delayed capacity-fade stripping.}
+\label{fig:v5b5twin}
+\end{figure}

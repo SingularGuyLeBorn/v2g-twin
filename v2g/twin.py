@@ -16,8 +16,42 @@ from .model import AgingParams, BatteryParams, DT_H, EVSpec, EVState, TwinState
 
 
 def rc_coeff(params: BatteryParams) -> float:
-    """一步 RC 衰减系数 a = exp(-dt / (Rp Cp))，dt 用秒。"""
+    """一步 RC1 极化衰减系数 a = exp(-dt / (Rp Cp))，dt 用秒。"""
     return math.exp(-DT_H * 3600.0 / (params.rp_ohm * params.cp_f))
+
+
+def rc2_coeff(params: BatteryParams, rp2_eff: float = None) -> float:
+    """一步 RC2 慢扩散衰减系数 a2 = exp(-dt / (Rp2 Cp2))，dt 用秒。"""
+    rp2 = params.rp2_ohm if rp2_eff is None else float(rp2_eff)
+    return math.exp(-DT_H * 3600.0 / max(1e-6, rp2 * params.cp2_f))
+
+
+def effective_resistances(h: float, t_core_c: float, params: BatteryParams):
+    """老化与核心温度耦合的动态内阻 [Lin 2014; Carelli & Bessler 2022]。
+
+    随着 SOH ``h`` 下降（SEI 增厚与孔隙堵塞）以及核心温度 ``t_core_c`` 降低，
+    欧姆内阻与两支路极化内阻同步增大。返回 ``(r0_eff, rp1_eff, rp2_eff)``。
+    """
+    aging_loss = max(0.0, 1.0 - float(h))
+    dtemp = float(np.clip(25.0 - float(t_core_c), -40.0, 40.0))
+    t_factor = float(np.clip(math.exp(params.r_temp_beta * dtemp), 0.40, 3.0))
+    t_factor_p = float(np.clip(math.exp(0.6 * params.r_temp_beta * dtemp), 0.50, 2.5))
+    r0_eff = params.r0_ohm * (1.0 + params.r_age_alpha * aging_loss) * t_factor
+    rp1_eff = params.rp_ohm * (1.0 + 0.5 * params.r_age_alpha * aging_loss) * t_factor_p
+    rp2_eff = params.rp2_ohm * (1.0 + 0.8 * params.r_age_alpha * aging_loss) * t_factor
+    return float(r0_eff), float(rp1_eff), float(rp2_eff)
+
+
+def voltage_power_limit(z_hat: float, r0_eff: float, v_rc_tot: float,
+                        v_hys: float, p_max_kw: float, params: BatteryParams):
+    """由动态内阻与端电压安全窗 [u_min_v, u_max_v] 推导非对称充/放电功率上限。"""
+    ocv = params.ocv(z_hat) + float(v_hys) - float(v_rc_tot)
+    r0 = max(1e-4, float(r0_eff))
+    i_chg_max = max(0.0, (params.u_max_v - ocv) / r0)
+    i_dis_max = max(0.0, (ocv - params.u_min_v) / r0)
+    p_chg_max = min(float(p_max_kw), (params.v_nom_v * i_chg_max) / (1000.0 * params.eta_c))
+    p_dis_max = min(float(p_max_kw), (params.eta_d * params.v_nom_v * i_dis_max) / 1000.0)
+    return float(max(0.0, p_chg_max)), float(max(0.0, p_dis_max))
 
 
 def dc_power(p_ac: float, params: BatteryParams) -> float:
@@ -35,7 +69,7 @@ def pack_current(p_dc: float, params: BatteryParams) -> float:
 
 def predict(e_nom_kwh: float, z: float, v_rc: float, p_ac: float, h: float,
             params: BatteryParams):
-    """一步 ECM 推进。
+    """一步 1RC ECM 推进。
 
     返回 ``(z_next, v_rc_next, u_pred, p_dc, delta_e, i_a)``：
     ``delta_e`` 是电池侧能量变化，充电为正、放电为负，单位 kWh。
@@ -49,6 +83,42 @@ def predict(e_nom_kwh: float, z: float, v_rc: float, p_ac: float, h: float,
     v_rc_next = a * v_rc + (1.0 - a) * params.rp_ohm * i_a
     u_pred = params.ocv(z_next) - v_rc_next - params.r0_ohm * i_a
     return z_next, v_rc_next, u_pred, p_dc, delta_e, i_a
+
+
+def predict_dynamic(e_nom_kwh: float, z: float, v_rc1: float, v_rc2: float,
+                    s_hys: float, p_ac: float, h: float, t_core_c: float,
+                    params: BatteryParams, r0_override: float = None):
+    """一步 B5 2RC + 单状态 OCV 迟滞 + 老化/温变耦合动态 ECM 推进 [Plett 2004]。
+
+    返回 ``(z_next, v_rc1_next, v_rc2_next, s_hys_next, u_pred, p_dc, delta_e, i_a, r0_eff, rp1_eff, rp2_eff)``。
+    """
+    p_dc = dc_power(p_ac, params)
+    delta_e = p_dc * DT_H
+    q_avail = max(1e-6, e_nom_kwh * h)
+    z_next = z + delta_e / q_avail
+    i_a = pack_current(p_dc, params)
+    r0_eff, rp1_eff, rp2_eff = effective_resistances(h, t_core_c, params)
+    if r0_override is not None:
+        r0_eff = float(r0_override)
+    a1 = math.exp(-DT_H * 3600.0 / max(1e-6, rp1_eff * params.cp_f))
+    a2 = rc2_coeff(params, rp2_eff)
+    v_rc1_next = a1 * v_rc1 + (1.0 - a1) * rp1_eff * i_a
+    v_rc2_next = a2 * v_rc2 + (1.0 - a2) * rp2_eff * i_a
+
+    # Plett (2004) One-State Hysteresis: 充电(i_a < 0)趋向 +1，放电(i_a > 0)趋向 -1
+    if abs(i_a) > 1e-3:
+        sgn = 1.0 if i_a < 0.0 else -1.0
+        ah_step = abs(i_a) * DT_H * 3600.0
+        decay = math.exp(-params.hys_kappa * ah_step)
+        s_hys_next = float(np.clip(decay * s_hys + (1.0 - decay) * sgn, -1.0, 1.0))
+    else:
+        s_hys_next = float(s_hys)
+    v_hys = params.hys_max_v * s_hys_next
+    u_pred = params.ocv(z_next) + v_hys - v_rc1_next - v_rc2_next - r0_eff * i_a
+    return (
+        z_next, v_rc1_next, v_rc2_next, s_hys_next,
+        u_pred, p_dc, delta_e, i_a, r0_eff, rp1_eff, rp2_eff,
+    )
 
 
 def aging_bin(z: float) -> str:
@@ -105,11 +175,23 @@ def damage_step(z: float, delta_e_abs: float, aging: AgingParams,
     return dmg, c_deg
 
 
-def initial_states(ev: EVSpec, rng: np.random.RandomState, temp_c: float = 25.0):
-    """初始化真实状态和带小误差的估计状态。"""
-    state = EVState(z=ev.z0, v_rc=0.0, h=ev.h0, temp_c=temp_c, t_core_c=temp_c, dod_acc=0.0)
+def initial_states(ev: EVSpec, rng: np.random.RandomState, temp_c: float = 25.0,
+                   params: BatteryParams = None):
+    """初始化真实状态和带小误差的估计状态（保持基础 RNG 序列兼容）。"""
+    p_ref = params or BatteryParams()
+    r0_true, _, _ = effective_resistances(ev.h0, temp_c, p_ref)
+    sei_init = 1.0 + max(0.0, 1.0 - ev.h0) * 1.5
+    state = EVState(
+        z=ev.z0, v_rc=0.0, h=ev.h0, temp_c=temp_c, t_core_c=temp_c, dod_acc=0.0,
+        v_rc2=0.0, s_hys=0.0, r0_eff=r0_true, latent_dmg_pct=0.0, sei_rel=sei_init,
+    )
     z_hat = float(np.clip(ev.z0 + rng.normal(0.0, 0.01), 0.0, 1.0))
-    twin = TwinState(z_hat=z_hat, v_rc_hat=0.0, cov=np.diag([1e-4, 1e-2]))
+    twin = TwinState(
+        z_hat=z_hat, v_rc_hat=0.0, cov=np.diag([1e-4, 1e-2]),
+        v_rc2_hat=0.0, s_hys_hat=0.0, r0_hat=float(np.clip(p_ref.r0_ohm, 0.02, 0.30)),
+        h_cap_hat=float(ev.h0),
+        cov3=np.diag([1e-4, 1e-2, 1e-2]), theta_cov=np.diag([6e-4, 2e-4]),
+    )
     return state, twin
 
 
@@ -130,21 +212,42 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
               sigma_v: float = 0.5, temp_c: float = 25.0,
               thermal: bool = False, ambient_c: float = None,
               two_node_thermal: bool = False,
-              nonlinear_aging: bool = False):
+              nonlinear_aging: bool = False,
+              dynamic_ecm: bool = False,
+              latent_aging: bool = False):
     """推进真实电池状态并生成带噪声的端电压量测。
 
     - ``thermal=True`` 时启用单节点或双节点（Core–Surface，``two_node_thermal=True``）热模型；
     - ``nonlinear_aging=True`` 时启用 C-rate / 半周期 DOD 非线性应力因子；
+    - ``dynamic_ecm=True`` 时启用 B5 2RC 扩散弛豫 + OCV 单状态迟滞 + 老化/温变耦合内阻；
+    - ``latent_aging=True`` 时启用 B5 潜伏析锂/SEI 孔隙反馈与剥离延迟释放池；
     - 返回 ``(new_state, u_meas, p_dc, delta_e, dmg, c_deg)``。
     """
-    z_next, v_rc_next, u_pred, p_dc, delta_e_req, i_a = predict(
-        ev.e_nom_kwh, state.z, state.v_rc, p_ac, state.h, params
-    )
     t_surf = float(getattr(state, "temp_c", temp_c))
     t_core = float(getattr(state, "t_core_c", t_surf))
+    if dynamic_ecm:
+        (
+            z_next, v_rc_next, v_rc2_next, s_hys_next,
+            u_pred, p_dc, _, i_a, r0_eff, rp1_eff, rp2_eff,
+        ) = predict_dynamic(
+            ev.e_nom_kwh, state.z, state.v_rc,
+            float(getattr(state, "v_rc2", 0.0)),
+            float(getattr(state, "s_hys", 0.0)),
+            p_ac, state.h, t_core, params,
+        )
+        r_heat = max(params.thermal_r_ohm, r0_eff + rp1_eff + rp2_eff)
+    else:
+        z_next, v_rc_next, u_pred, p_dc, _, i_a = predict(
+            ev.e_nom_kwh, state.z, state.v_rc, p_ac, state.h, params
+        )
+        v_rc2_next = float(getattr(state, "v_rc2", 0.0))
+        s_hys_next = float(getattr(state, "s_hys", 0.0))
+        r0_eff = params.r0_ohm
+        r_heat = params.thermal_r_ohm
+
     if thermal:
         amb = temp_c if ambient_c is None else ambient_c
-        heat_w = i_a * i_a * params.thermal_r_ohm
+        heat_w = i_a * i_a * r_heat
         dt_s = DT_H * 3600.0
         if two_node_thermal:
             # 用 15 步（每步 60s）显式子步积分避免 15min 步长下小热容数值振荡
@@ -177,8 +280,9 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
     dz_abs = abs(z_clip - state.z)
     dod_acc_next = float(getattr(state, "dod_acc", 0.0)) + dz_abs
     crate = abs(p_dc) / max(1e-6, ev.e_nom_kwh * state.h)
-    dmg, c_deg = damage_step(
-        0.5 * (state.z + z_clip),
+    z_mid = 0.5 * (state.z + z_clip)
+    dmg_raw, c_deg = damage_step(
+        z_mid,
         delta_e,
         aging,
         DT_H,
@@ -188,6 +292,31 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         nonlinear=nonlinear_aging,
         params=params,
     )
+    sei_rel_cur = float(getattr(state, "sei_rel", 1.0))
+    latent_cur = float(getattr(state, "latent_dmg_pct", 0.0))
+    if latent_aging:
+        sei_mult = 1.0 + params.sei_pore_feedback * max(0.0, sei_rel_cur - 1.0)
+        dmg_eff = dmg_raw * sei_mult
+        c_deg = c_deg * sei_mult
+        stress_gate = 0.0
+        if delta_e > 0.0:
+            stress_gate += 0.60 * max(0.0, (z_mid - 0.55) / 0.35)
+            stress_gate += 0.50 * max(0.0, (crate - 0.12) / 0.25)
+        stress_gate += 0.40 * max(0.0, (15.0 - aging_temp) / 15.0)
+        stress_gate += 0.30 * max(0.0, (aging_temp - 35.0) / 15.0)
+        f_lat = min(0.75, params.latent_frac * min(1.8, 0.40 + stress_gate))
+        dmg_imm = (1.0 - f_lat) * dmg_eff
+        latent_pool = latent_cur + f_lat * dmg_eff
+        rel_coeff = 1.0 - math.exp(-DT_H / max(1e-3, params.latent_tau_h))
+        dmg_rel = rel_coeff * latent_pool
+        latent_next = max(0.0, latent_pool - dmg_rel)
+        dmg = dmg_imm + dmg_rel
+        sei_rel_next = sei_rel_cur + 0.15 * dmg
+    else:
+        dmg = dmg_raw
+        latent_next = latent_cur
+        sei_rel_next = sei_rel_cur
+
     h_next = max(0.0, state.h - dmg / 100.0)
     u_meas = u_pred + rng.normal(0.0, sigma_v)
     new_state = EVState(
@@ -198,6 +327,11 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         temp_c=t_next,
         t_core_c=t_core_next,
         dod_acc=dod_acc_next,
+        v_rc2=v_rc2_next,
+        s_hys=s_hys_next,
+        r0_eff=r0_eff,
+        latent_dmg_pct=latent_next,
+        sei_rel=sei_rel_next,
     )
     return new_state, u_meas, p_dc, delta_e, dmg, c_deg
 
@@ -205,7 +339,7 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
 def ekf_step(ev: EVSpec, twin: TwinState, p_ac: float, h_est: float,
              u_meas: float, params: BatteryParams,
              r_var: float = 0.25) -> TwinState:
-    """一步扩展卡尔曼滤波。
+    """一步扩展卡尔曼滤波（1RC 基线）。
 
     状态 ``x = [z, v_rc]``；量测是端电压。协方差用 Joseph 形式更新，
     避免数值上失去正定性。
@@ -234,6 +368,79 @@ def ekf_step(ev: EVSpec, twin: TwinState, p_ac: float, h_est: float,
         v_rc_hat=float(x_new[1]),
         cov=p_new,
         p_prev=p_ac,
+        v_rc2_hat=float(getattr(twin, "v_rc2_hat", 0.0)),
+        s_hys_hat=float(getattr(twin, "s_hys_hat", 0.0)),
+        r0_hat=float(getattr(twin, "r0_hat", params.r0_ohm)),
+        h_cap_hat=float(getattr(twin, "h_cap_hat", 0.95)),
+        cov3=getattr(twin, "cov3", np.diag([1e-4, 1e-2, 1e-2])),
+        theta_cov=getattr(twin, "theta_cov", np.diag([6e-4, 2e-4])),
+    )
+
+
+def dual_ekf_step(ev: EVSpec, twin: TwinState, p_ac: float, h_prior: float,
+                  u_meas: float, params: BatteryParams,
+                  r_var: float = 0.25, t_core_est: float = 25.0) -> TwinState:
+    """B5 双扩展卡尔曼滤波 Dual-EKF（状态 [z, v_rc1, v_rc2] + 参数 [r0, h_cap] 共估计）[Plett 2004/2005]。"""
+    h_cap_cur = float(getattr(twin, "h_cap_hat", float(h_prior)))
+    r0_cur = float(getattr(twin, "r0_hat", params.r0_ohm))
+    v_rc2_cur = float(getattr(twin, "v_rc2_hat", 0.0))
+    s_hys_cur = float(getattr(twin, "s_hys_hat", 0.0))
+    cov3_cur = getattr(twin, "cov3", np.diag([1e-4, 1e-2, 1e-2]))
+    theta_cov_cur = getattr(twin, "theta_cov", np.diag([6e-4, 2e-4]))
+
+    h_eff = float(np.clip(0.85 * h_cap_cur + 0.15 * float(h_prior), 0.50, 1.0))
+    (
+        z_pred, v_rc1_pred, v_rc2_pred, s_hys_next,
+        u_pred, _, delta_e, i_a, r0_used, rp1_eff, rp2_eff,
+    ) = predict_dynamic(
+        ev.e_nom_kwh, twin.z_hat, twin.v_rc_hat, v_rc2_cur,
+        s_hys_cur, p_ac, h_eff, t_core_est, params, r0_override=r0_cur,
+    )
+    a1 = math.exp(-DT_H * 3600.0 / max(1e-6, rp1_eff * params.cp_f))
+    a2 = rc2_coeff(params, rp2_eff)
+
+    # 1) 状态滤波器：x = [z, v_rc1, v_rc2]
+    f_x = np.diag([1.0, a1, a2])
+    h_x = np.array([[params.docv_dz, -1.0, -1.0]])
+    q_x = np.diag([2e-7, 1e-4, 2e-4])
+    p_x_pred = f_x @ cov3_cur @ f_x.T + q_x
+    s_x = float((h_x @ p_x_pred @ h_x.T + r_var)[0, 0])
+    k_x = (p_x_pred @ h_x.T) / max(1e-9, s_x)
+    innov = float(u_meas - u_pred)
+    x_pred = np.array([z_pred, v_rc1_pred, v_rc2_pred])
+    x_new = x_pred + (k_x * innov).ravel()
+    eye3 = np.eye(3)
+    kh3 = k_x @ h_x
+    p_x_new = (eye3 - kh3) @ p_x_pred @ (eye3 - kh3).T + (k_x @ k_x.T) * r_var
+
+    # 2) 参数滤波器：theta = [r0_hat, h_cap_hat]
+    du_dr0 = -float(i_a)
+    du_dh = params.docv_dz * (-float(delta_e) / max(1e-6, ev.e_nom_kwh * (h_eff ** 2)))
+    h_theta = np.array([[du_dr0, du_dh]])
+    q_theta = np.diag([1.2e-5, 5e-7])
+    p_t_pred = theta_cov_cur + q_theta
+    r_theta = float(r_var + 0.25 + (h_x @ p_x_pred @ h_x.T)[0, 0])
+    s_t = float((h_theta @ p_t_pred @ h_theta.T + r_theta)[0, 0])
+    k_t = (p_t_pred @ h_theta.T) / max(1e-9, s_t)
+    theta_new = np.array([r0_used, h_eff]) + (k_t * innov).ravel()
+    eye2 = np.eye(2)
+    kt_h = k_t @ h_theta
+    p_t_new = (eye2 - kt_h) @ p_t_pred @ (eye2 - kt_h).T + (k_t @ k_t.T) * r_theta
+
+    r0_hat_new = float(np.clip(theta_new[0], 0.02, 0.35))
+    h_cap_new = float(np.clip(0.92 * theta_new[1] + 0.08 * float(h_prior), 0.50, 1.0))
+
+    return TwinState(
+        z_hat=float(np.clip(x_new[0], 0.0, 1.0)),
+        v_rc_hat=float(x_new[1]),
+        cov=twin.cov,
+        p_prev=p_ac,
+        v_rc2_hat=float(x_new[2]),
+        s_hys_hat=float(s_hys_next),
+        r0_hat=r0_hat_new,
+        h_cap_hat=h_cap_new,
+        cov3=p_x_new,
+        theta_cov=p_t_new,
     )
 
 

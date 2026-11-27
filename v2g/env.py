@@ -31,12 +31,14 @@ from .traffic import endogenous_price_rebound, generate_traffic_fleet
 from .twin import (
     damage_step,
     dc_power,
+    dual_ekf_step,
     ekf_step,
     energy_kwh,
     initial_states,
     step_true,
     target_energy_kwh,
     temperature_power_limit,
+    voltage_power_limit,
 )
 
 OBS_DIM = 22
@@ -182,15 +184,35 @@ class V2GEnv:
                  tube_window_steps: int = 5,
                  volt_var: bool = False,
                  endogenous_price: bool = False,
-                 aligned_public: bool = False):
+                 aligned_public: bool = False,
+                 dynamic_ecm: bool = False,
+                 latent_aging: bool = False,
+                 dual_ekf: bool = False,
+                 obs_delay_steps: int = 0,
+                 act_delay_steps: int = 0,
+                 dynamic_battery_twin: bool = False):
         validate_data(data_dir)
         self.seed = int(seed)
         self.soh_observer = soh_observer or SohObserver()
         self.soh_sessions = soh_sessions
         self.health_envelope = bool(health_envelope)
+        self.dynamic_battery_twin = bool(dynamic_battery_twin)
+        if self.dynamic_battery_twin:
+            thermal = True
+            two_node_thermal = True
+            nonlinear_aging = True
+            calendar_aging = True
+            dynamic_ecm = True
+            latent_aging = True
+            dual_ekf = True
         self.thermal = bool(thermal)
         self.two_node_thermal = bool(two_node_thermal)
         self.nonlinear_aging = bool(nonlinear_aging)
+        self.dynamic_ecm = bool(dynamic_ecm)
+        self.latent_aging = bool(latent_aging)
+        self.dual_ekf = bool(dual_ekf)
+        self.obs_delay_steps = max(0, int(obs_delay_steps))
+        self.act_delay_steps = max(0, int(act_delay_steps))
         cal = getattr(self.soh_observer, "calibrator", None)
         self.conformal_margin = float(conformal_margin) if conformal_margin > 0.0 else (
             float(getattr(cal, "q_hat", 0.0)) if (conformal_margin < 0.0 and cal is not None) else 0.0
@@ -312,14 +334,29 @@ class V2GEnv:
                 state.h = float(soh[i])
                 if damage_pct is not None:
                     state.damage_pct = float(damage_pct[i])
+            h_init_est = self.soh_observer.initial(state.h, self.rng, session)
+            twin.h_cap_hat = float(h_init_est)
             self.states.append(state)
             self.twins.append(twin)
             self.sessions.append(session)
             self.soh_init_true.append(state.h)
-            self.soh_init_est.append(
-                self.soh_observer.initial(state.h, self.rng, session))
+            self.soh_init_est.append(h_init_est)
         self.p_last = np.zeros(self.n_ev)
+        self.p_phys_last = np.zeros(self.n_ev)
         self.h_est = list(self.soh_init_est)
+        self._act_queue = [[0.0] * self.act_delay_steps for _ in range(self.n_ev)]
+        self._obs_hist = [
+            [(
+                self.twins[i].z_hat,
+                self.h_est[i],
+                self.states[i].temp_c,
+                self.states[i].t_core_c,
+                self.twins[i].r0_hat,
+                self.twins[i].v_rc_hat + self.twins[i].v_rc2_hat,
+                self.twins[i].s_hys_hat * self.params.hys_max_v,
+            )]
+            for i in range(self.n_ev)
+        ]
         self.k = 0
         self._prev_p_total = 0.0
         self._prev_phi = 0.0
@@ -339,9 +376,26 @@ class V2GEnv:
     def _present_mask(self, k: int):
         return np.array([is_present(ev, k) for ev in self.fleet])
 
+    def _obs_snapshot(self, i: int):
+        """返回考虑 BMS 量测延迟 ``obs_delay_steps`` 后控制器可见的车辆估计状态快照。"""
+        if self.obs_delay_steps <= 0 or not self._obs_hist[i]:
+            return (
+                float(np.clip(self.twins[i].z_hat, 0.0, 1.0)),
+                self.h_est[i],
+                self.states[i].temp_c,
+                self.states[i].t_core_c,
+                self.twins[i].r0_hat,
+                self.twins[i].v_rc_hat + self.twins[i].v_rc2_hat,
+                self.twins[i].s_hys_hat * self.params.hys_max_v,
+            )
+        idx = max(0, len(self._obs_hist[i]) - 1 - self.obs_delay_steps)
+        return self._obs_hist[i][idx]
+
     def _ctrl_h(self, i: int) -> float:
         """控制器使用的容量系数；恒效率盒固定为 1。"""
-        return self.h_est[i] if self.health_envelope else 1.0
+        if not self.health_envelope:
+            return 1.0
+        return float(self._obs_snapshot(i)[1]) if self.obs_delay_steps > 0 else self.h_est[i]
 
     def _flex_aging(self) -> AgingParams:
         return self.aging if self.aging_price == "binned" else self.aging_linear
@@ -359,19 +413,29 @@ class V2GEnv:
             )
 
         boxes = []
+        total_delay = self.obs_delay_steps + self.act_delay_steps
         for i, ev in enumerate(self.fleet):
             if not is_present(ev, k):
                 continue
-            z_ctrl = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
+            z_ctrl, h_obs, temp_obs, t_core_obs, r0_obs, v_rc_obs, v_hys_obs = self._obs_snapshot(i)
+            h_ctrl = h_obs if self.health_envelope else 1.0
             p_max_eff = ev.p_max_kw
             if self.thermal:
-                t_eff = self.states[i].t_core_c if self.two_node_thermal else self.states[i].temp_c
+                t_eff = t_core_obs if self.two_node_thermal else temp_obs
                 p_max_eff *= temperature_power_limit(self.params, t_eff)
+            p_chg_cap = None
+            p_dis_cap = None
+            c_deg_mult = 1.0
+            if self.dynamic_ecm:
+                p_chg_cap, p_dis_cap = voltage_power_limit(
+                    z_ctrl, r0_obs, v_rc_obs, v_hys_obs, p_max_eff, self.params
+                )
+                c_deg_mult = max(0.80, r0_obs / max(1e-6, self.params.r0_ohm))
             boxes.append(
                 flex_box(
                     ev,
                     z_hat=z_ctrl,
-                    h_est=self._ctrl_h(i),
+                    h_est=h_ctrl,
                     p_prev=self.p_last[i],
                     k=k,
                     params=self.params,
@@ -383,6 +447,11 @@ class V2GEnv:
                     tube_margin_kwh=self.tube_margin_kwh,
                     dynamic_tube=self.dynamic_tube,
                     tube_window_steps=self.tube_window_steps,
+                    p_chg_max_kw=p_chg_cap,
+                    p_dis_max_kw=p_dis_cap,
+                    delay_steps=total_delay,
+                    act_delay_steps=self.act_delay_steps,
+                    c_deg_mult=c_deg_mult,
                 )
             )
         agg = aggregate(boxes)
@@ -438,7 +507,7 @@ class V2GEnv:
         present = self._present_mask(self.k)
         n_present = int(present.sum())
         if n_present > 0:
-            mean_soc = float(np.mean([self.twins[i].z_hat for i in range(self.n_ev) if present[i]]))
+            mean_soc = float(np.mean([self._obs_snapshot(i)[0] for i in range(self.n_ev) if present[i]]))
             gaps = []
             e_now_sum = 0.0
             e_target_sum = 0.0
@@ -446,8 +515,9 @@ class V2GEnv:
             for i in range(self.n_ev):
                 if not present[i]:
                     continue
+                z_obs = self._obs_snapshot(i)[0]
                 h_ctrl = self._ctrl_h(i)
-                e_now = energy_kwh(self.fleet[i], self.twins[i].z_hat, h_ctrl)
+                e_now = energy_kwh(self.fleet[i], z_obs, h_ctrl)
                 e_target = target_energy_kwh(self.fleet[i], h_ctrl)
                 gaps.append(e_target - e_now)
                 e_now_sum += e_now
@@ -576,11 +646,23 @@ class V2GEnv:
         for i, ev in enumerate(self.fleet):
             if not present[i]:
                 self.p_last[i] = 0.0
+                self.p_phys_last[i] = 0.0
                 continue
             ambient = float(self.day.temp_c[k])
             if self.thermal and k == ev.arr_step:
                 self.states[i].temp_c = ambient
-            p_ac = float(p_full[i])
+                self.states[i].t_core_c = ambient
+            p_cmd = float(p_full[i])
+            if self.act_delay_steps > 0:
+                self._act_queue[i].append(p_cmd)
+                p_delayed = float(self._act_queue[i].pop(0))
+                p_ac = float(np.clip(
+                    p_delayed,
+                    max(-ev.p_max_kw, self.p_phys_last[i] - ev.ramp_kw_per_step),
+                    min(ev.p_max_kw, self.p_phys_last[i] + ev.ramp_kw_per_step),
+                ))
+            else:
+                p_ac = p_cmd
             h_est_step = self.h_est[i]
             z_ctrl = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
             new_state, u_meas, p_dc_step, delta_e, _, c_deg = step_true(
@@ -595,38 +677,60 @@ class V2GEnv:
                 ambient_c=ambient,
                 two_node_thermal=self.two_node_thermal,
                 nonlinear_aging=self.nonlinear_aging,
+                dynamic_ecm=self.dynamic_ecm,
+                latent_aging=self.latent_aging,
             )
             self.states[i] = new_state
             # EKF 只用步首 SOH 快照；步末真值不进入估计器。
-            self.twins[i] = ekf_step(
-                ev, self.twins[i], p_ac, h_est_step, u_meas, self.params
-            )
+            if self.dual_ekf:
+                t_est = new_state.t_core_c if self.two_node_thermal else new_state.temp_c
+                self.twins[i] = dual_ekf_step(
+                    ev, self.twins[i], p_ac, h_est_step, u_meas, self.params,
+                    t_core_est=t_est if self.thermal else 25.0,
+                )
+            else:
+                self.twins[i] = ekf_step(
+                    ev, self.twins[i], p_ac, h_est_step, u_meas, self.params
+                )
             z_next = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
             h_prop = self.soh_observer.propagate(
                 h_est_step,
                 self._estimated_damage(ev, p_ac, z_ctrl, z_next, h_est_step, k),
                 self.rng,
             )
+            if self.dual_ekf:
+                h_prop = float(np.clip(0.85 * h_prop + 0.15 * self.twins[i].h_cap_hat, 0.50, 1.0))
             if hasattr(self.soh_observer, "update_online"):
                 h_prop = self.soh_observer.update_online(
                     i, h_prop, p_dc_step, u_meas, z_next, self.twins[i].v_rc_hat, self.params
                 )
             self.h_est[i] = h_prop
-            self.p_last[i] = p_ac
+            self._obs_hist[i].append((
+                z_next,
+                self.h_est[i],
+                new_state.temp_c,
+                new_state.t_core_c,
+                self.twins[i].r0_hat,
+                self.twins[i].v_rc_hat + self.twins[i].v_rc2_hat,
+                self.twins[i].s_hys_hat * self.params.hys_max_v,
+            ))
+            self.p_last[i] = p_cmd
+            self.p_phys_last[i] = p_ac
             p_ev[i] = p_ac
             delta_ev[i] = delta_e
             cdeg_ev[i] = c_deg
             aging_cost += c_deg * abs(delta_e)
-        if abs(p_actual - float(np.sum(p_ev))) > 1e-9:
+        p_grid_actual = float(np.sum(p_ev))
+        if self.act_delay_steps == 0 and abs(p_actual - p_grid_actual) > 1e-9:
             raise RuntimeError("实发功率与逐车功率之和不一致")
 
         price_buy = float(self.day.price_buy[k])
         if self.endogenous_price:
-            price_buy = float(endogenous_price_rebound(np.array([price_buy]), np.array([p_actual]))[0])
+            price_buy = float(endogenous_price_rebound(np.array([price_buy]), np.array([p_grid_actual]))[0])
         price_sell = float(self.day.price_sell[k])
         energy_cost = (
-            price_buy * max(p_actual, 0.0) * DT_H
-            - price_sell * max(-p_actual, 0.0) * DT_H
+            price_buy * max(p_grid_actual, 0.0) * DT_H
+            - price_sell * max(-p_grid_actual, 0.0) * DT_H
         )
         reserve_revenue = float(
             self.day.reserve_price[k] * (up + dn) * DT_H
@@ -635,7 +739,7 @@ class V2GEnv:
         p_by_bus = {bus - 1: 0.0 for bus in self.zone_buses}
         for i, ev in enumerate(self.fleet):
             if present[i]:
-                p_by_bus[ev.bus - 1] += float(p_full[i])
+                p_by_bus[ev.bus - 1] += float(p_ev[i])
         grid_res = self.grid.solve_multi(
             p_by_bus=p_by_bus,
             load_mult=float(self.day.load_mult[k]),
@@ -695,8 +799,8 @@ class V2GEnv:
             pbrs = 0.99 * phi_next - self._prev_phi
             self._prev_phi = phi_next
             # 2) 轻微配电网净负荷爬坡平滑项
-            ramp_pen = 0.0005 * abs(p_actual - self._prev_p_total)
-            self._prev_p_total = p_actual
+            ramp_pen = 0.0005 * abs(p_grid_actual - self._prev_p_total)
+            self._prev_p_total = p_grid_actual
             # 3) 热安全软缓冲（逼近 38 °C 时温和扣分）
             therm_pen = 0.0
             if self.thermal and present_idx:
@@ -711,6 +815,11 @@ class V2GEnv:
             mean_soh_est = float(np.mean([self.h_est[i] for i in present_idx]))
             mean_temp = float(np.mean([self.states[i].temp_c for i in present_idx]))
             max_temp = float(np.max([self.states[i].temp_c for i in present_idx]))
+            mean_t_core = float(np.mean([self.states[i].t_core_c for i in present_idx]))
+            mean_r0_true = float(np.mean([self.states[i].r0_eff for i in present_idx]))
+            mean_r0_hat = float(np.mean([self.twins[i].r0_hat for i in present_idx]))
+            mean_latent_dmg = float(np.mean([self.states[i].latent_dmg_pct for i in present_idx]))
+            mean_sei_rel = float(np.mean([self.states[i].sei_rel for i in present_idx]))
             derate_min = float(min(
                 temperature_power_limit(self.params, self.states[i].temp_c)
                 for i in present_idx
@@ -722,12 +831,18 @@ class V2GEnv:
             mean_soh_est = float("nan")
             mean_temp = float("nan")
             max_temp = float("nan")
+            mean_t_core = float("nan")
+            mean_r0_true = float("nan")
+            mean_r0_hat = float("nan")
+            mean_latent_dmg = float("nan")
+            mean_sei_rel = float("nan")
             derate_min = float("nan")
 
         info = {
             "step": k,
             "p_requested_kw": p_requested,
-            "p_total_kw": p_actual,
+            "p_total_kw": p_grid_actual,
+            "delay_imbalance_kw": p_grid_actual - p_requested,
             "p_ev_kw": p_ev.tolist(),
             "delta_e_kwh": delta_ev.tolist(),
             "c_deg": cdeg_ev.tolist(),
@@ -751,6 +866,11 @@ class V2GEnv:
             "mean_soh_est": mean_soh_est,
             "mean_temp": mean_temp,
             "max_temp": max_temp,
+            "mean_t_core": mean_t_core,
+            "mean_r0_true": mean_r0_true,
+            "mean_r0_hat": mean_r0_hat,
+            "mean_latent_dmg_pct": mean_latent_dmg,
+            "mean_sei_rel": mean_sei_rel,
             "derate_min": derate_min,
             "shortfall_kwh": shortfall_kwh,
             "true_reward": reward,
