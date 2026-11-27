@@ -27,7 +27,7 @@ from .model import (
 )
 from .safety import project_action
 from .soh import SohObserver
-from .traffic import generate_traffic_fleet
+from .traffic import endogenous_price_rebound, generate_traffic_fleet
 from .twin import (
     damage_step,
     dc_power,
@@ -172,13 +172,32 @@ class V2GEnv:
                  thermal: bool = False, zone_buses=(18,),
                  calendar_aging: bool = False, chemistry: str = "NMC",
                  age_days: float = 365.0, traffic_layer: str = "T0",
-                 reward_shaping: bool = False):
+                 reward_shaping: bool = False,
+                 two_node_thermal: bool = False,
+                 nonlinear_aging: bool = False,
+                 conformal_margin: float = 0.0,
+                 robust_tube: bool = False,
+                 tube_margin_kwh: float = 0.35,
+                 volt_var: bool = False,
+                 endogenous_price: bool = False,
+                 aligned_public: bool = False):
         validate_data(data_dir)
         self.seed = int(seed)
         self.soh_observer = soh_observer or SohObserver()
         self.soh_sessions = soh_sessions
         self.health_envelope = bool(health_envelope)
         self.thermal = bool(thermal)
+        self.two_node_thermal = bool(two_node_thermal)
+        self.nonlinear_aging = bool(nonlinear_aging)
+        cal = getattr(self.soh_observer, "calibrator", None)
+        self.conformal_margin = float(conformal_margin) if conformal_margin > 0.0 else (
+            float(getattr(cal, "q_hat", 0.0)) if (conformal_margin < 0.0 and cal is not None) else 0.0
+        )
+        self.robust_tube = bool(robust_tube)
+        self.tube_margin_kwh = float(tube_margin_kwh)
+        self.volt_var = bool(volt_var)
+        self.endogenous_price = bool(endogenous_price)
+        self.aligned_public = bool(aligned_public)
         if aging_price not in ("binned", "linear"):
             raise ValueError("aging_price 只能是 binned 或 linear")
         self.aging_price = aging_price
@@ -208,33 +227,47 @@ class V2GEnv:
         self._prev_p_total = 0.0
         self._prev_phi = 0.0
         self.traffic_response = None
-        self.day: DayProfile = load_day(
-            data_dir, "day_public.csv" if self.public else "day.csv"
-        )
-        if self.public:
+        if self.aligned_public:
+            # Imp-19：深圳同源同区校准基准（深圳 Open-Meteo 光伏/气温 + 深圳工商业分时电价 + 深圳 ST-EVCDP 到站车队）
+            self.day = load_day(data_dir, "day.csv")
+            hrs = np.arange(STEPS_PER_DAY) * 0.25
+            sz_buy = np.where((hrs < 8.0), 0.34, np.where(((hrs >= 10.0) & (hrs < 12.0)) | ((hrs >= 14.0) & (hrs < 19.0)), 1.12, 0.68))
+            self.day.price_buy = sz_buy
+            self.day.price_sell = 0.80 * sz_buy
             self.fleet = load_fleet(data_dir)
             if len(self.zone_buses) > 1:
                 self.fleet = [
                     replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
                     for i, ev in enumerate(self.fleet)
                 ]
-        elif self.traffic_layer != "T0":
-            t_req = TrafficRequest(
-                n_ev=n_ev,
-                seed=self.seed,
-                zone_buses=self.zone_buses,
-                price_buy=tuple(self.day.price_buy),
-                base_price_buy=tuple(self.day.price_buy),
-            )
-            self.traffic_response = generate_traffic_fleet(self.traffic_layer, t_req)
-            self.fleet = self.traffic_response.fleet
         else:
-            self.fleet = make_fleet(n_ev=n_ev, seed=self.seed)
-            if len(self.zone_buses) > 1:
-                self.fleet = [
-                    replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
-                    for i, ev in enumerate(self.fleet)
-                ]
+            self.day = load_day(
+                data_dir, "day_public.csv" if self.public else "day.csv"
+            )
+            if self.public:
+                self.fleet = load_fleet(data_dir)
+                if len(self.zone_buses) > 1:
+                    self.fleet = [
+                        replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
+                        for i, ev in enumerate(self.fleet)
+                    ]
+            elif self.traffic_layer != "T0":
+                t_req = TrafficRequest(
+                    n_ev=n_ev,
+                    seed=self.seed,
+                    zone_buses=self.zone_buses,
+                    price_buy=tuple(self.day.price_buy),
+                    base_price_buy=tuple(self.day.price_buy),
+                )
+                self.traffic_response = generate_traffic_fleet(self.traffic_layer, t_req)
+                self.fleet = self.traffic_response.fleet
+            else:
+                self.fleet = make_fleet(n_ev=n_ev, seed=self.seed)
+                if len(self.zone_buses) > 1:
+                    self.fleet = [
+                        replace(ev, bus=self.zone_buses[i % len(self.zone_buses)])
+                        for i, ev in enumerate(self.fleet)
+                    ]
         self.n_ev = len(self.fleet)
         self.k = 0
         self.rng = None
@@ -328,9 +361,8 @@ class V2GEnv:
             z_ctrl = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
             p_max_eff = ev.p_max_kw
             if self.thermal:
-                p_max_eff *= temperature_power_limit(
-                    self.params, self.states[i].temp_c
-                )
+                t_eff = self.states[i].t_core_c if self.two_node_thermal else self.states[i].temp_c
+                p_max_eff *= temperature_power_limit(self.params, t_eff)
             boxes.append(
                 flex_box(
                     ev,
@@ -342,6 +374,9 @@ class V2GEnv:
                     aging=self._flex_aging(),
                     temp_c=float(self.day.temp_c[k]) if self.health_envelope else 25.0,
                     p_max_kw=p_max_eff,
+                    soh_margin=self.conformal_margin,
+                    robust_tube=self.robust_tube,
+                    tube_margin_kwh=self.tube_margin_kwh,
                 )
             )
         agg = aggregate(boxes)
@@ -542,7 +577,7 @@ class V2GEnv:
             p_ac = float(p_full[i])
             h_est_step = self.h_est[i]
             z_ctrl = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
-            new_state, u_meas, _, delta_e, _, c_deg = step_true(
+            new_state, u_meas, p_dc_step, delta_e, _, c_deg = step_true(
                 ev,
                 self.states[i],
                 p_ac,
@@ -552,6 +587,8 @@ class V2GEnv:
                 temp_c=ambient,
                 thermal=self.thermal,
                 ambient_c=ambient,
+                two_node_thermal=self.two_node_thermal,
+                nonlinear_aging=self.nonlinear_aging,
             )
             self.states[i] = new_state
             # EKF 只用步首 SOH 快照；步末真值不进入估计器。
@@ -559,11 +596,16 @@ class V2GEnv:
                 ev, self.twins[i], p_ac, h_est_step, u_meas, self.params
             )
             z_next = float(np.clip(self.twins[i].z_hat, 0.0, 1.0))
-            self.h_est[i] = self.soh_observer.propagate(
+            h_prop = self.soh_observer.propagate(
                 h_est_step,
                 self._estimated_damage(ev, p_ac, z_ctrl, z_next, h_est_step, k),
                 self.rng,
             )
+            if hasattr(self.soh_observer, "update_online"):
+                h_prop = self.soh_observer.update_online(
+                    i, h_prop, p_dc_step, u_meas, z_next, self.twins[i].v_rc_hat, self.params
+                )
+            self.h_est[i] = h_prop
             self.p_last[i] = p_ac
             p_ev[i] = p_ac
             delta_ev[i] = delta_e
@@ -573,6 +615,8 @@ class V2GEnv:
             raise RuntimeError("实发功率与逐车功率之和不一致")
 
         price_buy = float(self.day.price_buy[k])
+        if self.endogenous_price:
+            price_buy = float(endogenous_price_rebound(np.array([price_buy]), np.array([p_actual]))[0])
         price_sell = float(self.day.price_sell[k])
         energy_cost = (
             price_buy * max(p_actual, 0.0) * DT_H
@@ -590,6 +634,7 @@ class V2GEnv:
             p_by_bus=p_by_bus,
             load_mult=float(self.day.load_mult[k]),
             pv_kw=float(self.day.pv_kw[k]),
+            volt_var=self.volt_var,
         )
         violation = (
             max(0.0, self.grid.v_min - grid_res.v_min)
@@ -626,6 +671,7 @@ class V2GEnv:
         self.ledger["shortfall_kwh"] += shortfall_kwh
         self.ledger["reward"] += reward
 
+        present_idx = [i for i in range(self.n_ev) if present[i]]
         # 可选训练势能奖励塑形（PBRS + 功率平滑 + 热预降额缓冲）：
         # 绝不污染 self.ledger["reward"] 与 info["true_reward"]，保证评测完全同口径。
         step_reward = reward
@@ -653,7 +699,6 @@ class V2GEnv:
                     therm_pen = 0.5 * (max_t_now - 38.0)
             step_reward = reward + pbrs - ramp_pen - therm_pen
 
-        present_idx = [i for i in range(self.n_ev) if present[i]]
         if present_idx:
             mean_soc = float(np.mean([self.twins[i].z_hat for i in present_idx]))
             mean_soh = float(np.mean([self.states[i].h for i in present_idx]))

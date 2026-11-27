@@ -70,20 +70,38 @@ def _min_charge_power(e_now, e_target, n_steps, p_max, ramp, eta_c, eta_d):
 
 
 def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
-           params: BatteryParams, p_max_kw: float = None):
-    """当前步的交流侧功率下界和上界，单位 kW。"""
+           params: BatteryParams, p_max_kw: float = None,
+           soh_margin: float = 0.0, robust_tube: bool = False,
+           tube_margin_kwh: float = 0.35):
+    """当前步的交流侧功率下界和上界，单位 kW。
+
+    - ``soh_margin``（Imp-9 Conformal）：保守收缩可用容量上界并增设达标裕度；
+    - ``robust_tube``（Imp-13）：预留 EKF 量测/AGC/爬坡鲁棒缓冲 ``tube_margin_kwh``，
+      在不触发绝对不可行时把下界抬高至管内可达边界。
+    """
     n_steps = ev.dep_step - k
     if n_steps <= 0:
         raise InfeasibleError("车辆已离站")
 
+    h_safe = max(0.50, h_est - max(0.0, float(soh_margin)))
     e_target = target_energy_kwh(ev, h_est)
-    e_min = ev.e_nom_kwh * h_est * params.soc_min
-    e_max = ev.e_nom_kwh * h_est * params.soc_max
+    e_min = ev.e_nom_kwh * h_safe * params.soc_min
+    e_max = ev.e_nom_kwh * h_safe * params.soc_max
     e_now = energy_kwh(ev, z_hat, h_est)
     p_max = ev.p_max_kw if p_max_kw is None else float(p_max_kw)
 
+    e_req = e_target
+    eff_steps = n_steps
+    if robust_tube:
+        # Imp-13：兼顾 Conformal 下界差异、EKF 状态误差及最后 1 步斜坡余量
+        e_req = min(e_max, e_target + max(0.0, float(tube_margin_kwh)) + max(0.0, float(soh_margin)) * ev.e_nom_kwh * 0.25)
+        if n_steps > 2 and _reachable(p_max, e_now, e_req, n_steps - 1, p_max, ev.ramp_kw_per_step, params.eta_c, params.eta_d):
+            eff_steps = n_steps - 1
+        elif not _reachable(p_max, e_now, e_req, n_steps, p_max, ev.ramp_kw_per_step, params.eta_c, params.eta_d):
+            e_req = e_target
+
     min_p = _min_charge_power(
-        e_now, e_target, n_steps, p_max,
+        e_now, e_req, eff_steps, p_max,
         ev.ramp_kw_per_step, params.eta_c, params.eta_d,
     )
 
@@ -107,13 +125,21 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
 
 def flex_box(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
              params: BatteryParams, aging: AgingParams,
-             temp_c: float = 25.0, p_max_kw: float = None) -> FlexBox:
-    """构造带老化价格的柔性盒；不可行时返回 feasible=False。"""
+             temp_c: float = 25.0, p_max_kw: float = None,
+             soh_margin: float = 0.0, robust_tube: bool = False,
+             tube_margin_kwh: float = 0.35) -> FlexBox:
+    """构造带老化价格与可选 Conformal/鲁棒管约束的柔性盒；不可行时返回 feasible=False。"""
     c_deg = marginal_aging_price(z_hat, aging, temp_c)
     e_now = energy_kwh(ev, z_hat, h_est)
     gap = target_energy_kwh(ev, h_est) - e_now
+    if robust_tube:
+        gap = max(gap, (target_energy_kwh(ev, h_est) + tube_margin_kwh) - e_now)
     try:
-        lo, hi = bounds(ev, z_hat, h_est, p_prev, k, params, p_max_kw)
+        lo, hi = bounds(
+            ev, z_hat, h_est, p_prev, k, params, p_max_kw,
+            soh_margin=soh_margin, robust_tube=robust_tube,
+            tube_margin_kwh=tube_margin_kwh,
+        )
     except InfeasibleError:
         return FlexBox(ev.index, ev.bus, 0.0, 0.0, c_deg, e_now, gap, feasible=False)
     return FlexBox(ev.index, ev.bus, lo, hi, c_deg, e_now, gap, feasible=True)

@@ -235,6 +235,36 @@ and warm-started \texttt{ShieldedWarmSAC} using running observation
 normalization and optional potential-based reward shaping (disabled during
 evaluation so all ledger comparisons remain strictly unshaped).
 
+\subsection{V3 extensions: online HI, Conformal robust tubes, Volt-VAR, HPO, and plateau escape}
+\label{sec:v3_methods}
+
+To remove V2 modeling and optimization ceilings, we incorporate twelve targeted
+extensions (\texttt{Imp-8}--\texttt{Imp-19}) governed by two methodological controls:
+\begin{enumerate}
+\item \emph{Plateau-escape adaptive convergence (\texttt{Method-A}).} Instead of
+stopping at arbitrary fixed epochs or episodes, a two-stage validation monitor tracks
+held-out validation seeds; on first-order stalls, it invokes learning-rate annealing
+or exploration/step-size re-heating probes rather than premature termination, and halts
+only when consecutive post-escape probes confirm asymptotic saturation.
+\item \emph{Leakage-free Train/Val/Test multi-config HPO (\texttt{Method-B}).} Each
+DRL, evolutionary, and \texttt{PG-Mamba} model searches multiple Latin-hypercube and
+locally refined hyperparameter tuples exclusively on validation seeds/cells before
+blind refit evaluation on unseen test seeds.
+\end{enumerate}
+Architecturally, \texttt{Imp-8}--\texttt{Imp-10} add online partial-cycle ohmic and
+incremental-capacity health indicator extraction, distribution-free Split Conformal
+SOH lower bounds, and a 60\,s-substepped two-node core--surface thermal model with
+C-rate/DOD stress factors. \texttt{Imp-11}--\texttt{Imp-15} introduce multi-bus
+inverter Volt-VAR reactive support, en-route traffic rerouting with endogenous net-load
+price rebound, a recursive robust reachable tube (\texttt{RobustTubeFlex}),
+two-stage scenario-tree CVaR-DRO MILP and per-EV global MILP, and a co-located
+fast-response BESS high-pass compensator for 4\,s AGC tracking. Finally,
+\texttt{Imp-16}--\texttt{Imp-19} introduce surrogate-assisted CVaR-regularized
+\texttt{SA-CMA-ES}, three-objective \texttt{NSGA-III} \cite{deb2014evolutionary},
+\texttt{Residual-MILP-PPO}, recurrent \texttt{GRU-IQN} \cite{dabney2018implicit},
+distributed consensus ADMM \cite{boyd2011distributed} with CTDE \texttt{MAPPO}
+across 20--200 EVs, and a temporally aligned Shenzhen TOU/ST-EVCDP benchmark.
+
 \paragraph{Metrics.} We report daily reward (negative cost), energy cost,
 aging cost, reserve revenue, departure shortfall, mean and minimum SOH, RMS
 voltage error, and branch loading. Reserve settlement follows the 15-minute

@@ -413,3 +413,261 @@ class OracleMILPPolicy:
         up0 = float(np.clip(up0, 0.0, max(0.0, base0 - lo0)))
         dn0 = float(np.clip(dn0, 0.0, max(0.0, hi0 - base0)))
         return Action(base0, up0, dn0)
+
+
+class ExactPerEVOracleMILP:
+    """Imp-14a：逐车、逐时段、含真实爬坡与离站约束的 96 步全局精确 LP/MILP 上界。
+
+    与聚合单水桶求解不同，显式为每辆车 i 在其实际在站窗口 ``[arr_i, dep_i)`` 建立能量、
+    SOC 分段惩罚、爬坡耦合与电网区间的联合约束，一次性求解全天 96 步精确计划。
+    """
+
+    name = "exact_per_ev_oracle"
+
+    def __init__(self, day, fleet, grid=None, params: Optional[BatteryParams] = None,
+                 aging: Optional[AgingParams] = None):
+        self.day = day
+        self.fleet = list(fleet)
+        self.grid = grid
+        self.params = params or BatteryParams()
+        self.aging = aging or AgingParams()
+        self._plan = self._solve_global()
+
+    def _solve_global(self):
+        T = STEPS_PER_DAY
+        eta_c, eta_d = self.params.eta_c, self.params.eta_d
+        c_deg_mid = self.aging.v_loss_yuan_per_pct * self.aging.k_mid
+        c_deg_high = self.aging.v_loss_yuan_per_pct * self.aging.k_high
+
+        # 为每个 (ev_idx, k) 在站对分配局部索引: (p_chg, p_dis, E, E_hi)
+        ev_slots = {}
+        var_count = 0
+        for i, ev in enumerate(self.fleet):
+            for k in range(max(0, ev.arr_step), min(T, ev.dep_step)):
+                ev_slots[(i, k)] = var_count
+                var_count += 4
+        # 为每步 k 分配 (base, up, dn)
+        step_base_offset = var_count
+        var_count += 3 * T
+
+        c = np.zeros(var_count, dtype=float)
+        lb = np.zeros(var_count, dtype=float)
+        ub = np.full(var_count, np.inf, dtype=float)
+        rows, cols, vals = [], [], []
+        rhs_l, rhs_u = [], []
+
+        def add_row(entries, lv, uv):
+            r = len(rhs_l)
+            for col, coef in entries:
+                rows.append(r); cols.append(col); vals.append(float(coef))
+            rhs_l.append(float(lv)); rhs_u.append(float(uv))
+
+        for (i, k), b in ev_slots.items():
+            ev = self.fleet[i]
+            cap_i = ev.e_nom_kwh * ev.h0
+            c[b + 0] = (float(self.day.price_buy[k]) + c_deg_mid * eta_c) * DT_H
+            c[b + 1] = (-float(self.day.price_sell[k]) + c_deg_mid / eta_d) * DT_H
+            c[b + 3] = max(0.0, c_deg_high - c_deg_mid) * 0.25 * DT_H
+            ub[b + 0] = ev.p_max_kw
+            ub[b + 1] = ev.p_max_kw
+            lb[b + 2] = self.params.soc_min * cap_i
+            ub[b + 2] = self.params.soc_max * cap_i
+
+            # E 推进
+            ent = [(b + 2, 1.0), (b + 0, -eta_c * DT_H), (b + 1, DT_H / eta_d)]
+            if k == ev.arr_step:
+                e0 = ev.e_nom_kwh * ev.h0 * ev.z0
+                add_row(ent, e0, e0)
+            else:
+                pb = ev_slots[(i, k - 1)]
+                ent.append((pb + 2, -1.0))
+                add_row(ent, 0.0, 0.0)
+                # 逐车爬坡约束
+                add_row([(b + 0, 1.0), (b + 1, -1.0), (pb + 0, -1.0), (pb + 1, 1.0)],
+                        -ev.ramp_kw_per_step, ev.ramp_kw_per_step)
+            add_row([(b + 3, 1.0), (b + 2, -1.0)], -0.70 * cap_i, np.inf)
+            if k == min(T, ev.dep_step) - 1:
+                add_row([(b + 2, 1.0)], ev.e_nom_kwh * ev.h0 * ev.target, np.inf)
+
+        for k in range(T):
+            sb = step_base_offset + 3 * k
+            present = [i for i, ev in enumerate(self.fleet) if ev.arr_step <= k < ev.dep_step]
+            if not present:
+                ub[sb:sb + 3] = 0.0
+                continue
+            p_lim = sum(self.fleet[i].p_max_kw for i in present)
+            if self.grid is not None:
+                gl, gh = self.grid.feasible_interval(float(self.day.load_mult[k]), float(self.day.pv_kw[k]), lo=-250.0, hi=300.0, n=101)
+                plo = max(-p_lim, gl) if np.isfinite(gl) else -p_lim
+                phi = min(p_lim, gh) if np.isfinite(gh) else p_lim
+            else:
+                plo, phi = -p_lim, p_lim
+            lb[sb + 0], ub[sb + 0] = plo, phi
+            ub[sb + 1] = max(0.0, phi - plo)
+            ub[sb + 2] = max(0.0, phi - plo)
+            c[sb + 1] = -float(self.day.reserve_price[k]) * DT_H
+            c[sb + 2] = -float(self.day.reserve_price[k]) * DT_H
+            add_row([(sb + 0, 1.0), (sb + 1, -1.0)], plo, np.inf)
+            add_row([(sb + 0, 1.0), (sb + 2, 1.0)], -np.inf, phi)
+
+            ag = float(self.day.agc[k])
+            # sum_i p_i(k) == base - ag*up (ag>=0) or base + (-ag)*dn (ag<0)
+            ent_sum = []
+            for i in present:
+                b = ev_slots[(i, k)]
+                ent_sum.extend([(b + 0, 1.0), (b + 1, -1.0)])
+            if ag >= 0.0:
+                ent_sum.extend([(sb + 0, -1.0), (sb + 1, ag)])
+            else:
+                ent_sum.extend([(sb + 0, -1.0), (sb + 2, ag)])
+            add_row(ent_sum, 0.0, 0.0)
+
+        a_mat = csc_matrix((vals, (rows, cols)), shape=(len(rhs_l), var_count))
+        res = milp(c=c, integrality=np.zeros(var_count, dtype=int),
+                   bounds=Bounds(lb, ub), constraints=LinearConstraint(a_mat, rhs_l, rhs_u))
+        if not res.success or res.x is None:
+            return [Action(0.0, 0.0, 0.0) for _ in range(T)]
+        plan = []
+        for k in range(T):
+            sb = step_base_offset + 3 * k
+            plan.append(Action(float(res.x[sb + 0]), float(res.x[sb + 1]), float(res.x[sb + 2])))
+        return plan
+
+    def act(self, obs) -> Action:
+        sin_t, cos_t = float(obs[ObsIndex.TIME_SIN]), float(obs[ObsIndex.TIME_COS])
+        k = int(round((math.atan2(sin_t, cos_t) % (2.0 * math.pi)) * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+        return self._plan[k]
+
+
+class ScenarioTreeDROMILPPolicy:
+    """Imp-14b：基于 HiGHS 的两阶段场景树分布鲁棒 CVaR-DRO MILP 策略。
+
+    第一阶段决定共享 ``(base_0, up_0, dn_0)``；第二阶段在 S 个扰动场景
+    ``(price_s, agc_s)`` 下各自产生追索功率与储能轨迹，目标函数融合期望与
+    Rockafellar–Uryasev CVaR_{0.25} 尾部风险项（替换原粗离散 DP 两阶段）。
+    """
+
+    name = "dro_milp"
+
+    def __init__(self, day, horizon: int = 8, n_scenarios: int = 5,
+                 cvar_weight: float = 0.35, alpha: float = 0.25,
+                 seed: int = 0, params: Optional[BatteryParams] = None,
+                 aging: Optional[AgingParams] = None):
+        self.day = day
+        self.horizon = int(horizon)
+        self.n_scenarios = int(n_scenarios)
+        self.cvar_weight = float(cvar_weight)
+        self.alpha = float(alpha)
+        self.params = params or BatteryParams()
+        self.aging = aging or AgingParams()
+        rng = np.random.RandomState(seed + 19)
+        self.p_mults = np.clip(np.exp(rng.normal(0.0, 0.12, size=(self.n_scenarios, STEPS_PER_DAY))), 0.7, 1.45)
+        self.agc_scen = np.clip(self.day.agc[None, :] + rng.normal(0.0, 0.18, size=(self.n_scenarios, STEPS_PER_DAY)), -1.0, 1.0)
+
+    def act(self, obs) -> Action:
+        bounds = action_bounds(obs)
+        if bounds is None:
+            return Action(0.0, 0.0, 0.0)
+        lo0, hi0 = bounds
+        if hi0 <= lo0 + 1e-9:
+            return Action(lo0, 0.0, 0.0)
+        sin_t, cos_t = float(obs[ObsIndex.TIME_SIN]), float(obs[ObsIndex.TIME_COS])
+        k = int(round((math.atan2(sin_t, cos_t) % (2.0 * math.pi)) * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
+        H = max(1, min(self.horizon, STEPS_PER_DAY - k))
+        S = self.n_scenarios
+        e_now = float(obs[ObsIndex.E_NOW]) * 500.0
+        e_target = float(obs[ObsIndex.E_TARGET]) * 500.0
+        cap = max(1e-6, float(obs[ObsIndex.CAP]) * 1000.0)
+        c_deg_mid = float(obs[ObsIndex.MARGINAL_PRICE]) * 0.20
+        c_deg_high = c_deg_mid * (self.aging.k_high / max(1e-9, self.aging.k_mid))
+        agg_lo, agg_hi = float(obs[ObsIndex.AGG_LO]) * 100.0, float(obs[ObsIndex.AGG_HI]) * 100.0
+        eta_c, eta_d = self.params.eta_c, self.params.eta_d
+
+        # 变量布局: 0..2 = (base0, up0, dn0), 3 = eta_cvar, 4..4+S-1 = z_s >= 0,
+        # 对每场景 s 每步 j (j=0..H-1): 4 vars (p_chg, p_dis, E, E_hi) + 1 short_s
+        n_shared = 4 + S
+        per_step = 4
+        per_scen = per_step * H + 1
+        n_vars = n_shared + S * per_scen
+        c = np.zeros(n_vars)
+        lb = np.zeros(n_vars)
+        ub = np.full(n_vars, np.inf)
+        lb[0], ub[0] = lo0, hi0
+        ub[1] = max(0.0, hi0 - lo0)
+        ub[2] = max(0.0, hi0 - lo0)
+        lb[3] = -np.inf
+
+        p_res0 = float(self.day.reserve_price[k])
+        c[1] = -p_res0 * DT_H
+        c[2] = -p_res0 * DT_H
+        c[3] = self.cvar_weight
+        c[4:4 + S] = self.cvar_weight / max(1e-6, self.alpha * S)
+
+        rows, cols, vals, r_l, r_u = [], [], [], [], []
+        def add_row(entries, lv, uv):
+            r = len(r_l)
+            for col, coef in entries:
+                rows.append(r); cols.append(col); vals.append(float(coef))
+            r_l.append(float(lv)); r_u.append(float(uv))
+
+        add_row([(0, 1.0), (1, -1.0)], lo0, np.inf)
+        add_row([(0, 1.0), (2, 1.0)], -np.inf, hi0)
+
+        sl = slice(k, k + H)
+        pb_base = self.day.price_buy[sl]
+        ps_base = self.day.price_sell[sl]
+        pr_base = self.day.reserve_price[sl]
+        e_hi_thresh = 0.70 * cap
+        w_exp = (1.0 - self.cvar_weight) / S
+
+        for s in range(S):
+            soff = n_shared + s * per_scen
+            short_idx = soff + per_step * H
+            c[short_idx] = 120.0 * w_exp
+            scen_cost_entries = [(short_idx, 120.0)]
+
+            for j in range(H):
+                b = soff + j * per_step
+                pm = float(self.p_mults[s, k + j])
+                c_chg = (pb_base[j] * pm + c_deg_mid * eta_c) * DT_H
+                c_dis = (-ps_base[j] * pm + c_deg_mid / eta_d) * DT_H
+                c_hi = max(0.0, c_deg_high - c_deg_mid) * 0.25 * DT_H
+                c[b + 0] = w_exp * c_chg
+                c[b + 1] = w_exp * c_dis
+                c[b + 3] = w_exp * c_hi
+                scen_cost_entries.extend([(b + 0, c_chg), (b + 1, c_dis), (b + 3, c_hi)])
+
+                plo = lo0 if j == 0 else min(lo0, agg_lo)
+                phi = hi0 if j == 0 else max(hi0, agg_hi)
+                ub[b + 0] = max(0.0, phi)
+                ub[b + 1] = max(0.0, -plo)
+                lb[b + 2] = 0.0; ub[b + 2] = 2000.0
+
+                ent = [(b + 2, 1.0), (b + 0, -eta_c * DT_H), (b + 1, DT_H / eta_d)]
+                if j == 0:
+                    add_row(ent, e_now, e_now)
+                    ag0 = float(self.agc_scen[s, k])
+                    if ag0 >= 0.0:
+                        add_row([(b + 0, 1.0), (b + 1, -1.0), (0, -1.0), (1, ag0)], 0.0, 0.0)
+                    else:
+                        add_row([(b + 0, 1.0), (b + 1, -1.0), (0, -1.0), (2, ag0)], 0.0, 0.0)
+                else:
+                    ent.append((b - per_step + 2, -1.0))
+                    add_row(ent, 0.0, 0.0)
+                    # 未来步奖励扣除期待备用收入
+                    c[b + 0] -= w_exp * pr_base[j] * DT_H * 0.2
+                add_row([(b + 3, 1.0), (b + 2, -1.0)], -e_hi_thresh, np.inf)
+
+            add_row([(soff + (H - 1) * per_step + 2, 1.0), (short_idx, 1.0)], e_target, np.inf)
+            # z_s >= scen_cost - eta  => z_s + eta - scen_cost >= 0
+            scen_cost_entries_neg = [(col, -coef) for col, coef in scen_cost_entries]
+            add_row([(4 + s, 1.0), (3, 1.0)] + scen_cost_entries_neg, 0.0, np.inf)
+
+        a_mat = csc_matrix((vals, (rows, cols)), shape=(len(r_l), n_vars))
+        res = milp(c=c, integrality=np.zeros(n_vars, dtype=int),
+                   bounds=Bounds(lb, ub), constraints=LinearConstraint(a_mat, r_l, r_u))
+        if not res.success or res.x is None:
+            return Action(float(np.clip(0.5 * (lo0 + hi0), lo0, hi0)), 0.0, 0.0)
+        base0 = float(np.clip(res.x[0], lo0, hi0))
+        return Action(base0, float(np.clip(res.x[1], 0.0, max(0.0, base0 - lo0))),
+                      float(np.clip(res.x[2], 0.0, max(0.0, hi0 - base0))))

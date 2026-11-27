@@ -101,3 +101,64 @@ def track_day(history, ramp_kw_per_s: float, seed: int = 0,
         "actual": np.concatenate(all_actual),
         "dt_s": dt_s,
     }
+
+
+def track_day_hybrid_bess(
+    history,
+    ramp_kw_per_s: float,
+    bess_power_kw: float = 65.0,
+    bess_kwh: float = 20.0,
+    seed: int = 0,
+    dt_s: float = 4.0,
+    mileage_price: float = 0.1,
+):
+    """Imp-15：慢斜坡 EV 车群 + 站内高倍率快响应缓冲储能（超级电容/飞轮/小 BESS）联合跟踪。
+
+    EV 群以慢斜坡平滑追踪低频趋势与 BESS SOC 中心恢复漂移，
+    瞬时斜坡差额由站内快响应缓冲单元实时补齐，突破 4 s 秒级 AGC 负边界。
+    """
+    n_sub = int(round(900.0 / dt_s))
+    bess_e = 0.5 * float(bess_kwh)
+    all_error, all_command, all_actual = [], [], []
+    mileage = 0.0
+    ev_last = float(history[0]["base_kw"]) if history else 0.0
+    max_ev_step = float(ramp_kw_per_s) * dt_s
+    dt_h = dt_s / 3600.0
+    for h in history:
+        agc = make_agc_signal(n_sub, dt_s=dt_s, seed=seed + h["step"])
+        cmd = np.where(agc >= 0.0, h["base_kw"] - agc * h["up_kw"], h["base_kw"] + (-agc) * h["dn_kw"])
+        act = np.empty_like(cmd)
+        for i, target in enumerate(cmd):
+            # 低频由 EV 群追踪 + 符号正确的 BESS SOC 恢复偏置：
+            # 当 bess_e > 0.5*cap 时提高 EV 目标功率，促使 BESS 放电回落到 50%
+            soc_restore = 5.0 * (bess_e - 0.5 * bess_kwh)
+            ev_ref = float(target) + soc_restore
+            ev_next = ev_last + float(np.clip(ev_ref - ev_last, -max_ev_step, max_ev_step))
+            ev_last = ev_next
+            gap = float(target) - ev_next
+            p_bess_req = float(np.clip(gap, -bess_power_kw, bess_power_kw))
+            if p_bess_req > 0.0:
+                p_bess = min(p_bess_req, (bess_kwh - bess_e) / max(1e-9, dt_h))
+            else:
+                p_bess = max(p_bess_req, -bess_e / max(1e-9, dt_h))
+            bess_e = float(np.clip(bess_e + p_bess * dt_h, 0.0, bess_kwh))
+            act[i] = ev_next + p_bess
+        err = cmd - act
+        all_error.append(err)
+        all_command.append(cmd)
+        all_actual.append(act)
+        mileage += float(np.abs(np.diff(cmd, prepend=cmd[0])).sum())
+    error = np.concatenate(all_error)
+    reserve = max(float(np.mean([h["up_kw"] + h["dn_kw"] for h in history])), 1e-9)
+    return {
+        "rms_error_kw": float(np.sqrt(np.mean(error ** 2))),
+        "max_error_kw": float(np.max(np.abs(error))),
+        "p95_error_kw": float(np.percentile(np.abs(error), 95)),
+        "normalized_rms": float(np.sqrt(np.mean(error ** 2)) / reserve),
+        "saturation_fraction": float(np.mean(np.abs(error) > 0.05 * reserve)),
+        "mileage_kw": float(mileage),
+        "mileage_revenue_yuan": float(mileage_price * mileage),
+        "command": np.concatenate(all_command),
+        "actual": np.concatenate(all_actual),
+        "dt_s": dt_s,
+    }

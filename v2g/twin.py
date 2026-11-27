@@ -86,16 +86,28 @@ def marginal_aging_price(z: float, aging: AgingParams, temp_c: float = 25.0) -> 
 
 
 def damage_step(z: float, delta_e_abs: float, aging: AgingParams,
-                dt_h: float = DT_H, temp_c: float = 25.0):
-    """一步 SOH 损伤（百分点）和对应的老化价格（元/kWh，电池侧）。"""
+                dt_h: float = DT_H, temp_c: float = 25.0,
+                crate: float = 0.14, dod: float = 0.25,
+                nonlinear: bool = False, params: BatteryParams = None):
+    """一步 SOH 损伤（百分点）和对应的老化价格（元/kWh，电池侧）。
+
+    ``nonlinear=True`` 时启用 Imp-10 倍率（C-rate）与半周期放电深度（DOD）非线性应力因子。
+    """
     a_b, k_b, c_deg = aging_rate(z, aging, temp_c)
+    if nonlinear:
+        p_ref = params or BatteryParams()
+        c_factor = (max(float(crate), 0.05) / 0.14) ** p_ref.crate_exp
+        d_factor = (max(float(dod), 0.08) / 0.25) ** p_ref.dod_exp
+        stress = min(3.0, c_factor * d_factor)
+        k_b = k_b * stress
+        c_deg = aging.v_loss_yuan_per_pct * k_b
     dmg = a_b * dt_h + k_b * abs(delta_e_abs)
     return dmg, c_deg
 
 
 def initial_states(ev: EVSpec, rng: np.random.RandomState, temp_c: float = 25.0):
     """初始化真实状态和带小误差的估计状态。"""
-    state = EVState(z=ev.z0, v_rc=0.0, h=ev.h0, temp_c=temp_c)
+    state = EVState(z=ev.z0, v_rc=0.0, h=ev.h0, temp_c=temp_c, t_core_c=temp_c, dod_acc=0.0)
     z_hat = float(np.clip(ev.z0 + rng.normal(0.0, 0.01), 0.0, 1.0))
     twin = TwinState(z_hat=z_hat, v_rc_hat=0.0, cov=np.diag([1e-4, 1e-2]))
     return state, twin
@@ -116,33 +128,66 @@ def temperature_power_limit(params: BatteryParams, temp_c: float) -> float:
 def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
               aging: AgingParams, rng: np.random.RandomState,
               sigma_v: float = 0.5, temp_c: float = 25.0,
-              thermal: bool = False, ambient_c: float = None):
+              thermal: bool = False, ambient_c: float = None,
+              two_node_thermal: bool = False,
+              nonlinear_aging: bool = False):
     """推进真实电池状态并生成带噪声的端电压量测。
 
-    ``thermal=True`` 时用集总热模型推进电芯温度，并用温度限功率；
-    返回 ``(new_state, u_meas, p_dc, delta_e, dmg, c_deg)``。
+    - ``thermal=True`` 时启用单节点或双节点（Core–Surface，``two_node_thermal=True``）热模型；
+    - ``nonlinear_aging=True`` 时启用 C-rate / 半周期 DOD 非线性应力因子；
+    - 返回 ``(new_state, u_meas, p_dc, delta_e, dmg, c_deg)``。
     """
     z_next, v_rc_next, u_pred, p_dc, delta_e_req, i_a = predict(
         ev.e_nom_kwh, state.z, state.v_rc, p_ac, state.h, params
     )
-    t_state = float(getattr(state, "temp_c", temp_c))
+    t_surf = float(getattr(state, "temp_c", temp_c))
+    t_core = float(getattr(state, "t_core_c", t_surf))
     if thermal:
         amb = temp_c if ambient_c is None else ambient_c
         heat_w = i_a * i_a * params.thermal_r_ohm
-        cool_w = params.thermal_h_w_per_k * (t_state - amb)
-        t_next = t_state + (
-            (heat_w - cool_w) * DT_H * 3600.0 / params.thermal_c_j_per_k
-        )
-        t_next = float(np.clip(t_next, 5.0, 80.0))
-        aging_temp = 0.5 * (t_state + t_next)
+        dt_s = DT_H * 3600.0
+        if two_node_thermal:
+            # 用 15 步（每步 60s）显式子步积分避免 15min 步长下小热容数值振荡
+            n_sub = 15
+            sub_dt = dt_s / n_sub
+            tc, ts = t_core, t_surf
+            for _ in range(n_sub):
+                q_cs = (tc - ts) / max(1e-6, params.r_core_surf_k_per_w)
+                cool_w = params.thermal_h_w_per_k * (ts - amb)
+                tc = float(np.clip(tc + ((heat_w - q_cs) * sub_dt / params.c_core_j_per_k), 5.0, 85.0))
+                ts = float(np.clip(ts + ((q_cs - cool_w) * sub_dt / params.c_surf_j_per_k), 5.0, 80.0))
+            t_core_next = tc
+            t_next = ts
+            aging_temp = 0.5 * (t_core + t_core_next)
+        else:
+            cool_w = params.thermal_h_w_per_k * (t_surf - amb)
+            t_next = float(np.clip(
+                t_surf + ((heat_w - cool_w) * dt_s / params.thermal_c_j_per_k),
+                5.0, 80.0,
+            ))
+            t_core_next = t_next
+            aging_temp = 0.5 * (t_surf + t_next)
     else:
-        t_next = t_state
+        t_next = t_surf
+        t_core_next = t_core
         aging_temp = temp_c
     z_clip = float(np.clip(z_next, 0.0, 1.0))
     # 被 SOC 边界裁剪时，记账用实际接纳的能量，而不是请求吞吐。
     delta_e = (z_clip - state.z) * ev.e_nom_kwh * state.h
-    dmg, c_deg = damage_step(0.5 * (state.z + z_clip), delta_e, aging,
-                             DT_H, aging_temp)
+    dz_abs = abs(z_clip - state.z)
+    dod_acc_next = float(getattr(state, "dod_acc", 0.0)) + dz_abs
+    crate = abs(p_dc) / max(1e-6, ev.e_nom_kwh * state.h)
+    dmg, c_deg = damage_step(
+        0.5 * (state.z + z_clip),
+        delta_e,
+        aging,
+        DT_H,
+        aging_temp,
+        crate=crate,
+        dod=max(0.08, min(0.85, dod_acc_next)),
+        nonlinear=nonlinear_aging,
+        params=params,
+    )
     h_next = max(0.0, state.h - dmg / 100.0)
     u_meas = u_pred + rng.normal(0.0, sigma_v)
     new_state = EVState(
@@ -151,6 +196,8 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         h=h_next,
         damage_pct=state.damage_pct + dmg,
         temp_c=t_next,
+        t_core_c=t_core_next,
+        dod_acc=dod_acc_next,
     )
     return new_state, u_meas, p_dc, delta_e, dmg, c_deg
 

@@ -35,10 +35,15 @@ class BatteryParams:
     soc_max: float = 0.90
     ocv_min_v: float = 300.0
     ocv_max_v: float = 400.0
-    # 集总热模型（示例参数，用于温度限功率与老化温度）
+    # 集总与双节点热模型参数（用于核心/表面温差限功率与电热老化耦合）
     thermal_c_j_per_k: float = 20000.0
     thermal_h_w_per_k: float = 15.0
     thermal_r_ohm: float = 0.15
+    c_core_j_per_k: float = 12000.0
+    c_surf_j_per_k: float = 8000.0
+    r_core_surf_k_per_w: float = 0.12
+    crate_exp: float = 0.18
+    dod_exp: float = 0.22
     t_max_c: float = 45.0
     t_derate_start_c: float = 40.0
 
@@ -100,6 +105,8 @@ class EVState:
     h: float
     damage_pct: float = 0.0
     temp_c: float = 25.0
+    t_core_c: float = 25.0
+    dod_acc: float = 0.0
 
 
 @dataclass

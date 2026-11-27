@@ -86,42 +86,59 @@ class Case33:
         return self.solve_multi({self.zone_idx: p_zone_kw}, load_mult, pv_kw)
 
     def solve_multi(self, p_by_bus=None, load_mult: float = 1.0,
-                    pv_kw: float = 0.0) -> GridResult:
-        """多节点注入的 LinDistFlow；``p_by_bus`` 的键是 0-based 节点。
+                    pv_kw: float = 0.0, q_by_bus=None,
+                    volt_var: bool = False, q_max_kvar: float = 35.0) -> GridResult:
+        """多节点注入的 LinDistFlow；支持 Imp-11 有功-无功 ``q_by_bus`` 与 Volt-VAR 下垂调压。
 
         ``p > 0`` 表示从电网取电，``pv_kw > 0`` 表示在 18 号节点注入。
+        ``volt_var=True`` 时根据首次前推电压自动产生逆变器感/容性无功 ``Q`` 支撑电压。
         """
-        p_net_kw = self.bus_p_kw * load_mult
-        q_net_kvar = self.bus_q_kvar * load_mult
-        injections = p_by_bus or {}
-        for idx, p_kw in injections.items():
-            if not (0 <= int(idx) < self.n_bus):
-                raise ValueError("注入节点越界")
-            p_net_kw[int(idx)] += float(p_kw)
-        if self.pv_bus_idx >= 0:
-            p_net_kw[self.pv_bus_idx] -= pv_kw
+        def _run_once(q_extra):
+            p_net_kw = self.bus_p_kw * load_mult
+            q_net_kvar = self.bus_q_kvar * load_mult
+            for idx, p_kw in (p_by_bus or {}).items():
+                if not (0 <= int(idx) < self.n_bus):
+                    raise ValueError("注入节点越界")
+                p_net_kw[int(idx)] += float(p_kw)
+            for idx, q_kvar in (q_extra or {}).items():
+                if 0 <= int(idx) < self.n_bus:
+                    q_net_kvar[int(idx)] += float(q_kvar)
+            if self.pv_bus_idx >= 0:
+                p_net_kw[self.pv_bus_idx] -= pv_kw
 
-        p_pu = p_net_kw / 1000.0 / self.base_mva
-        q_pu = q_net_kvar / 1000.0 / self.base_mva
+            p_pu = p_net_kw / 1000.0 / self.base_mva
+            q_pu = q_net_kvar / 1000.0 / self.base_mva
+            n_branch = len(self.branches)
+            p_branch = np.zeros(n_branch)
+            q_branch = np.zeros(n_branch)
+            for bi in self.reverse_order:
+                br = self.branches[bi]
+                j = br.to_bus - 1
+                p_branch[bi] = p_pu[j] + sum(p_branch[cb] for cb in self.children[j])
+                q_branch[bi] = q_pu[j] + sum(q_branch[cb] for cb in self.children[j])
+            v_sq = np.ones(self.n_bus)
+            for bi in self.branch_order:
+                br = self.branches[bi]
+                i = br.from_bus - 1
+                j = br.to_bus - 1
+                v_sq[j] = v_sq[i] - 2.0 * (br.r_pu * p_branch[bi] + br.x_pu * q_branch[bi])
+            return p_branch, q_branch, v_sq
 
-        n_branch = len(self.branches)
-        p_branch = np.zeros(n_branch)
-        q_branch = np.zeros(n_branch)
-
-        for bi in self.reverse_order:
-            br = self.branches[bi]
-            j = br.to_bus - 1
-            child_p = sum(p_branch[cb] for cb in self.children[j])
-            child_q = sum(q_branch[cb] for cb in self.children[j])
-            p_branch[bi] = p_pu[j] + child_p
-            q_branch[bi] = q_pu[j] + child_q
-
-        v_sq = np.ones(self.n_bus)
-        for bi in self.branch_order:
-            br = self.branches[bi]
-            i = br.from_bus - 1
-            j = br.to_bus - 1
-            v_sq[j] = v_sq[i] - 2.0 * (br.r_pu * p_branch[bi] + br.x_pu * q_branch[bi])
+        q_inj = dict(q_by_bus or {})
+        p_branch, q_branch, v_sq = _run_once(q_inj)
+        if volt_var:
+            v_pre = np.sqrt(np.clip(v_sq, 0.0, None))
+            for idx in (p_by_bus.keys() if p_by_bus else self.zone_indices):
+                # 欠压发出容性无功（q_net 减小），过压吸收感性无功（q_net 增大）
+                dv = float(v_pre[int(idx)]) - 0.99
+                if dv < -0.015:
+                    q_auto = max(-q_max_kvar, 1200.0 * (dv + 0.015))
+                elif dv > 0.025:
+                    q_auto = min(q_max_kvar, 1200.0 * (dv - 0.025))
+                else:
+                    q_auto = 0.0
+                q_inj[int(idx)] = q_inj.get(int(idx), 0.0) + q_auto
+            p_branch, q_branch, v_sq = _run_once(q_inj)
 
         s_mva = np.sqrt(p_branch ** 2 + q_branch ** 2) * self.base_mva
         v_pu = np.sqrt(np.clip(v_sq, 0.0, None))

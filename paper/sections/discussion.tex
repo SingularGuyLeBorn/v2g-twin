@@ -12,48 +12,35 @@ part of the mechanism; a single $k$ removes most of the gain. The public
 (\num{0.02} SOH points), which is consistent with the lower current and
 milder weather.
 
-\paragraph{Algorithmic trade-offs across the four families.} Scaling DRL to
-500 episodes across three independent training seeds (15 evaluations per
-agent) confirms that structured action discretization (\texttt{QR-DQN},
-$-\num{289.22}$ yuan/day) and running observation normalization close the
-gap with rolling MILP on average, yet cross-seed variance ($\sigma=\num{51.55}$)
-remains an order of magnitude higher than \texttt{Rolling-MILP} ($\sigma=\num{6.08}$,
-zero shortfall, $p<10^{-8}$ over 30 days). Full-budget derivative-free
-search (\texttt{CMA-ES}, $-\num{267.24}$ yuan/day, \SI{17.2}{\percent} gap
-to \texttt{Oracle-MILP}) exploits reserve headroom inside the simulator even
-more effectively per seed, whereas \texttt{Rolling-MILP} offers the best
-zero-training operational reliability.
+\paragraph{Why HPO and plateau-escape training reshape DRL conclusions.}
+Under single default hyperparameters and fixed 60- or 500-episode caps,
+continuous DRL underperformed (\texttt{SAC-Full} $-\num{374.11}$, \texttt{TD3}
+$-\num{332.16}$, \texttt{ShieldedWarmSAC} $-\num{355.58}$), creating a false
+impression of algorithmic inferiority. Introducing Train/Val/Test adaptive
+HPO and plateau-escape learning-rate/exploration re-heating demonstrates that
+continuous policies simply needed longer post-plateau adaptation (e.g.,
+\texttt{TD3} peaking at episode 720, reaching $-\num{250.49}$ yuan/day) and
+hyperparameter matching (\texttt{SAC-Full} jumping $+79.5$ to $-\num{294.65}$,
+\texttt{ShieldedWarmSAC} jumping $+73.9$ to $-\num{281.71}$). At the same
+time, validation sensitivity highlights a crucial reliability distinction:
+\texttt{TD3} exhibits $7\times$ wider HPO validation spread ($\pm\num{49.18}$)
+than \texttt{GRU-IQN} ($\pm\num{6.96}$) or \texttt{ShieldedWarmSAC}
+($\pm\num{8.89}$), while zero-training \texttt{Rolling-MILP} retains the
+tightest online stability ($\sigma=\num{6.08}$).
 
-\paragraph{Departure feasibility.} The safety layer protects the current
-step, but it does not make every policy recursively safe. The constant
-lower bound of the envelope is the minimum power that still permits a
-future full-ramp recovery; a policy that repeatedly chooses that bound can
-enter the ramp-limited region. The departure guard reduces this to
-sub-kWh shortfalls on the default case, but the public case still shows
-\SI{1.15}{kWh} over five MPC seeds. A production system needs a recursive
-feasibility check or a terminal energy contract, not only a one-step
-projection.
+\paragraph{Departure feasibility and second-level mitigation.} One-step safety
+projection leaves sub-kWh shortfalls on short-dwell patterns, which
+\texttt{RobustTubeFlex} eliminates completely (\SI{0.0000}{kWh} across both
+30-day cases). Similarly, while an unassisted EV fleet cannot meet 4\,s AGC
+tracking (\num{0.4296} nRMSE), a hybrid station BESS compensator brings 4\,s
+tracking error down to \num{0.0253}.
 
-\paragraph{Second-level claims.} The \SI{4}{\second} AGC replay is a
-deliberate negative result. The 15-minute reserve declaration has a
-normalized RMS error of about 0.38 at second-level bandwidth, and roughly
-30\% of the time the fleet is outside a 5\% error band. The economic results
-are valid for 15-minute energy and reserve settlement. They are not evidence
-of frequency containment or fast frequency response.
-
-\paragraph{Limitations.} Although \texttt{PG-Mamba} extends SOH estimation
-to 387 laboratory cells and Stanford Joule Decade fits replace the calendar
-aging placeholder across LFP, NMC, NCA, and LCO chemistries, online
-health-indicator extraction from partial bidirectional V2G cycles remains
-unmodeled; the closed-loop observer replays held-out sessions rather than
-extracting features from simulated pack voltages. The public case mixes an
-Irish 2015 load and price with a Chinese 2022 arrival shape and a workplace
-dwell assumption; it tests cross-layer mechanics rather than a calibrated
-regional case. The multi-bus experiment places vehicles at three buses with
-\texttt{T0}--\texttt{T3} traffic coupling while maintaining a single
-aggregate dispatch target. Finally, 2C/3C laboratory cells remain a
-conservative aging bound for 0.14C V2G duty, so the relative ranking is the
-primary contribution.
+\paragraph{Limitations.} Although online partial-cycle HI extraction,
+Conformal SOH intervals, two-node electro-thermal dynamics, multi-bus Volt-VAR
+support, 20--200 EV scaling, and a temporally aligned Shenzhen TOU/ST-EVCDP
+case remove major prior abstractions, paired bench V2G cycling validation of
+0.14C lifetime predictions and physical feeder hardware-in-the-loop tests
+remain future experimental steps.
 
 \paragraph{Reproducibility.} The repository contains the data provenance
 registry, full unit/integration tests, exported PINN and \texttt{PG-Mamba}

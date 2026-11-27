@@ -665,3 +665,775 @@ def train_shielded_warm_sac(
         return _shielded_to_action(agent.act(norm.normalize(raw_obs), deterministic=True), raw_obs)
 
     return ActorPolicyWrapper("shielded_warm_sac", _act), rewards_hist
+
+
+# ---------------------------------------------------------------------------
+# 6. V3 Imp-17 & Imp-18c & Method-A/B: Residual-MILP-PPO, GRU-IQN, MAPPO, 自适应收敛引擎
+# ---------------------------------------------------------------------------
+
+def _residual_to_action(base_act: Action, delta_u: np.ndarray, raw_obs, scale: float = 0.35) -> Action:
+    """将 Rolling-MILP 先验动作与有界残差 delta_u in [-1,1]^3 合成安全区间内动作。"""
+    bounds = action_bounds(raw_obs)
+    if bounds is None:
+        return Action(0.0, 0.0, 0.0)
+    lo, hi = bounds
+    if hi <= lo + 1e-9:
+        return Action(lo, 0.0, 0.0)
+    span = hi - lo
+    base = float(np.clip(base_act.base_kw + scale * float(delta_u[0]) * span, lo, hi))
+    max_up = max(0.0, base - lo)
+    max_dn = max(0.0, hi - base)
+    up = float(np.clip(base_act.up_kw + scale * float(delta_u[1]) * max_up, 0.0, max_up))
+    dn = float(np.clip(base_act.dn_kw + scale * float(delta_u[2]) * max_dn, 0.0, max_dn))
+    return Action(base, up, dn)
+
+
+def _eval_rl_val(env: V2GEnv, act_fn, val_seeds=(100, 101)) -> float:
+    tot = 0.0
+    for vs in val_seeds:
+        o = env.reset(seed=int(vs))
+        done = False
+        while not done:
+            o, r, done, info = env.step(act_fn(o))
+            tot += info.get("true_reward", r)
+    return tot / max(1, len(val_seeds))
+
+
+def train_residual_milp_ppo(
+    env: V2GEnv,
+    seed: int = 0,
+    train_seeds=(0, 1, 2),
+    val_seeds=(100, 101),
+    max_episodes: int = 1200,
+    lr: float = 3e-4,
+    hidden_dim: int = 128,
+    gamma: float = 0.99,
+    clip_eps: float = 0.18,
+    ent_coef: float = 0.015,
+    res_scale: float = 0.35,
+    device: str = "cuda",
+):
+    """Imp-17a：以 Rolling-MILP 为安全基座的残差策略 PPO + 平台期逃逸自适应收敛。"""
+    from .solvers import RollingMILPPolicy
+    from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
+
+    dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+    torch.manual_seed(seed)
+    np_rng = np.random.RandomState(seed)
+    base_pol = RollingMILPPolicy(env.day, horizon=6)
+
+    class _ResActorCritic(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.pi = nn.Sequential(
+                nn.Linear(OBS_DIM + 3, hidden_dim), nn.Tanh(),
+                nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
+            )
+            self.mu = nn.Linear(hidden_dim, 3)
+            # 零初始化残差输出层，使策略开局精确退化为强 Rolling-MILP 先验
+            nn.init.zeros_(self.mu.weight)
+            nn.init.zeros_(self.mu.bias)
+            self.log_std = nn.Parameter(torch.full((3,), -1.2))
+            self.v = nn.Sequential(
+                nn.Linear(OBS_DIM + 3, hidden_dim), nn.Tanh(),
+                nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
+                nn.Linear(hidden_dim, 1),
+            )
+
+    net = _ResActorCritic().to(dev)
+    opt = torch.optim.Adam(net.parameters(), lr=lr)
+    norm = RunningObsNorm(OBS_DIM)
+    mon = PlateauEscapeMonitor(PlateauEscapeConfig(
+        min_steps=80, max_steps=max_episodes, eval_every=40,
+        patience_1=3, patience_2=3, min_delta=1.0, max_escapes=2, maximize=True,
+    ))
+    rewards_hist = []
+    cur_ent = float(ent_coef)
+    batch_s, batch_a, batch_lp, batch_adv, batch_ret = [], [], [], [], []
+
+    def _feat(raw_obs, b_act: Action) -> np.ndarray:
+        n_obs = norm.normalize(raw_obs)
+        bounds = action_bounds(raw_obs)
+        if bounds is None or bounds[1] <= bounds[0] + 1e-9:
+            b_feat = np.zeros(3, dtype=np.float32)
+        else:
+            lo, hi = bounds
+            b_feat = np.array([
+                2.0 * (b_act.base_kw - lo) / (hi - lo) - 1.0,
+                b_act.up_kw / max(1.0, hi - lo),
+                b_act.dn_kw / max(1.0, hi - lo),
+            ], dtype=np.float32)
+        return np.concatenate([n_obs, b_feat]).astype(np.float32)
+
+    def _det_act(raw_obs):
+        b_act = base_pol.act(raw_obs)
+        ft = torch.as_tensor(_feat(raw_obs, b_act), dtype=torch.float32, device=dev).unsqueeze(0)
+        with torch.no_grad():
+            du = torch.tanh(net.mu(net.pi(ft))).cpu().numpy().ravel()
+        return _residual_to_action(b_act, du, raw_obs, scale=res_scale)
+
+    for ep in range(1, max_episodes + 1):
+        tr_seed = int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4
+        raw_obs = env.reset(seed=tr_seed)
+        done = False
+        ep_s, ep_a, ep_lp, ep_r, ep_v = [], [], [], [], []
+        ep_true_rew = 0.0
+        while not done:
+            norm.update(raw_obs)
+            b_act = base_pol.act(raw_obs)
+            ft = _feat(raw_obs, b_act)
+            st_t = torch.as_tensor(ft, dtype=torch.float32, device=dev).unsqueeze(0)
+            with torch.no_grad():
+                mu = torch.tanh(net.mu(net.pi(st_t)))
+                std = torch.exp(torch.clamp(net.log_std, -2.5, 0.2))
+                dist = torch.distributions.Normal(mu, std)
+                u = torch.clamp(dist.sample(), -1.0, 1.0)
+                lp = dist.log_prob(u).sum(-1)
+                val = net.v(st_t).squeeze(-1)
+            u_np = u.squeeze(0).cpu().numpy()
+            nxt, r, done, info = env.step(_residual_to_action(b_act, u_np, raw_obs, scale=res_scale))
+            ep_s.append(ft); ep_a.append(u_np); ep_lp.append(float(lp.item()))
+            ep_r.append(float(r)); ep_v.append(float(val.item()))
+            raw_obs = nxt
+            ep_true_rew += info.get("true_reward", r)
+        rewards_hist.append(ep_true_rew)
+
+        adv = np.zeros(len(ep_r), dtype=np.float32)
+        ret = np.zeros(len(ep_r), dtype=np.float32)
+        gae, nxt_v = 0.0, 0.0
+        for t in reversed(range(len(ep_r))):
+            delta = ep_r[t] + gamma * nxt_v - ep_v[t]
+            gae = delta + gamma * 0.95 * gae
+            adv[t] = gae
+            ret[t] = gae + ep_v[t]
+            nxt_v = ep_v[t]
+        batch_s.extend(ep_s); batch_a.extend(ep_a); batch_lp.extend(ep_lp)
+        batch_adv.extend(adv.tolist()); batch_ret.extend(ret.tolist())
+
+        if ep % 4 == 0:
+            bs = torch.as_tensor(np.asarray(batch_s), dtype=torch.float32, device=dev)
+            ba = torch.as_tensor(np.asarray(batch_a), dtype=torch.float32, device=dev)
+            blp = torch.as_tensor(np.asarray(batch_lp), dtype=torch.float32, device=dev)
+            badv = torch.as_tensor(np.asarray(batch_adv), dtype=torch.float32, device=dev)
+            bret = torch.as_tensor(np.asarray(batch_ret), dtype=torch.float32, device=dev)
+            badv = (badv - badv.mean()) / (badv.std() + 1e-6)
+            for _ in range(4):
+                idx = np_rng.permutation(len(bs))
+                for st_i in range(0, len(bs), 128):
+                    mb = idx[st_i:st_i + 128]
+                    mu = torch.tanh(net.mu(net.pi(bs[mb])))
+                    std = torch.exp(torch.clamp(net.log_std, -2.5, 0.2))
+                    dist = torch.distributions.Normal(mu, std)
+                    new_lp = dist.log_prob(ba[mb]).sum(-1)
+                    ratio = torch.exp(new_lp - blp[mb])
+                    s1 = ratio * badv[mb]
+                    s2 = torch.clamp(ratio, 1.0 - clip_eps, 1.0 + clip_eps) * badv[mb]
+                    pi_loss = -torch.min(s1, s2).mean() - cur_ent * dist.entropy().mean()
+                    v_loss = F.mse_loss(net.v(bs[mb]).squeeze(-1), bret[mb])
+                    loss = pi_loss + 0.5 * v_loss
+                    opt.zero_grad(); loss.backward()
+                    nn.utils.clip_grad_norm_(net.parameters(), 1.0); opt.step()
+            batch_s.clear(); batch_a.clear(); batch_lp.clear(); batch_adv.clear(); batch_ret.clear()
+
+        if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+            val_sc = _eval_rl_val(env, _det_act, val_seeds)
+            snap = {k: v.detach().cpu().clone() for k, v in net.state_dict().items()}
+            dec = mon.update(ep, val_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+            if dec.action == "escape":
+                for g in opt.param_groups:
+                    g["lr"] = max(2e-5, g["lr"] * 0.5)
+                cur_ent = min(0.04, cur_ent * 1.5)
+                with torch.no_grad():
+                    net.log_std.add_(0.25).clamp_(-2.5, 0.2)
+            elif dec.action == "stop":
+                break
+
+    if mon.best_state is not None:
+        snap, m_b, m2_b, cnt_b = mon.best_state
+        net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+        norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+    return ActorPolicyWrapper("residual_milp_ppo", _det_act), rewards_hist, mon.summary()
+
+
+class _GRUIQNNet(nn.Module):
+    """Imp-17b：4 步 GRU 历史编码 + 余弦连续分位数映射（IQN） over 27 物理模板。"""
+
+    def __init__(self, obs_dim: int, n_actions: int, hidden_dim: int = 128, n_cos: int = 32):
+        super().__init__()
+        self.n_cos = int(n_cos)
+        self.gru = nn.GRU(obs_dim, hidden_dim, batch_first=True)
+        self.cos_fc = nn.Linear(n_cos, hidden_dim)
+        self.head = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim), nn.ReLU(),
+            nn.Linear(hidden_dim, n_actions),
+        )
+        self.register_buffer("pis", torch.arange(1, n_cos + 1, dtype=torch.float32) * float(np.pi))
+
+    def forward(self, seq_x: torch.Tensor, taus: torch.Tensor) -> torch.Tensor:
+        # seq_x: (B, L, D), taus: (B, N_q)
+        _, h = self.gru(seq_x)  # (1, B, H)
+        state_emb = h.squeeze(0).unsqueeze(1)  # (B, 1, H)
+        cos_feat = torch.cos(taus.unsqueeze(-1) * self.pis.view(1, 1, -1))
+        tau_emb = F.relu(self.cos_fc(cos_feat))  # (B, N_q, H)
+        joint = state_emb * tau_emb
+        return self.head(joint)  # (B, N_q, n_actions)
+
+
+def train_gru_iqn(
+    env: V2GEnv,
+    seed: int = 0,
+    train_seeds=(0, 1, 2),
+    val_seeds=(100, 101),
+    max_episodes: int = 1200,
+    lr: float = 5e-4,
+    hidden_dim: int = 128,
+    gamma: float = 0.99,
+    batch_size: int = 128,
+    seq_len: int = 4,
+    n_quant: int = 8,
+    device: str = "cuda",
+):
+    """Imp-17b：循环隐状态隐式分位数网络 GRU-IQN + 平台期逃逸自适应收敛。"""
+    from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
+
+    dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+    torch.manual_seed(seed)
+    rng = np.random.RandomState(seed)
+    n_acts = len(_DISCRETE_U)
+    q_net = _GRUIQNNet(OBS_DIM, n_acts, hidden_dim=hidden_dim).to(dev)
+    t_net = _GRUIQNNet(OBS_DIM, n_acts, hidden_dim=hidden_dim).to(dev)
+    t_net.load_state_dict(q_net.state_dict())
+    opt = torch.optim.Adam(q_net.parameters(), lr=lr)
+    norm = RunningObsNorm(OBS_DIM)
+
+    cap = 60000
+    buf_s = np.zeros((cap, seq_len, OBS_DIM), dtype=np.float32)
+    buf_ns = np.zeros((cap, seq_len, OBS_DIM), dtype=np.float32)
+    buf_a = np.zeros((cap,), dtype=np.int64)
+    buf_r = np.zeros((cap,), dtype=np.float32)
+    buf_d = np.zeros((cap,), dtype=np.float32)
+    ptr, size = 0, 0
+
+    mon = PlateauEscapeMonitor(PlateauEscapeConfig(
+        min_steps=80, max_steps=max_episodes, eval_every=40,
+        patience_1=3, patience_2=3, min_delta=1.2, max_escapes=2, maximize=True,
+    ))
+    taus_eval = torch.linspace(0.05, 0.50, n_quant, device=dev).unsqueeze(0)
+
+    def _greedy_act(hist_buf, raw_obs):
+        seq = torch.as_tensor(np.asarray(hist_buf)[None, ...], dtype=torch.float32, device=dev)
+        with torch.no_grad():
+            q_vals = q_net(seq, taus_eval).mean(dim=1).squeeze(0)
+            a_idx = int(torch.argmax(q_vals).item())
+        return _to_action_continuous(_DISCRETE_U[a_idx], raw_obs)
+
+    class _SeqPolicyWrap:
+        name = "gru_iqn"
+        def __init__(self):
+            self.hist = np.zeros((seq_len, OBS_DIM), dtype=np.float32)
+        def act(self, raw_obs):
+            n_o = norm.normalize(raw_obs)
+            self.hist = np.roll(self.hist, -1, axis=0)
+            self.hist[-1] = n_o
+            return _greedy_act(self.hist, raw_obs)
+
+    eval_wrap = _SeqPolicyWrap()
+
+    def _eval_val_seq():
+        tot = 0.0
+        for vs in val_seeds:
+            eval_wrap.hist.fill(0.0)
+            o = env.reset(seed=int(vs))
+            done = False
+            while not done:
+                o, r, done, info = env.step(eval_wrap.act(o))
+                tot += info.get("true_reward", r)
+        return tot / max(1, len(val_seeds))
+
+    rewards_hist = []
+    eps_floor = 0.04
+    eps = 0.90
+    step_cnt = 0
+
+    for ep in range(1, max_episodes + 1):
+        tr_seed = int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4
+        raw_obs = env.reset(seed=tr_seed)
+        hist = np.zeros((seq_len, OBS_DIM), dtype=np.float32)
+        done = False
+        ep_true_rew = 0.0
+        while not done:
+            norm.update(raw_obs)
+            hist = np.roll(hist, -1, axis=0)
+            hist[-1] = norm.normalize(raw_obs)
+            if rng.rand() < eps:
+                a_idx = int(rng.randint(n_acts))
+            else:
+                seq_t = torch.as_tensor(hist[None, ...], dtype=torch.float32, device=dev)
+                with torch.no_grad():
+                    a_idx = int(torch.argmax(q_net(seq_t, taus_eval).mean(dim=1).squeeze(0)).item())
+            nxt, r, done, info = env.step(_to_action_continuous(_DISCRETE_U[a_idx], raw_obs))
+            nxt_hist = np.roll(hist, -1, axis=0)
+            nxt_hist[-1] = norm.normalize(nxt)
+
+            buf_s[ptr] = hist; buf_ns[ptr] = nxt_hist
+            buf_a[ptr] = a_idx; buf_r[ptr] = float(r) * 0.05; buf_d[ptr] = float(done)
+            ptr = (ptr + 1) % cap
+            size = min(size + 1, cap)
+            step_cnt += 1
+            raw_obs = nxt
+            ep_true_rew += info.get("true_reward", r)
+
+            if size >= 512 and step_cnt % 2 == 0:
+                idx = rng.randint(0, size, size=batch_size)
+                sb = torch.as_tensor(buf_s[idx], device=dev)
+                nsb = torch.as_tensor(buf_ns[idx], device=dev)
+                ab = torch.as_tensor(buf_a[idx], device=dev)
+                rb = torch.as_tensor(buf_r[idx], device=dev).unsqueeze(-1)
+                db = torch.as_tensor(buf_d[idx], device=dev).unsqueeze(-1)
+
+                tau = torch.rand((batch_size, n_quant), device=dev)
+                tau_p = torch.rand((batch_size, n_quant), device=dev)
+                q_all = q_net(sb, tau)
+                q_curr = q_all.gather(2, ab.view(-1, 1, 1).expand(-1, n_quant, 1)).squeeze(-1)
+                with torch.no_grad():
+                    nxt_best = q_net(nsb, taus_eval.expand(batch_size, -1)).mean(dim=1).argmax(dim=-1)
+                    qt_all = t_net(nsb, tau_p)
+                    qt = qt_all.gather(2, nxt_best.view(-1, 1, 1).expand(-1, n_quant, 1)).squeeze(-1)
+                    target = rb + gamma * (1.0 - db) * qt
+                td = target.unsqueeze(1) - q_curr.unsqueeze(2)
+                abs_td = torch.abs(td)
+                huber = torch.where(abs_td <= 1.0, 0.5 * td ** 2, abs_td - 0.5)
+                wt = torch.abs(tau.unsqueeze(2) - (td < 0).float())
+                loss = (wt * huber).mean()
+                opt.zero_grad(); loss.backward()
+                nn.utils.clip_grad_norm_(q_net.parameters(), 2.0); opt.step()
+                if step_cnt % 200 == 0:
+                    t_net.load_state_dict(q_net.state_dict())
+
+        eps = max(eps_floor, eps * 0.985)
+        rewards_hist.append(ep_true_rew)
+        if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+            val_sc = _eval_val_seq()
+            snap = {k: v.detach().cpu().clone() for k, v in q_net.state_dict().items()}
+            dec = mon.update(ep, val_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+            if dec.action == "escape":
+                for g in opt.param_groups:
+                    g["lr"] = max(2e-5, g["lr"] * 0.5)
+                eps = max(eps, 0.22)  # 重新注入温和探索试探平台期逃逸
+            elif dec.action == "stop":
+                break
+
+    if mon.best_state is not None:
+        snap, m_b, m2_b, cnt_b = mon.best_state
+        q_net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+        norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+    eval_wrap.hist.fill(0.0)
+    return eval_wrap, rewards_hist, mon.summary()
+
+
+def train_ctde_mappo(
+    env: V2GEnv,
+    zone_buses=(6, 18, 30),
+    episodes: int = 120,
+    seed: int = 0,
+    lr: float = 3e-4,
+    device: str = "cuda",
+):
+    """Imp-18c：多站点（Bus 6/18/30）集中训练-分散执行多智能体 CTDE-MAPPO。
+
+    三个充电站各持一个局部 Actor 输出区域增量，共享集中式全局 Critic 评估馈线联合收益与电压约束。
+    """
+    dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+    torch.manual_seed(seed)
+    n_agents = len(zone_buses)
+    actors = nn.ModuleList([
+        nn.Sequential(nn.Linear(OBS_DIM + n_agents, 64), nn.Tanh(), nn.Linear(64, 2))
+        for _ in range(n_agents)
+    ]).to(dev)
+    critic = nn.Sequential(nn.Linear(OBS_DIM, 128), nn.Tanh(), nn.Linear(128, 1)).to(dev)
+    opt = torch.optim.Adam(list(actors.parameters()) + list(critic.parameters()), lr=lr)
+    norm = RunningObsNorm(OBS_DIM)
+    rewards_hist = []
+
+    for ep in range(episodes):
+        raw_obs = env.reset(seed=seed + (ep % 6))
+        done = False
+        ep_lps, ep_r, ep_v = [], [], []
+        ep_true = 0.0
+        while not done:
+            norm.update(raw_obs)
+            no = norm.normalize(raw_obs)
+            ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+            us, lps = [], []
+            for ai in range(n_agents):
+                one_hot = np.zeros(n_agents, dtype=np.float32); one_hot[ai] = 1.0
+                inp = torch.as_tensor(np.concatenate([no, one_hot])[None, :], dtype=torch.float32, device=dev)
+                mu = torch.tanh(actors[ai](inp))
+                dist = torch.distributions.Normal(mu, 0.25)
+                act_z = torch.clamp(dist.sample(), -1.0, 1.0)
+                us.append(act_z.squeeze(0).cpu().numpy())
+                lps.append(dist.log_prob(act_z).sum(-1))
+            mean_u = np.mean(us, axis=0)
+            u3 = np.array([mean_u[0], mean_u[1], mean_u[1]], dtype=np.float32)
+            nxt, r, done, info = env.step(_to_action_continuous(u3, raw_obs))
+            ep_lps.append(torch.stack(lps).sum())
+            ep_r.append(float(r))
+            ep_v.append(critic(ot).squeeze())
+            raw_obs = nxt
+            ep_true += info.get("true_reward", r)
+        rewards_hist.append(ep_true)
+
+        ret, g = [], 0.0
+        for rr in reversed(ep_r):
+            g = rr + 0.99 * g
+            ret.insert(0, g)
+        ret_t = torch.as_tensor(ret, dtype=torch.float32, device=dev)
+        vals_t = torch.stack(ep_v)
+        lps_t = torch.stack(ep_lps)
+        adv = ret_t - vals_t.detach()
+        adv = (adv - adv.mean()) / (adv.std() + 1e-6)
+        loss = -(lps_t * adv).mean() + 0.5 * F.mse_loss(vals_t, ret_t)
+        opt.zero_grad(); loss.backward(); opt.step()
+
+    def _det_act(raw_obs):
+        no = norm.normalize(raw_obs)
+        us = []
+        with torch.no_grad():
+            for ai in range(n_agents):
+                one_hot = np.zeros(n_agents, dtype=np.float32); one_hot[ai] = 1.0
+                inp = torch.as_tensor(np.concatenate([no, one_hot])[None, :], dtype=torch.float32, device=dev)
+                us.append(torch.tanh(actors[ai](inp)).squeeze(0).cpu().numpy())
+        mean_u = np.mean(us, axis=0)
+        return _to_action_continuous(np.array([mean_u[0], mean_u[1], mean_u[1]]), raw_obs)
+
+    return ActorPolicyWrapper("ctde_mappo", _det_act), rewards_hist
+
+
+def train_rl_adaptive(
+    algo_name: str,
+    env: V2GEnv,
+    hp_cfg: dict,
+    seed: int = 0,
+    train_seeds=(0, 1, 2),
+    val_seeds=(100, 101),
+    max_episodes: int = 1200,
+    device: str = "cuda",
+):
+    """Method-A+B 统一自适平台期逃逸 + 多超参入口。"""
+    from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
+
+    key = str(algo_name)
+    if key == "Residual-MILP-PPO":
+        return train_residual_milp_ppo(
+            env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
+            max_episodes=max_episodes,
+            lr=float(hp_cfg.get("lr", 3e-4)),
+            hidden_dim=int(hp_cfg.get("hidden_dim", 128)),
+            gamma=float(hp_cfg.get("gamma", 0.99)),
+            clip_eps=float(hp_cfg.get("clip_eps", 0.18)),
+            ent_coef=float(hp_cfg.get("ent_coef", 0.015)),
+            res_scale=float(hp_cfg.get("res_scale", 0.35)),
+            device=device,
+        )
+    if key == "GRU-IQN":
+        return train_gru_iqn(
+            env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
+            max_episodes=max_episodes,
+            lr=float(hp_cfg.get("lr", 5e-4)),
+            hidden_dim=int(hp_cfg.get("hidden_dim", 128)),
+            gamma=float(hp_cfg.get("gamma", 0.99)),
+            batch_size=int(hp_cfg.get("batch_size", 128)),
+            device=device,
+        )
+
+    dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+    torch.manual_seed(seed)
+    rng = np.random.RandomState(seed)
+    lr = float(hp_cfg.get("lr", 3e-4))
+    hidden_dim = int(hp_cfg.get("hidden_dim", 128))
+    gamma = float(hp_cfg.get("gamma", 0.99))
+    batch_size = int(hp_cfg.get("batch_size", 256))
+    mon = PlateauEscapeMonitor(PlateauEscapeConfig(
+        min_steps=120, max_steps=max_episodes, eval_every=40,
+        patience_1=3, patience_2=3, min_delta=1.2, max_escapes=2, maximize=True,
+    ))
+    rewards_hist = []
+
+    if key in ("SAC-Full", "ShieldedWarmSAC (Imp-6)"):
+        is_imp6 = key == "ShieldedWarmSAC (Imp-6)"
+        act_fn_map = _shielded_to_action if is_imp6 else _to_action_continuous
+        agent = SACAgent(
+            obs_dim=OBS_DIM, act_dim=3,
+            risk_weight=float(hp_cfg.get("risk_weight", 0.30 if is_imp6 else 0.25)),
+            reward_scale=float(hp_cfg.get("reward_scale", 0.05)),
+            seed=seed,
+            fixed_alpha=float(hp_cfg.get("alpha", 0.10)),
+            lr=lr, device=dev,
+        )
+        buf = ReplayBuffer(OBS_DIM, 3, seed=seed)
+        norm = RunningObsNorm(OBS_DIM)
+        if is_imp6:
+            teacher = MPCPolicy(env.day)
+            for w_ep in range(12):
+                ro = env.reset(seed=int(train_seeds[w_ep % len(train_seeds)]))
+                d = False
+                while not d:
+                    norm.update(ro)
+                    a = teacher.act(ro)
+                    nx, r, d, inf = env.step(a)
+                    buf.add(norm.normalize(ro), _action_to_u(a, ro), r, norm.normalize(nx), d, inf["aging_cost"])
+                    ro = nx
+            for _ in range(80):
+                agent.update(buf.sample(batch_size), lam=0.0)
+        step_total = 0
+        def _det(ro):
+            return act_fn_map(agent.act(norm.normalize(ro), deterministic=True), ro)
+        for ep in range(1, max_episodes + 1):
+            ro = env.reset(seed=int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4)
+            d, ep_true, ep_cost = False, 0.0, 0.0
+            while not d:
+                norm.update(ro)
+                no = norm.normalize(ro)
+                u = agent.act(no, deterministic=False)
+                nx, r, d, inf = env.step(act_fn_map(u, ro))
+                buf.add(no, u, r, norm.normalize(nx), d, inf["aging_cost"])
+                step_total += 1
+                if len(buf) >= max(400, batch_size) and step_total % 2 == 0:
+                    agent.update(buf.sample(batch_size), lam=agent.lam)
+                ro = nx
+                ep_true += inf.get("true_reward", r)
+                ep_cost += inf["aging_cost"]
+            agent.update_lambda(ep_cost, float(hp_cfg.get("aging_budget", 200.0)), lr=0.02)
+            rewards_hist.append(ep_true)
+            if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+                v_sc = _eval_rl_val(env, _det, val_seeds)
+                snap = {k: v.detach().cpu().clone() for k, v in agent.policy.state_dict().items()}
+                dec = mon.update(ep, v_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+                if dec.action == "escape":
+                    for opt in (agent.policy_opt, agent.critic1_opt, agent.critic2_opt):
+                        for g in opt.param_groups:
+                            g["lr"] = max(2e-5, g["lr"] * 0.5)
+                    if agent.fixed_alpha is not None:
+                        agent.fixed_alpha = min(0.25, agent.fixed_alpha * 1.4)
+                elif dec.action == "stop":
+                    break
+        if mon.best_state is not None:
+            snap, m_b, m2_b, cnt_b = mon.best_state
+            agent.policy.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+            norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+        return ActorPolicyWrapper("sac_adaptive", _det), rewards_hist, mon.summary()
+
+    if key == "PPO":
+        clip_eps = float(hp_cfg.get("clip_eps", 0.20))
+        ent_c = float(hp_cfg.get("ent_coef", 0.01))
+        ac = PPOActorCritic(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        opt = torch.optim.Adam(ac.parameters(), lr=lr)
+        norm = RunningObsNorm(OBS_DIM)
+        def _det(ro):
+            st = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
+            with torch.no_grad():
+                u = torch.tanh(ac.mu(ac.pi_net(st))).cpu().numpy().ravel()
+            return _to_action_continuous(u, ro)
+        bs, ba, blp, badv, bret = [], [], [], [], []
+        for ep in range(1, max_episodes + 1):
+            ro = env.reset(seed=int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4)
+            d, ep_s, ep_a, ep_lp, ep_r, ep_v, ep_true = False, [], [], [], [], [], 0.0
+            while not d:
+                norm.update(ro)
+                no = norm.normalize(ro)
+                st = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+                with torch.no_grad():
+                    dist = ac.get_dist(st)
+                    u = torch.clamp(dist.sample(), -1.0, 1.0)
+                    lp = dist.log_prob(u).sum(-1)
+                    v = ac.value(st)
+                u_np = u.squeeze(0).cpu().numpy()
+                nx, r, d, inf = env.step(_to_action_continuous(u_np, ro))
+                ep_s.append(no); ep_a.append(u_np); ep_lp.append(float(lp.item()))
+                ep_r.append(float(r)); ep_v.append(float(v.item()))
+                ro = nx; ep_true += inf.get("true_reward", r)
+            rewards_hist.append(ep_true)
+            adv = np.zeros(len(ep_r), dtype=np.float32); ret = np.zeros(len(ep_r), dtype=np.float32)
+            gae, nv = 0.0, 0.0
+            for t in reversed(range(len(ep_r))):
+                delta = ep_r[t] + gamma * nv - ep_v[t]
+                gae = delta + gamma * 0.95 * gae
+                adv[t] = gae; ret[t] = gae + ep_v[t]; nv = ep_v[t]
+            bs.extend(ep_s); ba.extend(ep_a); blp.extend(ep_lp)
+            badv.extend(adv.tolist()); bret.extend(ret.tolist())
+            if ep % 4 == 0:
+                ts = torch.as_tensor(np.asarray(bs), dtype=torch.float32, device=dev)
+                ta = torch.as_tensor(np.asarray(ba), dtype=torch.float32, device=dev)
+                tlp = torch.as_tensor(np.asarray(blp), dtype=torch.float32, device=dev)
+                tadv = torch.as_tensor(np.asarray(badv), dtype=torch.float32, device=dev)
+                tret = torch.as_tensor(np.asarray(bret), dtype=torch.float32, device=dev)
+                tadv = (tadv - tadv.mean()) / (tadv.std() + 1e-6)
+                for _ in range(4):
+                    idx = rng.permutation(len(ts))
+                    for si in range(0, len(ts), 128):
+                        mb = idx[si:si + 128]
+                        dist = ac.get_dist(ts[mb])
+                        nlp = dist.log_prob(ta[mb]).sum(-1)
+                        rat = torch.exp(nlp - tlp[mb])
+                        pi_l = -torch.min(rat * tadv[mb], torch.clamp(rat, 1 - clip_eps, 1 + clip_eps) * tadv[mb]).mean() - ent_c * dist.entropy().mean()
+                        v_l = F.mse_loss(ac.value(ts[mb]), tret[mb])
+                        loss = pi_l + 0.5 * v_l
+                        opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(ac.parameters(), 1.0); opt.step()
+                bs.clear(); ba.clear(); blp.clear(); badv.clear(); bret.clear()
+            if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+                v_sc = _eval_rl_val(env, _det, val_seeds)
+                snap = {k: v.detach().cpu().clone() for k, v in ac.state_dict().items()}
+                dec = mon.update(ep, v_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+                if dec.action == "escape":
+                    for g in opt.param_groups:
+                        g["lr"] = max(2e-5, g["lr"] * 0.5)
+                    ent_c = min(0.05, ent_c * 1.5)
+                elif dec.action == "stop":
+                    break
+        if mon.best_state is not None:
+            snap, m_b, m2_b, cnt_b = mon.best_state
+            ac.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+            norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+        return ActorPolicyWrapper("ppo_adaptive", _det), rewards_hist, mon.summary()
+
+    if key == "TD3":
+        actor = DetActor(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        actor_tgt = DetActor(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        actor_tgt.load_state_dict(actor.state_dict())
+        q1 = DetCritic(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        q2 = DetCritic(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        q1_t = DetCritic(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        q2_t = DetCritic(OBS_DIM, 3, hidden=hidden_dim).to(dev)
+        q1_t.load_state_dict(q1.state_dict()); q2_t.load_state_dict(q2.state_dict())
+        opt_a = torch.optim.Adam(actor.parameters(), lr=lr)
+        opt_q = torch.optim.Adam(list(q1.parameters()) + list(q2.parameters()), lr=lr)
+        buf = ReplayBuffer(OBS_DIM, 3, seed=seed)
+        norm = RunningObsNorm(OBS_DIM)
+        expl_std = float(hp_cfg.get("expl_std", 0.14))
+        step_cnt = 0
+        def _det(ro):
+            ot = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
+            with torch.no_grad():
+                return _to_action_continuous(actor(ot).cpu().numpy().ravel(), ro)
+        for ep in range(1, max_episodes + 1):
+            ro = env.reset(seed=int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4)
+            d, ep_true = False, 0.0
+            while not d:
+                norm.update(ro)
+                no = norm.normalize(ro)
+                if len(buf) < 400:
+                    u = rng.uniform(-1.0, 1.0, size=3)
+                else:
+                    ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+                    with torch.no_grad():
+                        u = np.clip(actor(ot).cpu().numpy().ravel() + rng.normal(0.0, expl_std, size=3), -1.0, 1.0)
+                nx, r, d, inf = env.step(_to_action_continuous(u, ro))
+                buf.add(no, u, r, norm.normalize(nx), d, inf["aging_cost"])
+                step_cnt += 1; ro = nx; ep_true += inf.get("true_reward", r)
+                if len(buf) >= max(400, batch_size) and step_cnt % 2 == 0:
+                    s_b, a_b, r_b, ns_b, d_b, _ = buf.sample(batch_size)
+                    s_t = torch.as_tensor(s_b, device=dev); a_t = torch.as_tensor(a_b, device=dev)
+                    r_t = torch.as_tensor(r_b, device=dev) * 0.05
+                    ns_t = torch.as_tensor(ns_b, device=dev); d_t = torch.as_tensor(d_b, device=dev)
+                    with torch.no_grad():
+                        noise = torch.clamp(torch.randn_like(a_t) * 0.15, -0.35, 0.35)
+                        na = torch.clamp(actor_tgt(ns_t) + noise, -1.0, 1.0)
+                        tgt = r_t + gamma * (1.0 - d_t) * torch.min(q1_t(ns_t, na), q2_t(ns_t, na))
+                    loss_q = F.mse_loss(q1(s_t, a_t), tgt) + F.mse_loss(q2(s_t, a_t), tgt)
+                    opt_q.zero_grad(); loss_q.backward(); opt_q.step()
+                    if step_cnt % 4 == 0:
+                        loss_a = -q1(s_t, actor(s_t)).mean()
+                        opt_a.zero_grad(); loss_a.backward(); opt_a.step()
+                        with torch.no_grad():
+                            for tp, p in zip(actor_tgt.parameters(), actor.parameters()): tp.mul_(0.995).add_(0.005 * p)
+                            for tp, p in zip(q1_t.parameters(), q1.parameters()): tp.mul_(0.995).add_(0.005 * p)
+                            for tp, p in zip(q2_t.parameters(), q2.parameters()): tp.mul_(0.995).add_(0.005 * p)
+            rewards_hist.append(ep_true)
+            if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+                v_sc = _eval_rl_val(env, _det, val_seeds)
+                snap = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+                dec = mon.update(ep, v_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+                if dec.action == "escape":
+                    for opt in (opt_a, opt_q):
+                        for g in opt.param_groups: g["lr"] = max(2e-5, g["lr"] * 0.5)
+                    expl_std = min(0.30, expl_std * 1.5)
+                elif dec.action == "stop":
+                    break
+        if mon.best_state is not None:
+            snap, m_b, m2_b, cnt_b = mon.best_state
+            actor.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+            norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+        return ActorPolicyWrapper("td3_adaptive", _det), rewards_hist, mon.summary()
+
+    # QR-DQN 默认适配分支
+    n_acts = len(_DISCRETE_U)
+    n_quant = int(hp_cfg.get("n_quant", 16))
+    q_net = QRDQNNet(OBS_DIM, n_acts, n_quant=n_quant, hidden=hidden_dim).to(dev)
+    t_net = QRDQNNet(OBS_DIM, n_acts, n_quant=n_quant, hidden=hidden_dim).to(dev)
+    t_net.load_state_dict(q_net.state_dict())
+    opt = torch.optim.Adam(q_net.parameters(), lr=lr)
+    taus = torch.linspace(0.5 / n_quant, 1.0 - 0.5 / n_quant, n_quant, device=dev)
+    norm = RunningObsNorm(OBS_DIM)
+    cap = 150000
+    s_buf = np.zeros((cap, OBS_DIM), dtype=np.float32)
+    a_buf = np.zeros(cap, dtype=np.int64)
+    r_buf = np.zeros(cap, dtype=np.float32)
+    ns_buf = np.zeros((cap, OBS_DIM), dtype=np.float32)
+    d_buf = np.zeros(cap, dtype=np.float32)
+    pos, size, eps, step_cnt = 0, 0, 0.80, 0
+    def _det(ro):
+        ot = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
+        with torch.no_grad():
+            return _to_action_continuous(_DISCRETE_U[int(q_net(ot).mean(dim=-1).argmax(dim=-1).item())], ro)
+    for ep in range(1, max_episodes + 1):
+        ro = env.reset(seed=int(train_seeds[ep % len(train_seeds)]) + (ep // len(train_seeds)) % 4)
+        d, ep_true = False, 0.0
+        while not d:
+            norm.update(ro)
+            no = norm.normalize(ro)
+            if rng.rand() < eps:
+                a_idx = int(rng.randint(n_acts))
+            else:
+                ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)
+                with torch.no_grad():
+                    a_idx = int(q_net(ot).mean(dim=-1).argmax(dim=-1).item())
+            nx, r, d, inf = env.step(_to_action_continuous(_DISCRETE_U[a_idx], ro))
+            s_buf[pos] = no; a_buf[pos] = a_idx; r_buf[pos] = r; ns_buf[pos] = norm.normalize(nx); d_buf[pos] = float(d)
+            pos = (pos + 1) % cap; size = min(size + 1, cap); step_cnt += 1
+            ro = nx; ep_true += inf.get("true_reward", r)
+            if size >= max(400, batch_size) and step_cnt % 2 == 0:
+                idx = rng.randint(0, size, size=batch_size)
+                bs = torch.as_tensor(s_buf[idx], device=dev); ba = torch.as_tensor(a_buf[idx], device=dev)
+                br = torch.as_tensor(r_buf[idx], device=dev) * 0.05; bns = torch.as_tensor(ns_buf[idx], device=dev)
+                bd = torch.as_tensor(d_buf[idx], device=dev)
+                with torch.no_grad():
+                    next_q = t_net(bns)
+                    best_a = next_q.mean(dim=-1).argmax(dim=-1)
+                    nq_best = next_q[torch.arange(batch_size, device=dev), best_a]
+                    tgt = br.unsqueeze(1) + gamma * (1.0 - bd).unsqueeze(1) * nq_best
+                pred = q_net(bs)[torch.arange(batch_size, device=dev), ba]
+                diff = tgt.unsqueeze(1) - pred.unsqueeze(2)
+                abs_d = diff.abs()
+                huber = torch.where(abs_d <= 1.0, 0.5 * diff.pow(2), abs_d - 0.5)
+                wt = (taus.view(1, -1, 1) - (diff.detach() < 0).float()).abs()
+                loss = (wt * huber).mean()
+                opt.zero_grad(); loss.backward(); opt.step()
+                if step_cnt % 200 == 0:
+                    t_net.load_state_dict(q_net.state_dict())
+        eps = max(0.04, eps * 0.985)
+        rewards_hist.append(ep_true)
+        if ep % mon.cfg.eval_every == 0 or ep == max_episodes:
+            v_sc = _eval_rl_val(env, _det, val_seeds)
+            snap = {k: v.detach().cpu().clone() for k, v in q_net.state_dict().items()}
+            dec = mon.update(ep, v_sc, state=(snap, norm.mean.copy(), norm.m2.copy(), norm.count))
+            if dec.action == "escape":
+                for g in opt.param_groups:
+                    g["lr"] = max(2e-5, g["lr"] * 0.5)
+                eps = max(eps, 0.22)
+            elif dec.action == "stop":
+                break
+    if mon.best_state is not None:
+        snap, m_b, m2_b, cnt_b = mon.best_state
+        q_net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
+        norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+    return ActorPolicyWrapper("qrdqn_adaptive", _det), rewards_hist, mon.summary()

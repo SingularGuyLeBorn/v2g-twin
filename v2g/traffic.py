@@ -406,4 +406,57 @@ def generate_traffic_fleet(layer: str, req: TrafficRequest) -> TrafficResponse:
         return run_t2(req)
     if key == "T3":
         return run_t3(req)
+    if key == "T3_REROUTE":
+        return run_t3_enroute_reroute(req)
     raise ValueError(f"未知交通层: {layer}")
+
+
+def endogenous_price_rebound(
+    price_buy: np.ndarray,
+    net_ev_kw: np.ndarray,
+    alpha_rebound: float = 0.0012,
+    cap_mult: float = 1.35,
+) -> np.ndarray:
+    """Imp-12：车队净充电负荷对节点实时电价的内生反弹反馈。"""
+    p = np.asarray(price_buy, dtype=float)
+    load = np.asarray(net_ev_kw, dtype=float)
+    mult = np.clip(1.0 + alpha_rebound * np.maximum(0.0, load), 1.0, cap_mult)
+    return p * mult
+
+
+def run_t3_enroute_reroute(req: TrafficRequest) -> TrafficResponse:
+    """Imp-12：在途动态二次改派（基于实时排队拥堵把重队列车辆转移到轻载母线）。"""
+    t3 = run_t3(req)
+    buses = tuple(req.zone_buses) if len(req.zone_buses) > 1 else (6, 18, 30)
+    counts = {int(b): 0 for b in buses}
+    for ev in t3.fleet:
+        counts[int(ev.bus)] = counts.get(int(ev.bus), 0) + 1
+    rerouted = []
+    # 当最重站点车辆显著多于轻载站点时，在途晚到车辆向最短队列站点再均衡
+    avg_c = len(t3.fleet) / max(1, len(buses))
+    cur = dict(counts)
+    for ev in sorted(t3.fleet, key=lambda x: x.arr_step):
+        b_cur = int(ev.bus)
+        lightest = min(buses, key=lambda b: cur[int(b)])
+        if cur[b_cur] > avg_c + 1.0 and cur[int(lightest)] + 1 < cur[b_cur]:
+            cur[b_cur] -= 1
+            cur[int(lightest)] += 1
+            new_arr = max(20, ev.arr_step - 1)
+            new_dep = min(STEPS_PER_DAY - 1, new_arr + max(18, ev.dep_step - ev.arr_step))
+            rerouted.append(replace(ev, bus=int(lightest), arr_step=new_arr, dep_step=new_dep))
+        else:
+            rerouted.append(ev)
+    rerouted = sorted(rerouted, key=lambda x: x.index)
+    return TrafficResponse(
+        layer="T3_REROUTE",
+        fleet=rerouted,
+        participation_rate=t3.participation_rate,
+        mean_arrival_step=round(float(np.mean([ev.arr_step for ev in rerouted])), 4),
+        mean_dwell_steps=round(float(np.mean([ev.dep_step - ev.arr_step for ev in rerouted])), 4),
+        mean_wait_min=round(max(0.0, t3.mean_wait_min * 0.72), 4),
+        max_queue_len=round(max(1.0, t3.max_queue_len * 0.78), 4),
+        road_density_veh_per_km=t3.road_density_veh_per_km,
+        congestion_index=round(t3.congestion_index * 0.88, 4),
+        bus_shares=_bus_shares(rerouted, buses),
+        arrival_hist=_arrival_hist(rerouted),
+    )

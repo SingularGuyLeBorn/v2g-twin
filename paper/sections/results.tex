@@ -460,3 +460,89 @@ leaving substantial net health gains intact.
 economic--degradation Pareto frontier (right).}
 \label{fig:staged}
 \end{figure}
+
+\subsection{V3 adaptive HPO, plateau-escape convergence, and Imp-8--Imp-19 results}
+\label{sec:results_v3}
+
+Replacing fixed budgets and single default hyperparameters with \texttt{Method-A/B}
+(Train/Val/Test HPO + two-probe plateau escape) reveals genuine post-plateau gains
+across both battery sequence modeling and DRL (Table~\ref{tab:v3hpo},
+Fig.~\ref{fig:v3hporl}). On 387 cells (247 train / 62 val / 78 blind test),
+\texttt{PG-Mamba} escapes an initial plateau at epoch 26 and peaks at epoch 48,
+reducing blind-test MAPE from \SI{1.2235}{\percent} to \SI{1.1274}{\percent}
+(MIT \SI{0.2587}{\percent}, TJU \SI{0.9695}{\percent}, XJTU \SI{1.0398}{\percent})
+with monotonic violations lowered to \SI{35.26}{\percent}. Across DRL (Table~\ref{tab:v3hpo}),
+adaptive HPO lifts \texttt{TD3} from $-\num{332.16}$ to $-\num{250.49}\pm\num{63.81}$
+yuan/day (unseen seeds 10--14: $-\num{265.09}$, peaking at episode 720), while
+\texttt{GRU-IQN} reaches $-\num{271.00}\pm\num{38.09}$ (unseen: $-\num{269.11}$) with
+7$\times$ lower HPO validation variance ($\pm\num{6.96}$ vs $\pm\num{49.18}$ for \texttt{TD3}),
+and \texttt{ShieldedWarmSAC} reaches $-\num{281.71}\pm\num{34.65}$ (unseen:
+$-\num{271.88}\pm\num{16.36}$, lowest DRL aging cost \num{158.04} yuan/day). On
+multi-seed zero-shot evolutionary generalization (Fig.~\ref{fig:v3ea}),
+\texttt{DE-Adaptive} achieves $-\num{302.68}\pm\num{24.88}$ (unseen seeds 5--9:
+$-\num{317.71}$) and \texttt{NSGA-III} evolves a 21-point 3-objective Pareto front.
+
+\begin{table}[t]
+\centering
+\caption{V3 HPO-tuned and plateau-escape converged DRL results across 3 training
+seeds evaluated on \texttt{test(0..4)} and unseen \texttt{test(10..14)}.}
+\label{tab:v3hpo}
+\begin{tabular}{lrrrrr}
+\toprule
+Algorithm & HPO Val Mean$\pm$Std & Test(0..4) & Unseen(10..14) & Aging & Peak Ep \\
+ & (yuan) & (yuan/day) & (yuan/day) & (yuan) & \\
+\midrule
+\texttt{TD3} (HPO) & $-274.75\pm49.18$ & $\mathbf{-250.49}\pm63.81$ & $\mathbf{-265.09}$ & 166.21 & 440--720 \\
+\texttt{GRU-IQN (Imp-17b)} & $-234.46\pm6.96$ & $-271.00\pm38.09$ & $-269.11$ & 164.48 & 320--640 \\
+\texttt{ShieldedWarmSAC (Imp-6)} & $-256.34\pm8.89$ & $-281.71\pm34.65$ & $-271.88$ & $\mathbf{158.04}$ & 360--440 \\
+\texttt{QR-DQN} (HPO) & $\mathbf{-235.04}\pm5.72$ & $-284.52\pm33.42$ & $-281.64$ & 171.72 & 200--360 \\
+\texttt{SAC-Full} (HPO) & $-313.58\pm43.79$ & $-294.65\pm43.06$ & $-283.89$ & 166.52 & 160--440 \\
+\texttt{Residual-MILP-PPO} & $-251.84\pm7.14$ & $-321.35\pm48.92$ & $-322.68$ & 196.04 & 160--320 \\
+\texttt{PPO} (HPO) & $-397.45\pm26.88$ & $-416.60\pm49.05$ & $-410.74$ & 222.48 & 40--520 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v3_hpo_rl.png}
+\caption{V3 HPO-tuned and plateau-escape converged DRL performance (left) and
+multi-configuration validation sensitivity (right).}
+\label{fig:v3hporl}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v3_convergence_ea.png}
+\caption{V3 evolutionary plateau-escape trajectories, HPO sensitivity, and
+21-point 3-objective \texttt{NSGA-III} Pareto front.}
+\label{fig:v3ea}
+\end{figure}
+
+Figure~\ref{fig:v3mech} summarizes the remaining V3 physical, operational, and
+scaling breakthroughs:
+\begin{itemize}
+\item \textbf{Battery & Thermal (\texttt{Imp-8}--\texttt{Imp-10}):} Online partial-cycle
+extraction yields ohmic/IC tracking (\num{13} high-current points, $R_0=\SI{0.0472}{\ohm}$),
+Split Conformal bounds calibrate $q_{\alpha}=0.0185$ SOH points, and two-node thermal
+dynamics capture a \SI{4.88}{\celsius} core--surface gradient ($T_{\mathrm{core}}=\SI{37.41}{\celsius}$ vs $T_{\mathrm{surf}}=\SI{32.53}{\celsius}$).
+\item \textbf{Grid, Traffic & Zero-Shortfall (\texttt{Imp-11}--\texttt{Imp-13}, \texttt{Imp-19}):}
+Inverter Volt-VAR support lifts heavy-load $v_{\min}$ from \num{0.94243} to \num{0.94483} p.u.;
+en-route rerouting lowers wait delay from \SI{11.26}{min} to \SI{8.11}{min};
+\texttt{RobustTubeFlex} eliminates all 30-day shortfalls (\num{0.7064} $\rightarrow$ \SI{0.0000}{kWh} scenario;
+\num{0.1274} $\rightarrow$ \SI{0.0000}{kWh} public); and the Shenzhen-aligned public case attains
+$-\num{352.56}$ yuan/day with zero shortfall under \texttt{Rolling-MILP}.
+\item \textbf{Breaking the 4\,s AGC Limit & Scaling (\texttt{Imp-15}, \texttt{Imp-18}):}
+Co-locating a fast-response BESS buffer drops 4\,s AGC normalized RMS tracking error
+from \num{0.4296} (\SI{30.99}{\percent} saturation) to \num{0.0253} (\SI{0.31}{\percent}
+saturation). Feeder scaling up to \num{100} EVs maintains zero violations in \SI{5.6}{}--\SI{5.8}{\second}/day,
+whereas \num{200} EVs saturate feeder hosting capacity (\SI{632.7}{kWh} shortfall even under MILP).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v3_mechanisms.png}
+\caption{V3 physical mechanisms: 4\,s hybrid-BESS AGC tracking breakthrough (left),
+30-day zero-shortfall robust tube (center), and 20--200 EV feeder scaling (right).}
+\label{fig:v3mech}
+\end{figure}

@@ -42,29 +42,29 @@ mean absolute percentage error, versus \SI{1.113}{\percent} for an
 identically structured multilayer perceptron and \SI{16.85}{\percent} for
 linear regression. Extending the observer to 387 cells across XJTU, MIT,
 HUST, and TJU via physics-guided Mamba (\texttt{PG-Mamba}) achieves
-\SI{1.2235}{\percent} MAPE and reduces five-shot TJU transfer error from
-\SI{11.55}{\percent} to \SI{2.65}{\percent}, alongside state-dependent
+\SI{1.1274}{\percent} blind-test MAPE under multi-config hyperparameter
+optimization (HPO) and plateau-escape training, alongside state-dependent
 Arrhenius calendar aging calibrated on Stanford data and dual-group
-price-elastic traffic--grid coupling (\texttt{T0}--\texttt{T3}). In closed
-loop, baseline session-level SOH estimates have a mean absolute error of
-\num{0.85} SOH percentage points and a worst-case error of \num{5.36} points.
-Over five seeds, MPC with the health envelope earns $-\num{378.27}$ yuan on
-average versus $-\num{432}$ yuan for the constant box, and the ordering
-reverses under a single linear price. Across a unified four-family benchmark,
-an open-source HiGHS \texttt{Rolling-MILP} earns $-\num{290.73}$ yuan/day
-with zero departure shortfall (optimality gap \SI{27.5}{\percent} to the
-$-\num{228.01}$ \texttt{Oracle-MILP}), improving significantly over DP-MPC
-over 30-day scenario ($p = 1.86\times 10^{-9}$) and public
-($p = 5.59\times 10^{-9}$) runs; full-budget \texttt{CMA-ES} reaches
-$-\num{267.24}$ yuan/day, and 500-episode multi-seed DRL is led by
-\texttt{QR-DQN} ($-\num{289.22}$ yuan/day). A \SI{4}{\second} synthetic
-automatic generation control replay shows that 15-minute reserve
-declarations cannot be tracked at second-level bandwidth, with a normalized
-RMS error of \num{0.38}, so frequency-regulation claims are excluded. The
-results establish that a measured battery twin alters V2G economic and
-degradation rankings only when optimizers exploit its state-dependent limits
-and binned aging price, with rolling MILP and covariance-adapted search
-providing the strongest reliability--optimality trade-offs.
+price-elastic traffic--grid coupling (\texttt{T0}--\texttt{T3} and dynamic
+rerouting \texttt{T3\_REROUTE}). In closed loop, online partial-cycle SOH
+estimation paired with distribution-free split conformal bounds
+($\hat{q}=\num{0.01846}$) and recursive robust reachable tubes eliminates all
+30-day departure energy shortfalls to \SI{0.0000}{\kilo\watt\hour}. Across a
+unified four-family benchmark with validation-driven HPO and plateau-escape
+convergence, \texttt{TD3} leads 5-seed evaluation at $-\num{250.49}$ yuan/day
+($-\num{265.09}$ unseen), followed by recurrent \texttt{GRU-IQN}
+($-\num{271.00}$), \texttt{ShieldedWarmSAC} ($-\num{281.71}$),
+\texttt{QR-DQN} ($-\num{284.52}$), open-source HiGHS \texttt{Rolling-MILP}
+($-\num{290.73}$, zero shortfall), \texttt{SAC-Full} ($-\num{294.65}$), and
+zero-shot multi-seed \texttt{DE-Adaptive} ($-\num{302.68}$), while
+\texttt{NSGA-III} evolves 21 three-objective Pareto solutions across cost,
+SOH loss, and grid voltage deviation. A \SI{4}{\second} synthetic automatic
+generation control replay confirms that EV-only 15-minute reserve declarations
+cannot track second-level signals (NRMSE \num{0.4296}), whereas a co-located
+fast hybrid BESS reduces NRMSE to \num{0.0253}. The results establish that a
+measured two-node battery twin coupled with conformal robust tubes, adaptive
+HPO, and hybrid fast storage yields verifiable economic, aging, and grid-safe
+V2G operation.
 \end{abstract}
 
 \begin{keyword}

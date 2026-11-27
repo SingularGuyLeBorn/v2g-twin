@@ -13,15 +13,26 @@ from v2g.experiments import run_episode
 @unittest.skipUnless(HAS_SCIPY, "需要 scipy HiGHS 求解器")
 class TestSolvers(unittest.TestCase):
     def test_rolling_and_oracle_milp_run_cleanly(self):
-        from v2g.solvers import OracleMILPPolicy, RollingMILPPolicy, StandardMILPPolicy
+        from v2g.solvers import (
+            ExactPerEVOracleMILP,
+            OracleMILPPolicy,
+            RollingMILPPolicy,
+            ScenarioTreeDROMILPPolicy,
+            StandardMILPPolicy,
+        )
 
-        for cls in (StandardMILPPolicy, RollingMILPPolicy, OracleMILPPolicy):
+        for cls in (StandardMILPPolicy, RollingMILPPolicy, OracleMILPPolicy, ScenarioTreeDROMILPPolicy):
             env = V2GEnv(seed=0, n_ev=10)
             policy = cls(env.day)
             run_episode(env, policy)
             self.assertEqual(len(env.history), 96)
             self.assertEqual(env.ledger["violation_penalty"], 0.0)
             self.assertLessEqual(env.ledger["shortfall_kwh"], 0.5)
+
+        env_ex = V2GEnv(seed=0, n_ev=10)
+        run_episode(env_ex, ExactPerEVOracleMILP(env_ex.day, fleet=env_ex.fleet, grid=env_ex.grid))
+        self.assertEqual(len(env_ex.history), 96)
+        self.assertEqual(env_ex.ledger["violation_penalty"], 0.0)
 
 
 if __name__ == "__main__":
