@@ -33,7 +33,7 @@ projection leaves sub-kWh shortfalls on short-dwell patterns, which
 \texttt{RobustTubeFlex} eliminates completely (\SI{0.0000}{kWh} across both
 30-day cases). Similarly, while an unassisted EV fleet cannot meet 4\,s AGC
 tracking (\num{0.4296} nRMSE), a hybrid station BESS compensator brings 4\,s
-tracking error down to \num{0.0253}. Moreover, offline-to-online
+tracking error down to \num{0.0253}. Moreover, coupling ramp-constrained reserve bidding with \SI{4}{\second} PJM performance-score settlement (\texttt{Imp-32}) prevents uncapped $-\num{34.95}$ yuan/day clawbacks and demonstrates how hybrid BESS compliance unlocks $+\num{147.41}$ yuan/day net reserve income. Meanwhile, offline-to-online
 \texttt{Guided-TD3} (\texttt{Imp-20}) and \texttt{Reserve-Guided-TD3} (\texttt{Imp-26b})
 reconcile MILP reliability with DRL upside, while pairing gap-gated
 \texttt{ReserveMax-MILP} with our dynamic Conformal departure shield (\texttt{Imp-27a})
@@ -41,7 +41,7 @@ and causal AR(4) \texttt{AGC} inverse compensation (\texttt{Imp-27b}) achieves
 $-\num{249.06}\pm\num{22.70}$ (\texttt{test}) and $-\num{251.13}\pm\num{18.72}$
 (\texttt{unseen}) at \SI{0.0000}{kWh} shortfall---halving the gap to the omniscient
 \texttt{ExactTrajectoryCeiling} ($-\num{207.39}$ yuan/day) and cutting dispersion
-$2.8\text{--}4.1\times$ relative to \texttt{TD3}. Concurrently,
+$2.8\text{--}4.1\times$ relative to \texttt{TD3}, and Privileged On-Policy Distillation (\texttt{Imp-33}) bridges heavy multi-scenario stochastic optimization (\SI{2.53}{\milli\second}/step) down to a \SI{0.15}{\milli\second}/step causal NumPy edge student with zero \SI{0.5}{\milli\second}-budget timeouts. Concurrently,
 online \texttt{Continual-TTA + ACI} (\texttt{Imp-22}) closes the 7.92-point
 non-stationary chemistry/protocol SOH gap back to \SI{1.41}{pt} with \SI{89.7}{\percent}
 empirical coverage.

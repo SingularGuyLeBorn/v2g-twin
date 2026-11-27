@@ -187,6 +187,94 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertEqual(env_tight.ledger["violation_penalty"], 0.0)
         self.assertAlmostEqual(env_tight.ledger["shortfall_kwh"], 0.0, places=4)
 
+    def test_imp32_ramp_constrained_bid_and_pjm_settlement(self):
+        from pathlib import Path
+
+        regd4s_path = Path(__file__).resolve().parent.parent / "data" / "pjm_regd_4s.csv"
+        pjm_4s = np.loadtxt(regd4s_path, comments="#", skiprows=1)
+
+        # 1) 不限斜坡申报 + 纯 EV 裸跑 4 s 绩效清算：过度申报导致跟踪失准触发 PJM 倒扣 (perf < 0.75)
+        env_uncapped = V2GEnv(
+            seed=0, n_ev=20, robust_tube=True, dynamic_tube=True,
+            ramp_constrained_reserve=False, agc_perf_settlement=True,
+            agc_4s_signal=pjm_4s, bess_power_kw=0.0, bess_kwh=0.0,
+        )
+        run_episode(env_uncapped, CausalAGCReserveMaxMILPPolicy(env_uncapped.day, horizon=10))
+        res_steps_uncapped = [h for h in env_uncapped.history if h["up_kw"] + h["dn_kw"] > 1e-6]
+        self.assertGreater(len(res_steps_uncapped), 0)
+        mean_perf_uncapped = float(np.mean([h["perf_score"] for h in res_steps_uncapped]))
+        self.assertLess(mean_perf_uncapped, 0.75)
+        self.assertGreater(env_uncapped.ledger["reserve_clawback"], 0.0)
+        self.assertLess(env_uncapped.ledger["reserve_revenue"], 0.0)
+
+        # 2) 斜坡带宽约束申报（Pure EV + 60s 调节带宽截断）：守住 0.75 门槛拿正补贴而非倒扣
+        env_capped = V2GEnv(
+            seed=0, n_ev=20, robust_tube=True, dynamic_tube=True,
+            ramp_constrained_reserve=True, reg_window_s=60.0, agc_perf_settlement=True,
+            agc_4s_signal=pjm_4s, bess_power_kw=0.0, bess_kwh=0.0,
+        )
+        bw_cap = env_capped.fleet_max_reserve_bw_kw()
+        pol_capped = CausalAGCReserveMaxMILPPolicy(env_capped.day, horizon=10, max_reserve_bw_kw=bw_cap)
+        run_episode(env_capped, pol_capped)
+        res_steps_capped = [h for h in env_capped.history if h["up_kw"] + h["dn_kw"] > 1e-6]
+        self.assertGreater(len(res_steps_capped), 0)
+        for h in res_steps_capped:
+            self.assertLessEqual(h["up_kw"], bw_cap + 1e-6)
+            self.assertLessEqual(h["dn_kw"], bw_cap + 1e-6)
+        mean_perf_capped = float(np.mean([h["perf_score"] for h in res_steps_capped]))
+        self.assertGreaterEqual(mean_perf_capped, 0.75)
+        self.assertGreater(env_capped.ledger["reserve_revenue"], env_uncapped.ledger["reserve_revenue"])
+
+        # 3) 混储 EV+BESS 联合清算：解锁全额 EV 备用且 4 s 绩效接近 1.0，零倒扣
+        env_bess = V2GEnv(
+            seed=0, n_ev=20, robust_tube=True, dynamic_tube=True,
+            ramp_constrained_reserve=True, reg_window_s=60.0, agc_perf_settlement=True,
+            agc_4s_signal=pjm_4s, bess_power_kw=75.0, bess_kwh=25.0,
+        )
+        bw_bess = env_bess.fleet_max_reserve_bw_kw()
+        run_episode(env_bess, CausalAGCReserveMaxMILPPolicy(env_bess.day, horizon=10, max_reserve_bw_kw=bw_bess))
+        res_steps_bess = [h for h in env_bess.history if h["up_kw"] + h["dn_kw"] > 1e-6]
+        mean_perf_bess = float(np.mean([h["perf_score"] for h in res_steps_bess]))
+        self.assertGreater(mean_perf_bess, 0.90)
+        self.assertEqual(env_bess.ledger["reserve_clawback"], 0.0)
+        self.assertGreater(env_bess.ledger["reserve_revenue"], env_capped.ledger["reserve_revenue"])
+
+    def test_imp33_opd_privileged_distillation_and_edge_latency(self):
+        from v2g.rl_algos import train_opd_student
+        from v2g.solvers import WallClockTimedPolicy
+
+        env = V2GEnv(
+            seed=0, n_ev=20,
+            dynamic_battery_twin=True,
+            cell_heterogeneity=True, aging_cv=0.25, aging_proc_cv=0.12,
+            obs_delay_steps=2, act_delay_steps=1,
+            robust_tube=True, dynamic_tube=True, tube_window_steps=3, tube_margin_kwh=0.08,
+        )
+        # privileged_observation 应与延迟态不同（至少在有车辆充能后）
+        env.reset(seed=0)
+        for _ in range(12):
+            env.step(CausalAGCReserveMaxMILPPolicy(env.day, horizon=6).act(env._observation()))
+        ro_stu = env._observation()
+        ro_priv = env.privileged_observation()
+        self.assertEqual(ro_stu.shape, (22,))
+        self.assertEqual(ro_priv.shape, (22,))
+
+        pol_opd, hist_opd, summ_opd = train_opd_student(
+            env, seed=0, train_seeds=(0, 1), val_seeds=(100,),
+            n_warmup_eps=2, warmup_updates=20, max_episodes=4, updates_per_ep=10,
+            use_agc_memory=True, use_privileged_teacher=True, teacher_horizon=10,
+            device="cpu",
+        )
+        self.assertEqual(len(hist_opd), 4)
+        self.assertIn("best_score", summ_opd)
+
+        timed_student = WallClockTimedPolicy(pol_opd, deadline_ms=2.0)
+        run_episode(env, timed_student)
+        bs = timed_student.budget_summary()
+        self.assertTrue(np.isfinite(env.ledger["reward"]))
+        self.assertEqual(bs["fallback_count"], 0)
+        self.assertLess(bs["mean_ms"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -720,3 +720,21 @@ To verify real-time deployability without artificial horizon truncation, Figure~
 \caption{\texttt{Imp-31} unconstrained wall-clock runtime profile and anytime fallback: (a)~mean and maximum single-step solve latency without artificial limits; (b)~cost preservation on heavy 24-scenario \texttt{DRO-MILP} ($H=24$) under strict deadline budgets.}
 \label{fig:v5imp31}
 \end{figure}
+
+Closing the sub-second economic settlement loop over \SI{4}{\second} PJM \texttt{RegD} waveforms (\texttt{Imp-32}, Figure~\ref{fig:v5imp32}) quantifies the true cost of over-bidding slow EV ramps: when uncapped \texttt{CausalAGC-ReserveMax} bids \SI{86.02}{kW} without hybrid storage, \SI{4}{\second} tracking drops to composite score \num{0.3492} ($<\num{0.75}$), turning nominal reserve income into a net $-\num{34.95}$ yuan/day clawback penalty (\num{-9.62} yuan/day under \texttt{Rule}). Enforcing ramp-constrained bidding (\SI{60}{\second} window, \SI{6.44}{kW} bid) restores compliant tracking (\num{0.9090} score, \num{0.00} clawback) and recovers $+\num{9.20}$ yuan/day net reserve settlement, whereas co-locating a \SI{75}{kW}/\SI{25}{kWh} fast BESS unlocks \SI{77.29}{kW} reserve bids at \num{0.9934} PJM score and $+\num{147.41}$ yuan/day net settlement (cutting daily operating cost from \num{452.61} to \num{278.24} yuan/day at \SI{0.0000}{kWh} shortfall).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v5_imp32_agc_settlement.png}
+\caption{\texttt{Imp-32} ramp-constrained reserve bidding and \SI{4}{\second} PJM performance settlement: (a)~net reserve revenue after PJM score scaling and clawback; (b)~pure-EV ramp-window sweep versus hybrid EV+BESS compliance.}
+\label{fig:v5imp32}
+\end{figure}
+
+Under full \texttt{B5} dynamics with \SI{25}{\percent} cell heterogeneity and dual telemetry/actuation delays ($d_{\mathrm{obs}}=2, d_{\mathrm{act}}=1$; Figure~\ref{fig:v5imp33}), LLM-style On-Policy Distillation (\texttt{Imp-33}, \texttt{OPD\_Edge\_Student}) trained from the zero-delay 24-scenario \texttt{Privileged\_Slow\_Teacher} achieves $-\num{565.75}\pm\num{41.75}$ (\texttt{seen}, \SI{0.0000}{kWh} shortfall) and $-\num{565.30}\pm\num{48.32}$ (\texttt{unseen}, \SI{0.2126}{kWh}), outperforming \texttt{Pure\_Offline\_BC} ($-\num{696.07}$ / $-\num{621.73}$, \num{1.40}/\SI{0.55}{kWh}), \texttt{Reserve\_Guided\_TD3} ($-\num{1446.06}$ / $-\num{1396.24}$), and unprivileged \texttt{CausalAGC} ($-\num{629.34}$ unseen, \SI{0.502}{kWh}) while compressing step latency $16.7\times$ relative to the slow teacher (\SI{0.1515}{\milli\second} mean, \SI{0.2493}{\milli\second} max vs \SI{2.5337}{\milli\second}). Under a tight \SI{0.5}{\milli\second} fast-loop deadline, \texttt{OPD\_Edge\_Student} incurs \num{0} timeouts and holds $-\num{565.30}$ yuan/day, whereas \texttt{CausalAGC} triggers \num{199} fallbacks ($-\num{1307.22}$) and the \texttt{DRO} teacher hits \num{398} timeouts.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/v5_imp33_opd_distillation.png}
+\caption{\texttt{Imp-33} Privileged On-Policy Distillation (\texttt{OPD}) under delayed heterogeneous \texttt{B5} dynamics: (a)~\texttt{Seen} vs \texttt{Unseen} daily cost and departure shortfall; (b)~online inference latency versus unseen operating cost Pareto frontier.}
+\label{fig:v5imp33}
+\end{figure}

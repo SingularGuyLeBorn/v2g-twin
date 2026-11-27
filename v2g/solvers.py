@@ -105,6 +105,7 @@ def _solve_rolling_milp(
     time_limit_s: Optional[float] = None,
     obs=None,
     tracker: Optional[_SolverTimingMixin] = None,
+    max_reserve_bw_kw: Optional[float] = None,
 ) -> Action:
     """求解滚动 H 步健康感知分段老化 MILP（与 DP-MPC 同观测边界）。
 
@@ -153,8 +154,10 @@ def _solve_rolling_milp(
         p_lim_hi = hi0 if j == 0 else max(hi0, agg_hi_est)
         ub[base + 0] = max(0.0, p_lim_hi)
         ub[base + 1] = max(0.0, -p_lim_lo)
-        ub[base + 2] = max(0.0, p_lim_hi - p_lim_lo)
-        ub[base + 3] = max(0.0, p_lim_hi - p_lim_lo)
+        raw_bw = max(0.0, p_lim_hi - p_lim_lo)
+        bw = min(raw_bw, max_reserve_bw_kw) if max_reserve_bw_kw is not None else raw_bw
+        ub[base + 2] = bw
+        ub[base + 3] = bw
         lb[base + 4] = min(e_min, e_now)
         ub[base + 4] = max(e_max, e_now)
 
@@ -235,11 +238,15 @@ class StandardMILPPolicy:
     name = "std_milp"
 
     def __init__(self, day, horizon: int = 8, params: Optional[BatteryParams] = None,
-                 aging: Optional[AgingParams] = None):
+                 aging: Optional[AgingParams] = None,
+                 max_reserve_bw_kw: Optional[float] = None):
         self.day = day
         self.horizon = int(horizon)
         self.params = params or BatteryParams()
         self.aging = aging or AgingParams()
+        self.max_reserve_bw_kw = (
+            None if max_reserve_bw_kw is None else float(max_reserve_bw_kw)
+        )
 
     def act(self, obs) -> Action:
         bounds = action_bounds(obs)
@@ -317,8 +324,13 @@ class StandardMILPPolicy:
             return Action(float(np.clip(0.5 * (lo0 + hi0), lo0, hi0)), 0.0, 0.0)
         x = res.x
         base = float(np.clip(x[0] - x[1], lo0, hi0))
-        return Action(base, float(np.clip(x[2], 0.0, max(0.0, base - lo0))),
-                      float(np.clip(x[3], 0.0, max(0.0, hi0 - base))))
+        up_out = float(np.clip(x[2], 0.0, max(0.0, base - lo0)))
+        dn_out = float(np.clip(x[3], 0.0, max(0.0, hi0 - base)))
+        if self.max_reserve_bw_kw is not None:
+            bw_cap = max(0.0, float(self.max_reserve_bw_kw))
+            up_out = min(up_out, bw_cap)
+            dn_out = min(dn_out, bw_cap)
+        return Action(base, up_out, dn_out)
 
 
 class RollingMILPPolicy(_SolverTimingMixin):
@@ -327,11 +339,13 @@ class RollingMILPPolicy(_SolverTimingMixin):
     name = "rolling_milp"
 
     def __init__(self, day, horizon: int = 12, params: Optional[BatteryParams] = None,
-                 aging: Optional[AgingParams] = None, time_limit_s: Optional[float] = None):
+                 aging: Optional[AgingParams] = None, time_limit_s: Optional[float] = None,
+                 max_reserve_bw_kw: Optional[float] = None):
         self.day = day
         self.horizon = int(horizon)
         self.params = params or BatteryParams()
         self.aging = aging or AgingParams()
+        self.max_reserve_bw_kw = None if max_reserve_bw_kw is None else float(max_reserve_bw_kw)
         self._init_timing(time_limit_s=time_limit_s)
 
     def _step_from_obs(self, obs) -> int:
@@ -380,6 +394,7 @@ class RollingMILPPolicy(_SolverTimingMixin):
             time_limit_s=self.time_limit_s,
             obs=obs,
             tracker=self,
+            max_reserve_bw_kw=self.max_reserve_bw_kw,
         )
 
 
@@ -864,8 +879,10 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
         params: Optional[BatteryParams] = None,
         aging: Optional[AgingParams] = None,
         time_limit_s: Optional[float] = None,
+        max_reserve_bw_kw: Optional[float] = None,
     ):
-        super().__init__(day=day, horizon=horizon, params=params, aging=aging, time_limit_s=time_limit_s)
+        super().__init__(day=day, horizon=horizon, params=params, aging=aging,
+                         time_limit_s=time_limit_s, max_reserve_bw_kw=max_reserve_bw_kw)
         self.overcharge_penalty = float(overcharge_penalty)
         self.buf_kwh = float(buf_kwh)
         self.gate_gap_kwh = float(gate_gap_kwh)
@@ -918,6 +935,7 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
             time_limit_s=self.time_limit_s,
             obs=obs,
             tracker=self,
+            max_reserve_bw_kw=self.max_reserve_bw_kw,
         )
 
 
@@ -982,6 +1000,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
         params: Optional[BatteryParams] = None,
         aging: Optional[AgingParams] = None,
         time_limit_s: Optional[float] = None,
+        max_reserve_bw_kw: Optional[float] = None,
     ):
         super().__init__(
             day=day,
@@ -993,6 +1012,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
             params=params,
             aging=aging,
             time_limit_s=time_limit_s,
+            max_reserve_bw_kw=max_reserve_bw_kw,
         )
         self.safe_buf_kw = float(safe_buf_kw)
         self.agc_gain = float(agc_gain)
@@ -1018,7 +1038,28 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
 
         a_hat = self.agc_pred.predict_one()
         a = float(np.clip(self.agc_gain * a_hat, -0.85, 0.85))
-        p_target = float(np.clip(max(raw_act.base_kw, self.safe_buf_kw), lo_raw, hi_raw))
+        bw_cap = None if self.max_reserve_bw_kw is None else max(0.0, float(self.max_reserve_bw_kw))
+        safe_buf = min(self.safe_buf_kw, 0.5 * bw_cap) if bw_cap is not None else self.safe_buf_kw
+        p_target = float(np.clip(max(raw_act.base_kw, safe_buf), lo_raw, hi_raw))
+        if bw_cap is not None:
+            if a > 1e-4:
+                b1 = float(np.clip(p_target + a * bw_cap, lo_raw, hi_raw))
+                if b1 - lo_raw >= bw_cap - 1e-9:
+                    base_new = b1
+                else:
+                    base_new = float(np.clip((p_target - a * lo_raw) / (1.0 - a), lo_raw, hi_raw))
+            elif a < -1e-4:
+                ag = -a
+                b1 = float(np.clip(p_target - ag * bw_cap, lo_raw, hi_raw))
+                if hi_raw - b1 >= bw_cap - 1e-9:
+                    base_new = b1
+                else:
+                    base_new = float(np.clip((p_target - ag * hi_raw) / (1.0 - ag), lo_raw, hi_raw))
+            else:
+                base_new = p_target
+            up_out = min(bw_cap, max(0.0, base_new - lo_raw))
+            dn_out = min(bw_cap, max(0.0, hi_raw - base_new))
+            return Action(base_new, up_out, dn_out)
         if a > 1e-4:
             base_new = float(np.clip((p_target - a * lo_raw) / (1.0 - a), lo_raw, hi_raw))
         elif a < -1e-4:

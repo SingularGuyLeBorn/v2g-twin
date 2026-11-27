@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from .agg import aggregate, allocate, marginal_price
+from .agc import step_4s_agc_replay
 from .calendar_aging import CalendarAgingModel
 from .contracts import TrafficRequest
 from .data_check import validate_data
@@ -196,7 +197,15 @@ class V2GEnv:
                  cell_heterogeneity: bool = False,
                  aging_cv: float = 0.25,
                  aging_proc_cv: float = 0.12,
-                 adaptive_conformal: bool = False):
+                 adaptive_conformal: bool = False,
+                 ramp_constrained_reserve: bool = False,
+                 reg_window_s: float = 60.0,
+                 agc_perf_settlement: bool = False,
+                 agc_4s_signal=None,
+                 bess_power_kw: float = 0.0,
+                 bess_kwh: float = 0.0,
+                 perf_threshold: float = 0.75,
+                 clawback_mult: float = 0.5):
         validate_data(data_dir)
         self.seed = int(seed)
         self.soh_observer = soh_observer or SohObserver()
@@ -223,6 +232,14 @@ class V2GEnv:
         self.aging_cv = max(0.0, float(aging_cv))
         self.aging_proc_cv = max(0.0, float(aging_proc_cv))
         self.adaptive_conformal = bool(adaptive_conformal)
+        self.ramp_constrained_reserve = bool(ramp_constrained_reserve)
+        self.reg_window_s = float(reg_window_s)
+        self.agc_perf_settlement = bool(agc_perf_settlement)
+        self.agc_4s_signal = agc_4s_signal
+        self.bess_power_kw = float(bess_power_kw)
+        self.bess_kwh = float(bess_kwh)
+        self.perf_threshold = float(perf_threshold)
+        self.clawback_mult = float(clawback_mult)
         cal = getattr(self.soh_observer, "calibrator", None)
         self.conformal_margin = float(conformal_margin) if conformal_margin > 0.0 else (
             float(getattr(cal, "q_hat", 0.0)) if (conformal_margin < 0.0 and cal is not None) else 0.0
@@ -403,10 +420,13 @@ class V2GEnv:
         self._prev_phi = 0.0
         self._cache_k = -1
         self.history = []
+        self._bess_e = 0.5 * self.bess_kwh
+        self._ev_prev_4s_kw = 0.0
         self.ledger = {
             "energy_cost": 0.0,
             "aging_cost": 0.0,
             "reserve_revenue": 0.0,
+            "reserve_clawback": 0.0,
             "violation_penalty": 0.0,
             "departure_penalty": 0.0,
             "shortfall_kwh": 0.0,
@@ -441,24 +461,27 @@ class V2GEnv:
     def _flex_aging(self) -> AgingParams:
         return self.aging if self.aging_price == "binned" else self.aging_linear
 
-    def _prepare(self, k: int):
-        """计算当前步的柔性盒、聚合结果、并网区间和控制区间，并按步缓存。"""
-        if self._cache_k == k:
-            return (
-                self._cache_boxes,
-                self._cache_agg,
-                self._cache_grid[0],
-                self._cache_grid[1],
-                self._cache_ctrl[0],
-                self._cache_ctrl[1],
-            )
-
+    def _build_boxes_and_bounds(self, k: int, privileged: bool = False):
+        """构建第 k 步的车队柔性盒、聚合结果与电网/控制可行区间。"""
         boxes = []
-        total_delay = self.obs_delay_steps + self.act_delay_steps
+        total_delay = 0 if privileged else (self.obs_delay_steps + self.act_delay_steps)
+        act_delay = 0 if privileged else self.act_delay_steps
         for i, ev in enumerate(self.fleet):
             if not is_present(ev, k):
                 continue
-            z_ctrl, h_obs, temp_obs, t_core_obs, r0_obs, v_rc_obs, v_hys_obs = self._obs_snapshot(i)
+            if privileged:
+                st = self.states[i]
+                z_ctrl = float(np.clip(st.z, 0.0, 1.0))
+                h_obs = float(st.h)
+                temp_obs = float(st.temp_c)
+                t_core_obs = float(st.t_core_c)
+                r0_obs = float(st.r0_eff)
+                v_rc_obs = float(st.v_rc + st.v_rc2)
+                v_hys_obs = float(st.s_hys * self.params.hys_max_v)
+                p_prev_use = float(self.p_phys_last[i])
+            else:
+                z_ctrl, h_obs, temp_obs, t_core_obs, r0_obs, v_rc_obs, v_hys_obs = self._obs_snapshot(i)
+                p_prev_use = float(self.p_last[i])
             h_ctrl = h_obs if self.health_envelope else 1.0
             p_max_eff = ev.p_max_kw
             if self.thermal:
@@ -477,13 +500,13 @@ class V2GEnv:
                     ev,
                     z_hat=z_ctrl,
                     h_est=h_ctrl,
-                    p_prev=self.p_last[i],
+                    p_prev=p_prev_use,
                     k=k,
                     params=self.params,
                     aging=self._flex_aging(),
                     temp_c=float(self.day.temp_c[k]) if self.health_envelope else 25.0,
                     p_max_kw=p_max_eff,
-                    soh_margin=self.conformal_margin,
+                    soh_margin=0.0 if privileged else self.conformal_margin,
                     robust_tube=self.robust_tube,
                     tube_margin_kwh=self.tube_margin_kwh,
                     dynamic_tube=self.dynamic_tube,
@@ -491,7 +514,7 @@ class V2GEnv:
                     p_chg_max_kw=p_chg_cap,
                     p_dis_max_kw=p_dis_cap,
                     delay_steps=total_delay,
-                    act_delay_steps=self.act_delay_steps,
+                    act_delay_steps=act_delay,
                     c_deg_mult=c_deg_mult,
                 )
             )
@@ -532,7 +555,21 @@ class V2GEnv:
                 raise DispatchConflict("车群与电网可行区间没有交集")
         else:
             ctrl_lo = ctrl_hi = 0.0
+        return boxes, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi
 
+    def _prepare(self, k: int):
+        """计算当前步的柔性盒、聚合结果、并网区间和控制区间，并按步缓存。"""
+        if self._cache_k == k:
+            return (
+                self._cache_boxes,
+                self._cache_agg,
+                self._cache_grid[0],
+                self._cache_grid[1],
+                self._cache_ctrl[0],
+                self._cache_ctrl[1],
+            )
+
+        boxes, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi = self._build_boxes_and_bounds(k, privileged=False)
         self._cache_k = k
         self._cache_boxes = boxes
         self._cache_agg = agg
@@ -540,15 +577,16 @@ class V2GEnv:
         self._cache_ctrl = (ctrl_lo, ctrl_hi)
         return boxes, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi
 
-    def _observation(self):
-        if self.k >= STEPS_PER_DAY:
-            return np.zeros(OBS_DIM)
-
-        _, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi = self._prepare(self.k)
-        present = self._present_mask(self.k)
+    def _build_observation(self, k: int, agg, grid_lo: float, grid_hi: float,
+                           ctrl_lo: float, ctrl_hi: float, privileged: bool = False):
+        present = self._present_mask(k)
         n_present = int(present.sum())
         if n_present > 0:
-            mean_soc = float(np.mean([self._obs_snapshot(i)[0] for i in range(self.n_ev) if present[i]]))
+            if privileged:
+                z_vals = [float(np.clip(self.states[i].z, 0.0, 1.0)) for i in range(self.n_ev) if present[i]]
+            else:
+                z_vals = [self._obs_snapshot(i)[0] for i in range(self.n_ev) if present[i]]
+            mean_soc = float(np.mean(z_vals))
             gaps = []
             e_now_sum = 0.0
             e_target_sum = 0.0
@@ -556,8 +594,12 @@ class V2GEnv:
             for i in range(self.n_ev):
                 if not present[i]:
                     continue
-                z_obs = self._obs_snapshot(i)[0]
-                h_ctrl = self._ctrl_h(i)
+                if privileged:
+                    z_obs = float(np.clip(self.states[i].z, 0.0, 1.0))
+                    h_ctrl = float(self.states[i].h) if self.health_envelope else 1.0
+                else:
+                    z_obs = self._obs_snapshot(i)[0]
+                    h_ctrl = self._ctrl_h(i)
                 e_now = energy_kwh(self.fleet[i], z_obs, h_ctrl)
                 e_target = target_energy_kwh(self.fleet[i], h_ctrl)
                 gaps.append(e_target - e_now)
@@ -578,14 +620,14 @@ class V2GEnv:
 
         p_lo = [b.lo_kw for b in agg.boxes]
         obs = np.zeros(OBS_DIM)
-        obs[ObsIndex.TIME_SIN] = np.sin(2.0 * np.pi * self.k / STEPS_PER_DAY)
-        obs[ObsIndex.TIME_COS] = np.cos(2.0 * np.pi * self.k / STEPS_PER_DAY)
+        obs[ObsIndex.TIME_SIN] = np.sin(2.0 * np.pi * k / STEPS_PER_DAY)
+        obs[ObsIndex.TIME_COS] = np.cos(2.0 * np.pi * k / STEPS_PER_DAY)
         obs[ObsIndex.PRICE] = float(np.clip(
-            (self.day.price_buy[self.k] - 0.35) / 0.70, 0.0, 1.0))
+            (self.day.price_buy[k] - 0.35) / 0.70, 0.0, 1.0))
         obs[ObsIndex.LOAD] = float(np.clip(
-            (self.day.load_mult[self.k] - 0.40) / 0.20, 0.0, 1.0))
-        obs[ObsIndex.PV] = float(self.day.pv_kw[self.k] / 80.0)
-        obs[ObsIndex.TEMP] = float((self.day.temp_c[self.k] - 20.0) / 15.0)
+            (self.day.load_mult[k] - 0.40) / 0.20, 0.0, 1.0))
+        obs[ObsIndex.PV] = float(self.day.pv_kw[k] / 80.0)
+        obs[ObsIndex.TEMP] = float((self.day.temp_c[k] - 20.0) / 15.0)
         obs[ObsIndex.N_PRESENT] = n_present / self.n_ev
         obs[ObsIndex.MEAN_SOC] = mean_soc
         obs[ObsIndex.MEAN_GAP] = float(np.clip(mean_gap / 10.0, -1.0, 2.0))
@@ -597,13 +639,50 @@ class V2GEnv:
         obs[ObsIndex.LO] = ctrl_lo / 100.0
         obs[ObsIndex.HI] = ctrl_hi / 100.0
         # 策略只看上一时刻 AGC，避免同期激活信号泄漏到申报里。
-        obs[ObsIndex.AGC] = float(self.day.agc[self.k - 1]) if self.k > 0 else 0.0
+        obs[ObsIndex.AGC] = float(self.day.agc[k - 1]) if k > 0 else 0.0
         obs[ObsIndex.MARGINAL_PRICE] = marginal_price(agg, p_lo) / 0.20
         obs[ObsIndex.E_NOW] = e_now_sum / 500.0
         obs[ObsIndex.E_TARGET] = e_target_sum / 500.0
         obs[ObsIndex.CAP] = cap_sum / 1000.0
         obs[ObsIndex.GAP_TOTAL] = gap_total / 500.0
         return obs
+
+    def _observation(self):
+        if self.k >= STEPS_PER_DAY:
+            return np.zeros(OBS_DIM)
+        _, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi = self._prepare(self.k)
+        return self._build_observation(
+            self.k, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi, privileged=False
+        )
+
+    def privileged_observation(self):
+        """Imp-33 特权慢老师专用：返回零延迟真实电化学状态观测（仅用于离线/OPD 蒸馏，严禁测试期调用）。"""
+        if self.k >= STEPS_PER_DAY:
+            return np.zeros(OBS_DIM)
+        _, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi = self._build_boxes_and_bounds(
+            self.k, privileged=True
+        )
+        return self._build_observation(
+            self.k, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi, privileged=True
+        )
+
+    def _max_reserve_bw_kw(self, present=None):
+        """Imp-32a：返回 4 s 斜坡带宽约束的最大可申报备用 (kW)，None 表示不限。"""
+        if not self.ramp_constrained_reserve:
+            return None
+        if present is None:
+            present = self._present_mask(self.k)
+        fleet_ramp_kw_per_s = float(sum(
+            ev.ramp_kw_per_step for i, ev in enumerate(self.fleet) if present[i]
+        )) / (DT_H * 3600.0)
+        return fleet_ramp_kw_per_s * self.reg_window_s + self.bess_power_kw
+
+    def fleet_max_reserve_bw_kw(self) -> float:
+        """整队满员在调节窗口 ``reg_window_s`` 内可跟踪的斜坡+混储峰值备用带宽 (kW)。"""
+        fleet_ramp_kw_per_s = float(sum(
+            ev.ramp_kw_per_step for ev in self.fleet
+        )) / (DT_H * 3600.0)
+        return fleet_ramp_kw_per_s * self.reg_window_s + self.bess_power_kw
 
     def _departure_risk(self, boxes, k: int) -> bool:
         """离站目标进入爬坡临界区时返回 True，由安全层强制满充。"""
@@ -660,12 +739,16 @@ class V2GEnv:
             # 还有离站缺口时不主动放电；否则后期爬坡来不及补回。
             lo = max(lo, 0.0)
 
+        present = self._present_mask(k)
         if self._departure_risk(boxes, k) and hi > lo:
             # 硬约束优先：临界车辆必须满充，本步不申报备用。
             base, up, dn = hi, 0.0, 0.0
         else:
+            bw_cap = self._max_reserve_bw_kw(present)
             base, up, dn = project_action(
-                action.base_kw, action.up_kw, action.dn_kw, lo, hi
+                action.base_kw, action.up_kw, action.dn_kw, lo, hi,
+                max_up_kw=bw_cap,
+                max_dn_kw=bw_cap,
             )
 
         agc = float(self.day.agc[k])
@@ -679,7 +762,6 @@ class V2GEnv:
         if agg.boxes and abs(p_actual - p_requested) > 1e-6:
             raise RuntimeError("逐车分配之和与请求功率不一致")
 
-        present = self._present_mask(k)
         aging_cost = 0.0
         p_ev = np.zeros(self.n_ev)
         delta_ev = np.zeros(self.n_ev)
@@ -781,6 +863,45 @@ class V2GEnv:
             self.day.reserve_price[k] * (up + dn) * DT_H
         )
 
+        # Imp-32b：可选 4 s AGC 重放绩效清算
+        perf_score = 1.0
+        reserve_clawback = 0.0
+        if self.agc_perf_settlement and (up + dn) > 1e-6:
+            n_sub = int(round(900.0 / 4.0))
+            if self.agc_4s_signal is not None:
+                sl = slice(k * n_sub, (k + 1) * n_sub)
+                agc_4s = np.asarray(self.agc_4s_signal[sl], dtype=float)
+                if len(agc_4s) < n_sub:
+                    agc_4s = np.pad(agc_4s, (0, n_sub - len(agc_4s)), mode="edge")
+            else:
+                from .agc import make_agc_signal
+                agc_4s = make_agc_signal(n_sub, dt_s=4.0, seed=self.seed + k)
+            fleet_ramp_kw_per_s = float(sum(
+                ev.ramp_kw_per_step for i, ev in enumerate(self.fleet) if present[i]
+            )) / (DT_H * 3600.0)
+            # Imp-32b：15 min 调度步内车队有足够时间（900 s × 爬坡率）到达新的
+            # 基础功率，因此每个调度步的 4 s 跟踪都以当步 base 为起点。
+            # 跨步累积 ev_prev 会把上一步的跟踪滞后带进来，产生虚假误差。
+            ev_prev = float(base)
+            sc, self._ev_prev_4s_kw, self._bess_e = step_4s_agc_replay(
+                base, up, dn, agc_4s,
+                ev_prev_kw=ev_prev,
+                ramp_kw_per_s=fleet_ramp_kw_per_s,
+                bess_power_kw=self.bess_power_kw,
+                bess_kwh=self.bess_kwh,
+                bess_e=self._bess_e,
+                dt_s=4.0,
+            )
+            perf_score = sc["perf_score"]
+            reserve_raw = reserve_revenue
+            if perf_score >= self.perf_threshold:
+                reserve_revenue = reserve_raw * perf_score
+            else:
+                reserve_clawback = self.clawback_mult * (self.perf_threshold - perf_score) * reserve_raw
+                reserve_revenue = -reserve_clawback
+        else:
+            self._ev_prev_4s_kw = float(p_grid_actual)
+
         p_by_bus = {bus - 1: 0.0 for bus in self.zone_buses}
         for i, ev in enumerate(self.fleet):
             if present[i]:
@@ -821,6 +942,7 @@ class V2GEnv:
         self.ledger["energy_cost"] += energy_cost
         self.ledger["aging_cost"] += aging_cost
         self.ledger["reserve_revenue"] += reserve_revenue
+        self.ledger["reserve_clawback"] += reserve_clawback
         self.ledger["violation_penalty"] += violation_penalty
         self.ledger["departure_penalty"] += departure_penalty
         self.ledger["shortfall_kwh"] += shortfall_kwh
@@ -900,6 +1022,8 @@ class V2GEnv:
             "energy_cost": energy_cost,
             "aging_cost": aging_cost,
             "reserve_revenue": reserve_revenue,
+            "reserve_clawback": reserve_clawback,
+            "perf_score": perf_score,
             "violation_penalty": violation_penalty,
             "departure_penalty": departure_penalty,
             "v_min": grid_res.v_min,

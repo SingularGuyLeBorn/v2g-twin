@@ -89,6 +89,20 @@
 - **不限时间（`deadline_ms=None`）真实耗时**：`CausalAGC (H=10, 20 EV)` 仅需 **`0.75 ms/step`** 均值（峰值 **`3.12 ms`**，全天 `72.2 ms`），扩至 `200 EV` 仍为 **`0.99 ms/step`**（聚合模型呈现 $O(H)$ 而非 $O(N)$）；全天 `H=96` 均值 **`2.43 ms`**（峰值 `17.34 ms`）；重型 24 场景 `DRO-MILP (H=24)` 均值 **`6.03 ms`**；3 母线非线性 `SOCP-OPF` 峰值达 **`41.11 ms`**；
 - **宽松 5000 ms 护盾 vs 紧预算退避**：在 `CausalAGC (H=10)` 上加 `5000 ms` 上限触发 `0` 次退避（结果与不限时完全一致 `-223.25`）；在重型 `DRO-MILP` 上强压 `10 ms` 边缘预算（触发 41 次超时）时，**`Shifted-Horizon MPC Fallback`（移位热启动）保持 `0.0000 kWh` 缺口并将收益守在 `-427.58`**（优于哑中点 `-433.00` 与静态规则 `-472.19`）。
 
+### 三之六、`Imp-32`：斜坡带宽约束入网申报 + 4 s PJM 绩效得分经济清算闭环
+
+在 [safety.py](file:///E:/papers/v2g-twin/v2g/safety.py)、[agc.py](file:///E:/papers/v2g-twin/v2g/agc.py)、[solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py) 与 [env.py](file:///E:/papers/v2g-twin/v2g/env.py) 中贯通 **斜坡带宽硬截断申报（`ramp_constrained_reserve`）** 与 **步内 225 点 4 s 实测 PJM `RegD` 绩效得分经济清算（`agc_perf_settlement`）**（[run_v5_imp32_agc_score_and_ramp_bid.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp32_agc_score_and_ramp_bid.py) · [v5_imp32_agc_settlement.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp32_agc_settlement.png)）：
+- **纯 EV 不限斜坡裸跑必被倒扣**：盲目按 15 min 功率空间报满 `86.02 kW` 时，4 s 复合绩效跌至 **`0.3492`**（远低于 `0.75` 门槛），备用净补贴倒扣为 **`-34.95 元/日`**（`Rule` 同样倒扣 `-9.62 元/日`）；
+- **斜坡带宽主动限额守门**：按 60 s 可跟住斜坡窗口截断申报（仅报 `6.44 kW`），绩效回升至 **`0.9090`**（倒扣 **`0.00`**），净回收 **`+9.20 元/日`**合规补贴；
+- **EV + 站内高速 BESS（`75 kW / 25 kWh`）联合解锁全额补贴**：解锁 `77.29 kW` 全额申报同时绩效达 **`0.9934`**，净备用收入跃升至 **`+147.41 元/日`**，全天总运行成本压低至 **`278.24 元/日`**（vs `452.61 / 462.12`，零缺口 `0.0000 kWh`）。
+
+### 三之七、`Imp-33`：大模型风格在线策略蒸馏（OPD：特权慢老师 → 边缘极速因果学生）
+
+在 [rl_algos.py](file:///E:/papers/v2g-twin/v2g/rl_algos.py)（`train_opd_student`）与 [env.py](file:///E:/papers/v2g-twin/v2g/env.py)（`privileged_observation()`）中实现 **Privileged On-Policy Distillation (`OPD`)**（[run_v5_imp33_opd_distillation.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp33_opd_distillation.py) · [v5_imp33_opd_distillation.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp33_opd_distillation.png)）：
+- **特权慢老师 vs 因果极速学生**：以零延迟物理状态 + 24 场景 `DRO-MILP (H=10, S=24)` 作为特权慢老师（均值 `2.53 ms/step`，峰值 `7.60 ms`），在全量 `B5`（25% 电芯离散 + `obs_delay=2, act_delay=1` + `Dual-EKF/ACI`）上针对学生自己闭环踩出的延迟在轨状态提供稠密步级纠偏，蒸馏出纯 NumPy 26 维因果小网络学生；
+- **消除离线 BC 暴露偏差与稀疏 RL 方差**：`OPD_Edge_Student` 在 `Seen(0..4)` 取得 **`-565.75 ± 41.75`**（严格零缺口 `0.0000`），`Unseen(10..14)` 取得 **`-565.30 ± 48.32`**（缺口 `0.2126`），大幅优于 `Pure_Offline_BC`（`-696.07 / -621.73`，方差 ±272.4）与 `Reserve_Guided_TD3`（`-1446.06 / -1396.24`），并超越无特权在线 `CausalAGC`（`-629.34`）；
+- **16.7× 极速推理与 `0.5 ms` 紧预算零超时**：单步推理仅 **`0.1515 ms`**（最大 `0.2493 ms`）；在 `0.5 ms` 强边缘限时压力下 `OPD_Edge_Student` 实现 **`0` 次超时**并保住 **`-565.30`**，而 `CausalAGC` 超时 `199` 次崩至 `-1307.22`、`DRO` 老师超时 `398` 次。
+
 ---
 
 ## 四、复现命令与产物
@@ -99,4 +113,6 @@
 - V5.3 `B5` 全量动态孪生与延迟消融：[run_v5_imp29_dynamic_battery_twin.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp29_dynamic_battery_twin.py) → [v5_b5_dynamic_twin.png](file:///E:/papers/v2g-twin/paper/figures/v5_b5_dynamic_twin.png)
 - V5.4 `Imp-30` 电芯个体随机动力学方差验证：[run_v5_imp30_cell_heterogeneity.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp30_cell_heterogeneity.py) → [v5_imp30_cell_heterogeneity.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp30_cell_heterogeneity.png)
 - V5.5 `Imp-31` 墙钟耗时与超时移位退避：[run_v5_imp31_wallclock_anytime.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp31_wallclock_anytime.py) → [v5_imp31_wallclock_anytime.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp31_wallclock_anytime.png)
+- V5.6 `Imp-32` 斜坡带宽约束申报 + 4 s PJM 绩效清算：[run_v5_imp32_agc_score_and_ramp_bid.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp32_agc_score_and_ramp_bid.py) → [v5_imp32_agc_settlement.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp32_agc_settlement.png)
+- V5.7 `Imp-33` 特权在线策略蒸馏 OPD：[run_v5_imp33_opd_distillation.py](file:///E:/papers/v2g-twin/scripts/run_v5_imp33_opd_distillation.py) → [v5_imp33_opd_distillation.png](file:///E:/papers/v2g-twin/paper/figures/v5_imp33_opd_distillation.png)
 - 论文主图：[render_pub_figures.py](file:///E:/papers/v2g-twin/scripts/render_pub_figures.py) → [v5_ceiling_breakthrough.png](file:///E:/papers/v2g-twin/paper/figures/v5_ceiling_breakthrough.png)

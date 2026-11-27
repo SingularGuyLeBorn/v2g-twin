@@ -24,10 +24,93 @@ def make_agc_signal(n_steps: int = 3600, dt_s: float = 4.0,
     return np.clip(signal / max(np.max(np.abs(signal)), 1e-9), -1.0, 1.0)
 
 
+def pjm_performance_score(command: np.ndarray, actual: np.ndarray,
+                          reserve_kw: float, n_sat_frac: float = None) -> dict:
+    """Imp-32b：PJM RegD 风格复合绩效评分（Accuracy相关性 + Delay饱和 + Precision精度）。"""
+    cmd = np.asarray(command, dtype=float)
+    act = np.asarray(actual, dtype=float)
+    res_span = max(float(reserve_kw), 1e-9)
+    err = cmd - act
+    rms = float(np.sqrt(np.mean(err ** 2)))
+    nrmse = float(rms / res_span) if float(reserve_kw) > 1e-6 else 0.0
+    sat_frac = float(np.mean(np.abs(err) > 0.05 * res_span)) if n_sat_frac is None else float(n_sat_frac)
+    if float(reserve_kw) <= 1e-6:
+        return {"perf_score": 1.0, "acc_score": 1.0, "delay_score": 1.0, "prec_score": 1.0, "nrmse": 0.0, "sat_frac": 0.0}
+    std_c = float(np.std(cmd))
+    std_a = float(np.std(act))
+    if std_c > 1e-7 and std_a > 1e-7:
+        corr = float(np.corrcoef(cmd, act)[0, 1])
+        acc = float(np.clip(corr, 0.0, 1.0)) if np.isfinite(corr) else 0.0
+    else:
+        acc = 1.0 if rms < 1e-4 else 0.0
+    delay_sc = float(np.clip(1.0 - sat_frac, 0.0, 1.0))
+    prec_sc = float(np.clip(1.0 - rms / max(0.35 * res_span, 1e-6), 0.0, 1.0))
+    perf = float(np.clip((acc + delay_sc + prec_sc) / 3.0, 0.0, 1.0))
+    return {
+        "perf_score": perf,
+        "acc_score": acc,
+        "delay_score": delay_sc,
+        "prec_score": prec_sc,
+        "nrmse": nrmse,
+        "sat_frac": sat_frac,
+    }
+
+
+def step_4s_agc_replay(
+    base_kw: float,
+    up_kw: float,
+    dn_kw: float,
+    agc_slice: np.ndarray,
+    ev_prev_kw: float,
+    ramp_kw_per_s: float,
+    bess_power_kw: float = 0.0,
+    bess_kwh: float = 0.0,
+    bess_e: float = 0.0,
+    dt_s: float = 4.0,
+):
+    """在单个 15 min 调度步内重放 4 s 调频追踪（含可选混储 BESS 接管反转高频差额）。
+
+    返回 ``(metrics_dict, ev_last_next, bess_e_next)``。
+    """
+    agc = np.asarray(agc_slice, dtype=float)
+    cmd = np.where(agc >= 0.0, base_kw - agc * up_kw, base_kw + (-agc) * dn_kw)
+    act = np.empty_like(cmd)
+    ev_last = float(ev_prev_kw)
+    max_ev_step = float(ramp_kw_per_s) * float(dt_s)
+    dt_h = float(dt_s) / 3600.0
+    use_bess = float(bess_power_kw) > 1e-6 and float(bess_kwh) > 1e-6
+    b_e = float(bess_e)
+    b_cap = float(bess_kwh)
+
+    for i, target in enumerate(cmd):
+        if use_bess:
+            soc_restore = 5.0 * (b_e - 0.5 * b_cap)
+            ev_ref = float(target) + soc_restore
+        else:
+            ev_ref = float(target)
+        ev_next = ev_last + float(np.clip(ev_ref - ev_last, -max_ev_step, max_ev_step))
+        ev_last = ev_next
+        if use_bess:
+            gap = float(target) - ev_next
+            p_bess_req = float(np.clip(gap, -float(bess_power_kw), float(bess_power_kw)))
+            if p_bess_req > 0.0:
+                p_bess = min(p_bess_req, (b_cap - b_e) / max(1e-9, dt_h))
+            else:
+                p_bess = max(p_bess_req, -b_e / max(1e-9, dt_h))
+            b_e = float(np.clip(b_e + p_bess * dt_h, 0.0, b_cap))
+            act[i] = ev_next + p_bess
+        else:
+            act[i] = ev_next
+
+    reserve_kw = float(up_kw + dn_kw)
+    sc = pjm_performance_score(cmd, act, reserve_kw=reserve_kw)
+    return sc, float(ev_last), float(b_e)
+
+
 def simulate_tracking(base_kw: float, up_kw: float, dn_kw: float,
                       agc: np.ndarray, ramp_kw_per_s: float,
                       dt_s: float = 4.0):
-    """按 AGC 激活备用，返回跟踪误差与里程指标。
+    """按 AGC 激活备用，返回跟踪误差、里程与 PJM 绩效评分。
 
     车队实际功率以一阶斜坡跟随指令，``ramp_kw_per_s`` 是整队爬坡率。
     """
@@ -47,6 +130,7 @@ def simulate_tracking(base_kw: float, up_kw: float, dn_kw: float,
     error = command - actual
     reserve_kw = max(up_kw + dn_kw, 1e-9)
     mileage_kw = float(np.abs(np.diff(command, prepend=command[0])).sum())
+    sc = pjm_performance_score(command, actual, reserve_kw=float(up_kw + dn_kw))
     return {
         "command": command,
         "actual": actual,
@@ -60,6 +144,7 @@ def simulate_tracking(base_kw: float, up_kw: float, dn_kw: float,
         "saturation_fraction": float(
             np.mean(np.abs(error) > 0.05 * reserve_kw)
         ),
+        "perf_score": sc["perf_score"],
         "mileage_kw": mileage_kw,
     }
 
@@ -95,6 +180,9 @@ def track_day(history, ramp_kw_per_s: float, seed: int = 0,
     reserve = max(
         float(np.mean([h["up_kw"] + h["dn_kw"] for h in history])), 1e-9
     )
+    cmd_all = np.concatenate(all_command)
+    act_all = np.concatenate(all_actual)
+    sc = pjm_performance_score(cmd_all, act_all, reserve_kw=reserve)
     return {
         "rms_error_kw": float(np.sqrt(np.mean(error ** 2))),
         "max_error_kw": float(np.max(np.abs(error))),
@@ -104,8 +192,12 @@ def track_day(history, ramp_kw_per_s: float, seed: int = 0,
         "mileage_kw": float(mileage),
         "mileage_revenue_yuan": float(mileage_price * mileage),
         "throughput_kwh": float(throughput_kwh),
-        "command": np.concatenate(all_command),
-        "actual": np.concatenate(all_actual),
+        "perf_score": sc["perf_score"],
+        "acc_score": sc["acc_score"],
+        "delay_score": sc["delay_score"],
+        "prec_score": sc["prec_score"],
+        "command": cmd_all,
+        "actual": act_all,
         "dt_s": dt_s,
     }
 
@@ -164,6 +256,9 @@ def track_day_hybrid_bess(
         mileage += float(np.abs(np.diff(cmd, prepend=cmd[0])).sum())
     error = np.concatenate(all_error)
     reserve = max(float(np.mean([h["up_kw"] + h["dn_kw"] for h in history])), 1e-9)
+    cmd_all = np.concatenate(all_command)
+    act_all = np.concatenate(all_actual)
+    sc = pjm_performance_score(cmd_all, act_all, reserve_kw=reserve)
     return {
         "rms_error_kw": float(np.sqrt(np.mean(error ** 2))),
         "max_error_kw": float(np.max(np.abs(error))),
@@ -172,7 +267,11 @@ def track_day_hybrid_bess(
         "saturation_fraction": float(np.mean(np.abs(error) > 0.05 * reserve)),
         "mileage_kw": float(mileage),
         "mileage_revenue_yuan": float(mileage_price * mileage),
-        "command": np.concatenate(all_command),
-        "actual": np.concatenate(all_actual),
+        "perf_score": sc["perf_score"],
+        "acc_score": sc["acc_score"],
+        "delay_score": sc["delay_score"],
+        "prec_score": sc["prec_score"],
+        "command": cmd_all,
+        "actual": act_all,
         "dt_s": dt_s,
     }

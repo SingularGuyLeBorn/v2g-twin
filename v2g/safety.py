@@ -10,8 +10,9 @@
 """
 
 
-def project_action(base_kw, up_kw, dn_kw, lo_kw, hi_kw):
-    """返回满足联合约束且离请求最近的 ``(base, up, dn)``。"""
+def project_action(base_kw, up_kw, dn_kw, lo_kw, hi_kw,
+                   max_up_kw=None, max_dn_kw=None):
+    """返回满足联合约束（及可选 4 s 斜坡带宽上限）且离请求最近的 ``(base, up, dn)``。"""
     lo = float(lo_kw)
     hi = float(hi_kw)
     if hi < lo - 1e-9:
@@ -21,6 +22,10 @@ def project_action(base_kw, up_kw, dn_kw, lo_kw, hi_kw):
     b0 = float(base_kw)
     u0 = max(0.0, float(up_kw))
     d0 = max(0.0, float(dn_kw))
+    if max_up_kw is not None:
+        u0 = min(u0, max(0.0, float(max_up_kw)))
+    if max_dn_kw is not None:
+        d0 = min(d0, max(0.0, float(max_dn_kw)))
 
     def evaluate(b):
         b = min(max(b, lo), hi)
