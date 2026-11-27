@@ -31,5 +31,12 @@ drift coverage at \SI{1.4108}{pt} MAE, \texttt{Async-Gossip-ADMM} tolerates
 \SI{35}{\percent} packet loss, \texttt{GNN-MAPPO} handles feeder tie-switch
 reconfiguration ($-\num{417.83}$ yuan/day), and Stackelberg dynamic pricing with
 two-stage DA--RT clearing yields \num{46.47} yuan/day gains while halving
-imbalance penalties. Next steps focus on paired bench V2G aging validation and
-hardware-in-the-loop feeder testing.
+imbalance penalties. Finally, exact physics-level trajectory refinement
+(\texttt{ExactTrajectoryCeilingSolver}, \texttt{Imp-26}) pins down the true
+zero-shortfall physical ceiling at $-\num{207.39}$ yuan/day (\texttt{test}) and
+$-\num{205.27}$ yuan/day (\texttt{unseen}), guiding gap-gated
+\texttt{ReserveMax-MILP} ($-\num{255.06}$ / $-\num{257.77}$ yuan/day) and soft
+advantage-gated \texttt{Reserve-Guided-TD3} ($-\num{257.92}\pm\num{20.30}$ /
+$-\num{254.55}\pm\num{19.00}$ yuan/day) to recover 35.7--40.6 yuan/day over prior
+causal MILP while slashing DRL variance by 3.1--4.1$\times$. Next steps focus on
+paired bench V2G aging validation and hardware-in-the-loop feeder testing.

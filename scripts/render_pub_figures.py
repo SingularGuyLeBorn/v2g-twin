@@ -657,6 +657,96 @@ def render_pareto_and_stages():
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+# 10. V5 Imp-26: Physical Ceiling & Dual Breakthrough (ReserveMax-MILP + Reserve-Guided-TD3)
+# ---------------------------------------------------------------------------
+def render_v5_breakthrough():
+    rep = json.loads((RES_DIR / "v5_breakthrough" / "report.json").read_text(encoding="utf-8"))
+    ceil_t = rep["true_exact_ceiling"]["test_0_4"]
+    ceil_u = rep["true_exact_ceiling"]["unseen_10_14"]
+    rm_t = rep["causal_solvers"]["ReserveMax-MILP (Imp-26a)"]["test_0_4"]
+    rm_u = rep["causal_solvers"]["ReserveMax-MILP (Imp-26a)"]["unseen_10_14"]
+    r8_t = rep["causal_solvers"]["Rolling-MILP (H=8)"]["test_0_4"]
+    r8_u = rep["causal_solvers"]["Rolling-MILP (H=8)"]["unseen_10_14"]
+    rl_t = rep["reserve_guided_td3_test_0_4_agg"]
+    rl_u = rep["reserve_guided_td3_unseen_10_14_agg"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.7))
+    fig.subplots_adjust(wspace=0.30, left=0.21, right=0.97, top=0.84, bottom=0.15)
+
+    # Panel a: Test(0-4) Optimality Gap Closure toward TrueExactCeiling
+    items = [
+        ("Rolling-MILP (H=8)", abs(r8_t["mean_reward"]), r8_t["std_reward"], C_SLATE, "Causal"),
+        ("Guided-TD3 (Imp-20)", 263.665, 44.172, C_NAVY, "Causal"),
+        ("Reserve-Guided-TD3 (Imp-26b)", abs(rl_t["mean"]), rl_t["std"], C_TEAL, "Causal"),
+        ("ReserveMax-MILP (Imp-26a)", abs(rm_t["mean_reward"]), rm_t["std_reward"], C_TEAL, "Causal"),
+        ("TD3 (V3 HPO)", 250.490, 63.806, C_CORAL, "Causal"),
+        ("Oracle-MILP (H=8, Upper)", 228.010, 26.860, C_AMBER, "Omniscient"),
+        ("TrueExactCeiling (Imp-26)", abs(ceil_t["mean_reward"]), ceil_t["std_reward"], "#0f172a", "Omniscient"),
+    ]
+    yp = np.arange(len(items))
+    ceil_val = abs(ceil_t["mean_reward"])
+    ax1.axvline(ceil_val, ls="--", color="#0f172a", lw=1.2, alpha=0.75, zorder=2)
+    for i, (lbl, m, sd, col, kind) in enumerate(items):
+        alpha_b = 0.28 if col == C_TEAL else (0.12 if kind == "Omniscient" else 0.16)
+        ax1.barh(i, m, height=0.52, color=col, alpha=alpha_b, edgecolor=col, lw=1.15)
+        ax1.errorbar(m, i, xerr=sd, fmt="o", color=col, ecolor=col, elinewidth=1.8, capsize=4.0, ms=6.0, zorder=5)
+        ax1.text(m + sd + 4.5, i, f"{m:.1f}±{sd:.1f}", va="center", ha="left", fontsize=7.6,
+                 fontweight="bold" if (col == C_TEAL or lbl.startswith("TrueExact")) else "normal", color="#0f172a")
+    ax1.annotate("Causal gap cut\n83.3 → 47.7 CNY/d", xy=(255.1, 3.0), xytext=(328, 1.35),
+                 fontsize=7.3, fontweight="bold", color=C_TEAL,
+                 bbox=dict(boxstyle="round,pad=0.26", fc="#f0fdfa", ec=C_TEAL, lw=0.8),
+                 arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=1.0, connectionstyle="arc3,rad=-0.12"))
+    ax1.set_yticks(yp); ax1.set_yticklabels([x[0] for x in items], fontsize=8.0)
+    ax1.set_xlim(170, 428); ax1.set_ylim(-0.6, len(items) - 0.35)
+    ax1.set_xlabel("Test(0–4) Net Operating Cost (CNY/day, lower is better ↓)")
+    ax1.set_title("Optimality Gap Closure to Exact Physical Ceiling")
+    _clean_grid(ax1, "x")
+    _panel_tag(ax1, "a", x=-0.34, y=1.06)
+
+    # Panel b: Unseen(10-14) Physical Cost Decomposition (Energy + Aging - Reserve)
+    cats = ["TrueExact\nCeiling", "Reserve-Guided\nTD3 (Imp-26b)", "ReserveMax\nMILP (Imp-26a)", "Rolling\nMILP (H=8)"]
+    eng_vals = [
+        float(np.mean([r["energy_cost"] for r in ceil_u["records"]])),
+        float(rl_u["mean_energy_cost"]),
+        float(rm_u["mean_energy_cost"]),
+        float(r8_u["mean_energy_cost"]),
+    ]
+    age_vals = [
+        float(np.mean([r["aging_cost"] for r in ceil_u["records"]])),
+        float(rl_u["mean_aging"]),
+        float(rm_u["mean_aging"]),
+        float(r8_u["mean_aging"]),
+    ]
+    res_vals = [
+        float(np.mean([r["reserve_revenue"] for r in ceil_u["records"]])),
+        float(rl_u["mean_reserve_rev"]),
+        float(rm_u["mean_reserve_rev"]),
+        float(r8_u["mean_reserve_rev"]),
+    ]
+    net_vals = [abs(ceil_u["mean_reward"]), abs(rl_u["mean"]), abs(rm_u["mean_reward"]), abs(r8_u["mean_reward"])]
+
+    xb = np.arange(len(cats))
+    w = 0.25
+    ax2.bar(xb - w, eng_vals, width=w, color=C_NAVY, alpha=0.85, label="Grid Energy Cost")
+    ax2.bar(xb, age_vals, width=w, color=C_CORAL, alpha=0.82, label="Battery Aging Cost")
+    ax2.bar(xb + w, res_vals, width=w, color=C_TEAL, alpha=0.85, label="AGC Reserve Revenue")
+    for xi, nv in zip(xb, net_vals):
+        ax2.text(xi, max(eng_vals[xi], age_vals[xi], res_vals[xi]) + 9,
+                 f"Net: {nv:.1f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#0f172a")
+    ax2.set_xticks(xb); ax2.set_xticklabels(cats, fontsize=8.0)
+    ax2.set_ylim(0, 365)
+    ax2.set_ylabel("Unseen(10–14) Cost / Revenue (CNY/day)")
+    ax2.set_title("Unseen Cost Decomposition & Overcharge Elimination")
+    ax2.legend(loc="upper left", fontsize=7.3, ncol=1)
+    _clean_grid(ax2, "y")
+    _panel_tag(ax2, "b", x=-0.14, y=1.06)
+
+    fig.savefig(FIG_DIR / "v5_ceiling_breakthrough.png")
+    fig.savefig(RES_DIR / "v5_breakthrough" / "v5_ceiling_breakthrough.png")
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--with-ea", action="store_true", help="同时重跑/刷新 EA 收敛曲线缓存")
@@ -670,6 +760,7 @@ def main():
     render_g_solvers()
     render_g3_rl()
     render_pareto_and_stages()
+    render_v5_breakthrough()
     if args.with_ea or (RES_DIR / "v3_hpo_ea" / "curves_cache.json").exists():
         render_v3_ea(refit_ea=args.with_ea)
     print("Publication-grade figures rendered cleanly.")

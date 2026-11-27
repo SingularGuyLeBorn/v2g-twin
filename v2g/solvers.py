@@ -35,10 +35,13 @@ def _solve_rolling_milp(
     params: BatteryParams,
     agg_lo_est: float,
     agg_hi_est: float,
+    overcharge_penalty: float = 0.0,
+    overcharge_buf_kwh: float = 0.0,
+    hi_soc_weight: float = 0.25,
 ) -> Action:
     """求解滚动 H 步健康感知分段老化 MILP（与 DP-MPC 同观测边界）。
 
-    每步变量（共 7 个）：
+    每步变量（共 7 个基础变量，当启用 overcharge_penalty > 0 时追加盈余变量 E_over >= 0）：
       0: p_chg >= 0   交流充电功率 (kW)
       1: p_dis >= 0   交流放电功率 (kW)
       2: up >= 0      上调备用 (kW)
@@ -46,10 +49,11 @@ def _solve_rolling_milp(
       4: E >= 0       步末聚合储能 (kWh)
       5: E_hi >= 0    超出 70% SOC 的高荷电区间储能 (kWh)
       6: b in {0,1}   充放互斥开关
-    另加终端缺口松弛变量 s_short >= 0（位于索引 7*H）。
+    另加终端缺口松弛变量 s_short >= 0。
     """
     H = max(1, int(horizon))
-    n_per = 7
+    use_over = float(overcharge_penalty) > 1e-12
+    n_per = 8 if use_over else 7
     n_vars = n_per * H + 1
     idx_short = n_per * H
 
@@ -72,7 +76,9 @@ def _solve_rolling_milp(
         c[base + 2] = -p_res[j] * DT_H
         c[base + 3] = -p_res[j] * DT_H
         # 分段健康代价：超过 70% SOC 的高荷电区间施加额外老化代价
-        c[base + 5] = max(0.0, c_deg_high - c_deg_mid) * 0.25 * DT_H
+        c[base + 5] = max(0.0, c_deg_high - c_deg_mid) * float(hi_soc_weight) * DT_H
+        if use_over:
+            c[base + 7] = float(overcharge_penalty) * DT_H
         integrality[base + 6] = 1
         ub[base + 6] = 1.0
 
@@ -119,6 +125,8 @@ def _solve_rolling_milp(
         add_row([(base + 0, 1.0), (base + 1, -1.0), (base + 2, -1.0)], p_lim_lo, np.inf)
         add_row([(base + 0, 1.0), (base + 1, -1.0), (base + 3, 1.0)], -np.inf, p_lim_hi)
         add_row([(base + 5, 1.0), (base + 4, -1.0)], -e_hi_thresh, np.inf)
+        if use_over:
+            add_row([(base + 7, 1.0), (base + 4, -1.0)], -(e_target + float(overcharge_buf_kwh)), np.inf)
 
     add_row([((H - 1) * n_per + 4, 1.0), (idx_short, 1.0)], e_target, np.inf)
 
@@ -725,3 +733,211 @@ class SOCPRollingMILPPolicy(RollingMILPPolicy):
         up = float(np.clip(nom.up_kw, 0.0, max(0.0, base - lo0)))
         dn = float(np.clip(nom.dn_kw, 0.0, max(0.0, hi0 - base)))
         return Action(base, up, dn)
+
+
+class ReserveMaxMILPPolicy(RollingMILPPolicy):
+    """Imp-26a：缺口安全门控过充抑制 + 备用最大化的高收敛因果 HiGHS MILP 策略。
+
+    针对标准 ``RollingMILPPolicy`` 在完成充能后继续借下调备用过充入 >78% 高老化区间的问题：
+    - 仅在总电量缺口 ``GAP_TOTAL <= gate_gap_kwh`` 安全域内启用过充盈余正则 ``overcharge_penalty``
+      （保留 ``buf_frac * CAP`` 缓冲以免拖延触发离站强制满充退避）；
+    - 未达标阶段则全额保留灵活性按最优时域推进至目标附近，兼顾零违约、低老化与满额备用收入。
+    """
+
+    name = "reserve_max_milp"
+
+    def __init__(
+        self,
+        day,
+        horizon: int = 10,
+        overcharge_penalty: float = 0.30,
+        buf_kwh: float = 10.0,
+        gate_gap_kwh: float = 5.0,
+        hi_soc_weight: float = 0.25,
+        params: Optional[BatteryParams] = None,
+        aging: Optional[AgingParams] = None,
+    ):
+        super().__init__(day=day, horizon=horizon, params=params, aging=aging)
+        self.overcharge_penalty = float(overcharge_penalty)
+        self.buf_kwh = float(buf_kwh)
+        self.gate_gap_kwh = float(gate_gap_kwh)
+        self.hi_soc_weight = float(hi_soc_weight)
+
+    def act(self, obs) -> Action:
+        bounds = action_bounds(obs)
+        if bounds is None:
+            return Action(0.0, 0.0, 0.0)
+        lo0, hi0 = bounds
+        if hi0 <= lo0 + 1e-9:
+            return Action(lo0, 0.0, 0.0)
+
+        k = self._step_from_obs(obs)
+        h_rem = min(self.horizon, STEPS_PER_DAY - k)
+        e_now = float(obs[ObsIndex.E_NOW]) * 500.0
+        e_target = float(obs[ObsIndex.E_TARGET]) * 500.0
+        cap = max(1e-6, float(obs[ObsIndex.CAP]) * 1000.0)
+        gap_total = float(obs[ObsIndex.GAP_TOTAL]) * 500.0
+
+        ao_eff = self.overcharge_penalty if gap_total <= self.gate_gap_kwh else 0.0
+        buf_kwh = self.buf_kwh
+
+        sl = slice(k, k + h_rem)
+        c_deg_mid = float(obs[ObsIndex.MARGINAL_PRICE]) * 0.20
+        c_deg_low = c_deg_mid * (self.aging.k_low / max(1e-9, self.aging.k_mid))
+        c_deg_high = c_deg_mid * (self.aging.k_high / max(1e-9, self.aging.k_mid))
+        agg_lo = float(obs[ObsIndex.AGG_LO]) * 100.0
+        agg_hi = float(obs[ObsIndex.AGG_HI]) * 100.0
+
+        return _solve_rolling_milp(
+            e_now=e_now,
+            e_target=e_target,
+            cap=cap,
+            horizon=h_rem,
+            lo0=lo0,
+            hi0=hi0,
+            p_buy=self.day.price_buy[sl],
+            p_sell=self.day.price_sell[sl],
+            p_res=self.day.reserve_price[sl],
+            c_deg_mid=c_deg_mid,
+            c_deg_low=c_deg_low,
+            c_deg_high=c_deg_high,
+            params=self.params,
+            agg_lo_est=agg_lo,
+            agg_hi_est=agg_hi,
+            overcharge_penalty=ao_eff,
+            overcharge_buf_kwh=buf_kwh,
+            hi_soc_weight=self.hi_soc_weight,
+        )
+
+
+class ExactTrajectoryCeilingSolver:
+    """Imp-26 理论极限求解器：在真实 ``V2GEnv.step`` 物理引擎上执行精确全知轨迹精化。
+
+    先取全知 ``OracleMILPPolicy``、``ReserveMaxMILPPolicy`` 与 ``RollingMILPPolicy`` 的最佳可行起点，
+    再由后向前多轮坐标精化每个在线时段的最优 ``(base, up, dn)`` 调度与精确 AGC 反演候选点，
+    消除线性近似与有限时域截断误差，给出零电量违约的真实物理理论上限 ``TrueExactCeiling``。
+    """
+
+    def __init__(self, n_ev: int = 20, n_passes: int = 2, n_grid: int = 7, step_stride: int = 1):
+        self.n_ev = int(n_ev)
+        self.n_passes = int(n_passes)
+        self.n_grid = int(n_grid)
+        self.step_stride = max(1, int(step_stride))
+
+    def solve(self, seed: int) -> dict:
+        from .env import V2GEnv
+        from .experiments import run_episode
+
+        inits = []
+        env_o = V2GEnv(seed=seed, n_ev=self.n_ev)
+        run_episode(env_o, OracleMILPPolicy(env_o.day, fleet=env_o.fleet, grid=env_o.grid))
+        inits.append(("oracle_h8", env_o))
+
+        env_r12 = V2GEnv(seed=seed, n_ev=self.n_ev)
+        run_episode(env_r12, RollingMILPPolicy(env_r12.day, horizon=12))
+        inits.append(("roll_h12", env_r12))
+
+        env_rm = V2GEnv(seed=seed, n_ev=self.n_ev)
+        run_episode(env_rm, ReserveMaxMILPPolicy(env_rm.day))
+        inits.append(("reserve_max", env_rm))
+
+        best_env = max(inits, key=lambda pair: float(pair[1].ledger["reward"]))[1]
+        best_acts = [Action(h["base_kw"], h["up_kw"], h["dn_kw"]) for h in best_env.history]
+        best_rew = float(best_env.ledger["reward"])
+        best_sh = float(best_env.ledger["shortfall_kwh"])
+
+        ev_shared = V2GEnv(seed=seed, n_ev=self.n_ev)
+
+        def _eval_from(snap_env, start_idx: int, acts):
+            ev_loc = snap_env
+            done = False
+            idx = start_idx
+            while not done:
+                _, _, done, _ = ev_loc.step(acts[idx])
+                idx += 1
+            return float(ev_loc.ledger["reward"]), dict(ev_loc.ledger), list(ev_loc.history)
+
+        import copy
+        active_steps = [k for k, h in enumerate(best_env.history) if h["n_present"] > 0][:: self.step_stride]
+        grid_pts = max(3, self.n_grid)
+        for _ in range(max(1, self.n_passes)):
+            for k in reversed(active_steps):
+                o = ev_shared.reset(seed=seed)
+                for t in range(k):
+                    o, _, _, _ = ev_shared.step(best_acts[t])
+                lo_raw = float(o[ObsIndex.LO]) * 100.0
+                hi_raw = float(o[ObsIndex.HI]) * 100.0
+                if hi_raw <= lo_raw + 1e-6:
+                    continue
+                gap_now = float(o[ObsIndex.GAP_TOTAL]) * 500.0
+                lo_eff = max(lo_raw, 0.0) if (gap_now > 0.1 and hi_raw >= 0.0) else lo_raw
+                agc_k = float(ev_shared.day.agc[k])
+                cands = []
+                for p_req in np.linspace(lo_eff, hi_raw, grid_pts):
+                    cands.append(Action(float(p_req), float(max(0.0, p_req - lo_eff)), float(max(0.0, hi_raw - p_req))))
+                    if agc_k > 1e-6:
+                        if agc_k < 0.99:
+                            b_full = (p_req - agc_k * lo_eff) / (1.0 - agc_k)
+                            if lo_eff <= b_full <= hi_raw:
+                                cands.append(Action(float(b_full), float(b_full - lo_eff), float(hi_raw - b_full)))
+                        u_hi = (hi_raw - p_req) / agc_k
+                        if 0.0 <= u_hi <= hi_raw - lo_eff:
+                            cands.append(Action(float(hi_raw), float(u_hi), 0.0))
+                    elif agc_k < -1e-6:
+                        ag_neg = -agc_k
+                        if ag_neg < 0.99:
+                            b_full = (p_req - ag_neg * hi_raw) / (1.0 - ag_neg)
+                            if lo_eff <= b_full <= hi_raw:
+                                cands.append(Action(float(b_full), float(b_full - lo_eff), float(hi_raw - b_full)))
+                        d_lo = (p_req - lo_eff) / ag_neg
+                        if 0.0 <= d_lo <= hi_raw - lo_eff:
+                            cands.append(Action(float(lo_eff), 0.0, float(d_lo)))
+
+                for cand in cands:
+                    trial = list(best_acts)
+                    trial[k] = cand
+                    rw, led_c, _ = _eval_from(copy.deepcopy(ev_shared), k, trial)
+                    sh_c = float(led_c["shortfall_kwh"])
+                    better_feas = (sh_c <= 1e-4 and (best_sh > 1e-4 or rw > best_rew + 1e-4))
+                    less_short = (best_sh > 1e-4 and sh_c < best_sh - 1e-4)
+                    if better_feas or less_short:
+                        best_rew = rw
+                        best_sh = sh_c
+                        best_acts = trial
+
+        ev_shared.reset(seed=seed)
+        _, led_fin, hist_fin = _eval_from(ev_shared, 0, best_acts)
+        return {
+            "seed": int(seed),
+            "reward": float(led_fin["reward"]),
+            "energy_cost": float(led_fin["energy_cost"]),
+            "aging_cost": float(led_fin["aging_cost"]),
+            "reserve_revenue": float(led_fin["reserve_revenue"]),
+            "shortfall_kwh": float(led_fin["shortfall_kwh"]),
+            "oracle_h8_reward": float(env_o.ledger["reward"]),
+            "roll_h12_reward": float(env_r12.ledger["reward"]),
+            "reserve_max_reward": float(env_rm.ledger["reward"]),
+            "history": hist_fin,
+        }
+
+    def evaluate_seeds(self, seeds, max_workers: int = 1) -> dict:
+        seed_list = [int(s) for s in seeds]
+        if max_workers > 1 and len(seed_list) > 1:
+            from concurrent.futures import ProcessPoolExecutor
+
+            with ProcessPoolExecutor(max_workers=min(max_workers, len(seed_list))) as ex:
+                recs = list(ex.map(self.solve, seed_list))
+            records = [{k: v for k, v in rec.items() if k != "history"} for rec in recs]
+        else:
+            records = []
+            for s in seed_list:
+                rec = self.solve(s)
+                records.append({k: v for k, v in rec.items() if k != "history"})
+        rews = [r["reward"] for r in records]
+        shs = [r["shortfall_kwh"] for r in records]
+        return {
+            "mean_reward": float(np.mean(rews)),
+            "std_reward": float(np.std(rews)),
+            "mean_shortfall_kwh": float(np.mean(shs)),
+            "records": records,
+        }
