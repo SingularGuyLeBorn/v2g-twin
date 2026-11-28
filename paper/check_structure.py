@@ -1,7 +1,8 @@
-"""Lightweight LaTeX structure check without a TeX installation."""
+"""Lightweight LaTeX structure and figure integrity check without a TeX installation."""
 
 import pathlib
 import re
+import sys
 
 
 def main():
@@ -9,13 +10,32 @@ def main():
     text = main.read_text(encoding="utf-8")
     tex = [main] + sorted(pathlib.Path("sections").glob("*.tex"))
 
+    missing_inputs = []
     for name in re.findall(r"\\input\{([^}]+)\}", text):
-        print("input", name, pathlib.Path(name + ".tex").exists())
+        exists = pathlib.Path(name + ".tex").exists()
+        print("input", name, exists)
+        if not exists:
+            missing_inputs.append(name)
 
     joined = "\n".join(p.read_text(encoding="utf-8") for p in tex)
     pattern = r"\\includegraphics(?:\[[^]]*\])?\{([^}]+)\}"
+    referenced_figs = []
+    missing_figs = []
     for name in re.findall(pattern, joined):
-        print("figure", name, pathlib.Path(name).exists())
+        exists = pathlib.Path(name).exists()
+        print("figure", name, exists)
+        referenced_figs.append(pathlib.Path(name).name)
+        if not exists:
+            missing_figs.append(name)
+
+    fig_dir_files = sorted(p.name for p in pathlib.Path("figures").glob("*.png"))
+    unreferenced = sorted(set(fig_dir_files) - set(referenced_figs))
+    print("unreferenced figures", unreferenced)
+
+    labels = set(re.findall(r"\\label\{([^}]+)\}", joined))
+    refs = set(re.findall(r"\\ref\{([^}]+)\}", joined))
+    missing_refs = sorted(refs - labels)
+    print("missing cross-refs", missing_refs)
 
     keys = set(re.findall(r"@\w+\{([^,]+),",
                           pathlib.Path("references.bib").read_text(encoding="utf-8")))
@@ -24,13 +44,19 @@ def main():
         for group in re.findall(r"\\cite\{([^}]+)\}",
                                 path.read_text(encoding="utf-8")):
             cites.update(x.strip() for x in group.split(","))
-    print("missing citation keys", sorted(cites - keys))
+    missing_cites = sorted(cites - keys)
+    print("missing citation keys", missing_cites)
     print("unused citation keys", sorted(keys - cites))
 
+    brace_errors = []
     for path in tex:
         content = path.read_text(encoding="utf-8")
         if content.count("{") != content.count("}"):
             print("brace mismatch", path, content.count("{"), content.count("}"))
+            brace_errors.append(str(path))
+
+    if missing_inputs or missing_figs or missing_refs or missing_cites or brace_errors:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
