@@ -24,7 +24,7 @@ import numpy as np  # noqa: E402
 
 from v2g.env import V2GEnv  # noqa: E402
 from v2g.experiments import cvar, run_episode, summary_row  # noqa: E402
-from v2g.rl_algos import (  # noqa: E402
+from v2g.rl import (  # noqa: E402
     train_ddpg,
     train_hrl,
     train_ppo,

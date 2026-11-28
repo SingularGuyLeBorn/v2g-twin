@@ -13,7 +13,7 @@ flex.py / agg.py / safety.py / grid.py / grid_ac.py             (G 物理层)
   ↑
 env.py                         唯一编排层（保留默认 baseline 完全向后兼容）
   ↑
-policy.py / mpc.py / stochastic.py / sac.py / rl_algos.py       (G 调度算法层)
+policy.py / mpc.py / stochastic.py / sac.py / rl/       (G 调度算法层)
 experiments.py / scripts/*                                      (D 合并与归因)
 ```
 

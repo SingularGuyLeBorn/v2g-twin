@@ -22,7 +22,7 @@ import numpy as np  # noqa: E402
 
 from v2g.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.rl_algos import train_guided_td3_iql  # noqa: E402
+from v2g.rl import train_guided_td3_iql  # noqa: E402
 from v2g.tuning import AdaptiveHPO  # noqa: E402
 
 

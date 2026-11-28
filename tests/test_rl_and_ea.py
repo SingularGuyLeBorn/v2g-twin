@@ -43,7 +43,7 @@ class TestV3RLAndEA(unittest.TestCase):
 
     @unittest.skipUnless(HAS_TORCH and HAS_SCIPY, "需要 torch 与 scipy")
     def test_v3_rl_residual_gru_iqn_mappo_and_adaptive_smoke(self):
-        from v2g.rl_algos import train_ctde_mappo, train_rl_adaptive
+        from v2g.rl import train_ctde_mappo, train_rl_adaptive
 
         env = V2GEnv(seed=0, n_ev=10, reward_shaping=True)
         p_res, _, info_r = train_rl_adaptive("Residual-MILP-PPO", env, {"lr": 3e-4}, max_episodes=6, device="cpu")

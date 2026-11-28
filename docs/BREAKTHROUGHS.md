@@ -25,7 +25,7 @@
 
 1. **`ReserveMaxMILPPolicy`（[v2g/solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py)）**：
    - 在 `GAP_TOTAL <= 5.0 kWh` 安全域内启用过充盈余正则（`overcharge_penalty=0.30, buf_kwh=10.0`），避免无回报囤电入高老化区。
-2. **`train_reserve_guided_td3`（[v2g/rl_algos.py](file:///E:/papers/v2g-twin/v2g/rl_algos.py)）**：
+2. **`train_reserve_guided_td3`（[v2g/rl/](file:///E:/papers/v2g-twin/v2g/rl/)）**：
    - 以 `ReserveMaxMILPPolicy` 生成零违约强示范，结合 Target-Q 软优势门控行为克隆（保留 `0.35` 下界防 Critic 初期过估计归零），经 GPU `Val(100,101)` 自适应 HPO 后做 3 训练种子盲测。
 3. **动态时变 Conformal 离站护盾（[v2g/flex.py](file:///E:/papers/v2g-twin/v2g/flex.py), [v2g/env.py](file:///E:/papers/v2g-twin/v2g/env.py)）**：
    - 新增 `dynamic_tube=True, tube_window_steps=3, tube_margin_kwh=0.08`：距离离站大于 3 步时完全不膨胀下界，仅在临近离站最后 3 步（`n_steps <= 3`）按 `(w+1-n)/w` 线性收紧缓冲，将 `0.006–0.021 kWh` 微小缺口彻底清零至 **`0.0000 kWh`**，同时几乎零收益损耗（`-256.81 / -257.67`）。
@@ -98,7 +98,7 @@
 
 ### 三之七、大模型风格在线策略蒸馏（OPD：特权慢老师 → 边缘极速因果学生）
 
-在 [rl_algos.py](file:///E:/papers/v2g-twin/v2g/rl_algos.py)（`train_opd_student`）与 [env.py](file:///E:/papers/v2g-twin/v2g/env.py)（`privileged_observation()`）中实现 **Privileged On-Policy Distillation (`OPD`)**（[run_opd_distillation.py](file:///E:/papers/v2g-twin/scripts/run/run_opd_distillation.py) · [opd_distillation.png](file:///E:/papers/v2g-twin/paper/figures/opd_distillation.png)）：
+在 [rl/](file:///E:/papers/v2g-twin/v2g/rl/)（`train_opd_student`）与 [env.py](file:///E:/papers/v2g-twin/v2g/env.py)（`privileged_observation()`）中实现 **Privileged On-Policy Distillation (`OPD`)**（[run_opd_distillation.py](file:///E:/papers/v2g-twin/scripts/run/run_opd_distillation.py) · [opd_distillation.png](file:///E:/papers/v2g-twin/paper/figures/opd_distillation.png)）：
 - **特权慢老师 vs 因果极速学生**：以零延迟物理状态 + 24 场景 `DRO-MILP (H=10, S=24)` 作为特权慢老师（均值 `2.53 ms/step`，峰值 `7.60 ms`），在全量 `B5`（25% 电芯离散 + `obs_delay=2, act_delay=1` + `Dual-EKF/ACI`）上针对学生自己闭环踩出的延迟在轨状态提供稠密步级纠偏，蒸馏出纯 NumPy 26 维因果小网络学生；
 - **消除离线 BC 暴露偏差与稀疏 RL 方差**：`OPD_Edge_Student` 在 `Seen(0..4)` 取得 **`-565.75 ± 41.75`**（严格零缺口 `0.0000`），`Unseen(10..14)` 取得 **`-565.30 ± 48.32`**（缺口 `0.2126`），大幅优于 `Pure_Offline_BC`（`-696.07 / -621.73`，方差 ±272.4）与 `Reserve_Guided_TD3`（`-1446.06 / -1396.24`），并超越无特权在线 `CausalAGC`（`-629.34`）；
 - **16.7× 极速推理与 `0.5 ms` 紧预算零超时**：单步推理仅 **`0.1515 ms`**（最大 `0.2493 ms`）；在 `0.5 ms` 强边缘限时压力下 `OPD_Edge_Student` 实现 **`0` 次超时**并保住 **`-565.30`**，而 `CausalAGC` 超时 `199` 次崩至 `-1307.22`、`DRO` 老师超时 `398` 次。

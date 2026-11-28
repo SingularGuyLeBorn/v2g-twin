@@ -14,7 +14,7 @@
    - SOH 与长时退化建模：`PINN`（XJTU 24 颗电芯单会话观测）、`PG-Mamba`（387 颗 XJTU/MIT/HUST/TJU 电芯时序 SOH 观测）、跨化学体系 `Few-Shot` 与 `Continual-TTA + Adaptive Conformal Inference (ACI)` 漂移自适应，以及 Stanford Arrhenius 日历老化拟合。
 2. **动态健康柔性包络（[flex.py](v2g/flex.py), [agg.py](v2g/agg.py)）**
    - 通过**后向可达集（Backward-Reachable Set）+ 二分法**，将 SOH、温升/端电压降额、爬坡速率与离站电量约束实时翻译为单车可控区间 $[\underline{p}_{i,k}, \overline{p}_{i,k}]$，结合 `RobustTubeFlex` / `Dynamic Conformal Departure Shield` 保障零离站缺口；使用 3 段 SOC 分箱边际损伤定价与阻抗优先级分选形成站级柔性供给与报价。
-3. **调度规划、学习与边缘蒸馏（[solvers.py](v2g/solvers.py), [mpc.py](v2g/mpc.py), [heuristics.py](v2g/heuristics.py), [rl_algos.py](v2g/rl_algos.py), [distributed.py](v2g/distributed.py), [market.py](v2g/market.py)）**
+3. **调度规划、学习与边缘蒸馏（[solvers.py](v2g/solvers.py), [mpc.py](v2g/mpc.py), [heuristics.py](v2g/heuristics.py), [rl/](v2g/rl/), [distributed.py](v2g/distributed.py), [market.py](v2g/market.py)）**
    - 耦合弹性交通排队与 CTM 拥堵（[traffic.py](v2g/traffic.py)，`T0–T3`）、IEEE 33 节点配电网（`LinDistFlow` / `DistFlow SOCP-OPF` / AC 前推回代，[grid.py](v2g/grid.py)、[grid_ac.py](v2g/grid_ac.py)）及两级市场 / Stackelberg 动态定价。
    - 横向评测四大算法族：数学规划与控制（`Rule`, `DP-MPC`, `TwoStage-Stoch`, `Std-MILP`, `Rolling-MILP`, `DRO-MILP`, `SOCP-OPF`, `Async-Gossip-ADMM`, `ReserveMax-MILP`, `CausalAGC-ReserveMax+DynShield`, `ExactTrajectoryCeilingSolver`）、进化与多目标搜索（`CEM`, `PSO`, `GA`, `DE`, `DE-Adaptive`, `SA`, `CMA-ES`, `SA-CMA-ES`, `Memetic-PSODE`, `NSGA-II`, `NSGA-III`）、深度强化学习（`PPO`, `SAC-Full`, `ShieldedWarmSAC`, `DDPG`, `TD3`, `QR-DQN`, `HRL`, `GRU-IQN`, `Residual-MILP-PPO`, `Guided-TD3`, `Reserve-Guided-TD3`, `CTDE-MAPPO`, `GNN-MAPPO`），以及大模型式**特权在线蒸馏（Privileged OPD Edge Student）**。
 4. **安全锁、亚分钟 AGC 结算与跨日寿命反馈（[safety.py](v2g/safety.py), [agc.py](v2g/agc.py), [env.py](v2g/env.py)）**
@@ -78,7 +78,7 @@ v2g/               核心算法与仿真库
   policy.py / mpc.py / stochastic.py 规则、CEM、DP-MPC 与两阶段随机规划
   solvers.py       HiGHS MILP 族（Std / Rolling / DRO / ReserveMax / CausalAGC / ExactCeiling）
   heuristics.py    进化与多目标搜索（PSO / GA / DE / SA / CMA-ES / SA-CMA-ES / Memetic-PSODE / NSGA-II / NSGA-III）
-  sac.py / rl_algos.py 分位数 SAC、PPO、TD3、DDPG、QR-DQN、HRL、GRU-IQN、Guided-TD3、GNN-MAPPO 与 OPD 蒸馏
+  sac.py / rl/        分位数 SAC 与 RL 子包（PPO、TD3、DDPG、QR-DQN、HRL、GRU-IQN、Guided-TD3、GNN-MAPPO、OPD 蒸馏）
   distributed.py   异步 Gossip-ADMM 与分布式协调
   market.py        Stackelberg 动态电价与 DA–RT 两阶段市场清算
   tuning.py        验证集高原逃逸与三集隔离 HPO 引擎

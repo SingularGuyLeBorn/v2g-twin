@@ -42,7 +42,7 @@ class TestHeuristicsAndRL(unittest.TestCase):
 
     @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
     def test_rl_algos_smoke(self):
-        from v2g.rl_algos import (
+        from v2g.rl import (
             train_ddpg,
             train_hrl,
             train_ppo,

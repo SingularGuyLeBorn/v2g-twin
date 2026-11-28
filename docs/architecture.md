@@ -39,7 +39,7 @@
 | `v2g/policy.py` / `v2g/mpc.py` / `v2g/stochastic.py` | 规则基线、CEM、8 步 DP-MPC 与场景加权两阶段随机规划 |
 | `v2g/solvers.py` | HiGHS MILP 系列（`Std`/`Rolling`/`DRO`/`ReserveMax`/`CausalAGC`）与真实物理天花板精化器 |
 | `v2g/heuristics.py` | 单/多目标启发式与进化算法（`PSO`/`GA`/`DE`/`SA`/`CMA-ES`/`SA-CMA-ES`/`Memetic-PSODE`/`NSGA-II`/`NSGA-III`） |
-| `v2g/sac.py` / `v2g/rl_algos.py` | 分位数 CVaR SAC、`PPO`、`TD3`、`DDPG`、`QR-DQN`、`HRL`、`GRU-IQN`、`Guided-TD3`、`GNN-MAPPO` 与 `OPD` |
+| `v2g/sac.py` / `v2g/rl/` | 分位数 CVaR SAC、`PPO`、`TD3`、`DDPG`、`QR-DQN`、`HRL`、`GRU-IQN`、`Guided-TD3`、`GNN-MAPPO` 与 `OPD` |
 | `v2g/distributed.py` | 同步/异步 `Gossip-ADMM` 多站分布式协调 |
 | `v2g/tuning.py` | 验证集高原逃逸监测与三集隔离自适应 HPO 引擎 |
 | `v2g/agc.py` | 4 s AGC 波形跟踪、快充 BESS 高通解耦与 PJM 复合绩效评分 |

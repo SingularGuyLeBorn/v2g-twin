@@ -33,7 +33,7 @@ from v2g.experiments import cvar, run_episode, run_multiday  # noqa: E402
 from v2g.grid import load_case33  # noqa: E402
 from v2g.mpc import MPCPolicy  # noqa: E402
 from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.rl_algos import train_ctde_mappo  # noqa: E402
+from v2g.rl import train_ctde_mappo  # noqa: E402
 from v2g.soh import OnlineWaveformSohObserver, SplitConformalCalibrator  # noqa: E402
 from v2g.solvers import (  # noqa: E402
     ExactPerEVOracleMILP,

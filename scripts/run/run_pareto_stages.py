@@ -38,7 +38,7 @@ from v2g.heuristics import train_memetic_health_psode  # noqa: E402
 from v2g.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
 from v2g.mpc import MPCPolicy  # noqa: E402
 from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.rl_algos import train_shielded_warm_sac  # noqa: E402
+from v2g.rl import train_shielded_warm_sac  # noqa: E402
 from v2g.solvers import RollingMILPPolicy  # noqa: E402
 
 

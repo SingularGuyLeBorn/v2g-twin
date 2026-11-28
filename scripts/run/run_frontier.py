@@ -40,7 +40,7 @@ from v2g.mamba_soh import ContinualTTAMambaObserver, MambaSohNet, MambaSohObserv
 from v2g.market import TwoStageElectricityMarket  # noqa: E402
 from v2g.mpc import MPCPolicy  # noqa: E402
 from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.rl_algos import train_ctde_mappo, train_gnn_mappo  # noqa: E402
+from v2g.rl import train_ctde_mappo, train_gnn_mappo  # noqa: E402
 from v2g.soh import SplitConformalCalibrator  # noqa: E402
 from v2g.solvers import RollingMILPPolicy, SOCPRollingMILPPolicy  # noqa: E402
 from v2g.traffic import solve_stackelberg_pricing  # noqa: E402

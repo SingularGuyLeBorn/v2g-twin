@@ -6,7 +6,7 @@ import numpy as np
 
 from v2g.env import V2GEnv
 from v2g.experiments import run_episode
-from v2g.rl_algos import train_reserve_guided_td3
+from v2g.rl import train_reserve_guided_td3
 from v2g.solvers import (
     CausalAGCPredictor,
     CausalAGCReserveMaxMILPPolicy,
@@ -240,7 +240,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertGreater(env_bess.ledger["reserve_revenue"], env_capped.ledger["reserve_revenue"])
 
     def test_opd_privileged_distillation_and_edge_latency(self):
-        from v2g.rl_algos import train_opd_student
+        from v2g.rl import train_opd_student
         from v2g.solvers import WallClockTimedPolicy
 
         env = V2GEnv(

@@ -11,7 +11,7 @@ from v2g.grid import load_case33
 from v2g.grid_ac import solve_ac_multi
 from v2g.mamba_soh import ContinualTTAMambaObserver
 from v2g.market import TwoStageElectricityMarket
-from v2g.rl_algos import train_gnn_mappo, train_guided_td3_iql
+from v2g.rl import train_gnn_mappo, train_guided_td3_iql
 from v2g.soh import AdaptiveConformalCalibrator
 from v2g.solvers import SOCPRollingMILPPolicy
 from v2g.traffic import apply_early_unplug_shocks, solve_stackelberg_pricing

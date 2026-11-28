@@ -22,7 +22,7 @@ import numpy as np  # noqa: E402
 
 from v2g.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.rl_algos import train_reserve_guided_td3  # noqa: E402
+from v2g.rl import train_reserve_guided_td3  # noqa: E402
 from v2g.solvers import (  # noqa: E402
     ExactTrajectoryCeilingSolver,
     ReserveMaxMILPPolicy,

@@ -30,7 +30,7 @@ from scripts.run.run_hpo_mamba import _train_mamba_adaptive  # noqa: E402
 from v2g.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
 from v2g.mamba_soh import ContinualTTAMambaObserver  # noqa: E402
-from v2g.rl_algos import train_ctde_mappo, train_gnn_mappo  # noqa: E402
+from v2g.rl import train_ctde_mappo, train_gnn_mappo  # noqa: E402
 from v2g.soh import SplitConformalCalibrator  # noqa: E402
 
 

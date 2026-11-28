@@ -33,7 +33,7 @@ import numpy as np  # noqa: E402
 
 from v2g.env import V2GEnv  # noqa: E402
 from v2g.experiments import cvar, run_episode  # noqa: E402
-from v2g.rl_algos import train_rl_adaptive  # noqa: E402
+from v2g.rl import train_rl_adaptive  # noqa: E402
 from v2g.tuning import AdaptiveHPO  # noqa: E402
 
 
