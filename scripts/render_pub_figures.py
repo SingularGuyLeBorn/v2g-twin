@@ -21,7 +21,16 @@ from v2g.agc import track_day, track_day_hybrid_bess  # noqa: E402
 from v2g.contracts import TrafficRequest  # noqa: E402
 from v2g.env import V2GEnv, load_day  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.heuristics import train_de_adaptive, train_sa_cma_es_adaptive  # noqa: E402
+from v2g.heuristics import (  # noqa: E402
+    train_cma_es,
+    train_de,
+    train_de_adaptive,
+    train_ga,
+    train_memetic_health_psode,
+    train_pso,
+    train_sa,
+    train_sa_cma_es_adaptive,
+)
 from v2g.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
 from v2g.policy import RuleBasedPolicy  # noqa: E402
 from v2g.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy  # noqa: E402
@@ -598,14 +607,16 @@ def render_g3_rl():
     v5_rl = json.loads((RES_DIR / "v5_breakthrough" / "report.json").read_text(encoding="utf-8"))
     curves = _read_swan_curves("run-*fslyou4e/run-*.swanlab", "train_reward_500/")
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 4.7))
-    fig.subplots_adjust(wspace=0.25, left=0.06, right=0.98, top=0.83, bottom=0.25)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 4.7))
+    fig.subplots_adjust(wspace=0.24, left=0.06, right=0.98, top=0.83, bottom=0.25)
 
     bars = [
         ("PPO\n(500ep)", abs(rep["PPO"]["reward_mean"]), rep["PPO"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
+        ("HRL\n(500ep)", abs(rep["HRL"]["reward_mean"]), rep["HRL"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("SAC-Full\n(500ep)", abs(rep["SAC-Full"]["reward_mean"]), rep["SAC-Full"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("ShieldedSAC\n(500ep)", abs(rep["ShieldedWarmSAC (Imp-6)"]["reward_mean"]), rep["ShieldedWarmSAC (Imp-6)"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("TD3\n(500ep)", abs(rep["TD3"]["reward_mean"]), rep["TD3"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
+        ("DDPG\n(500ep)", abs(rep["DDPG"]["reward_mean"]), rep["DDPG"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("QR-DQN\n(500ep)", abs(rep["QR-DQN"]["reward_mean"]), rep["QR-DQN"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("ShieldedSAC\n(Val-Tuned)", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
          v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
@@ -625,13 +636,13 @@ def render_g3_rl():
         seen_grp.add(grp)
         ax1.bar(xi, m, width=0.58, color=col, alpha=0.25 if col != C_TEAL else 0.34,
                 edgecolor=col, lw=1.1, label=lbl)
-        ax1.errorbar(xi, m, yerr=sd, fmt="o", color=col, ecolor="#0f172a", capsize=3.5, lw=1.3, ms=4.8, zorder=5)
-        ax1.text(xi, m + sd + 4.5, f"{m:.1f}", ha="center", va="bottom", fontsize=7.0,
+        ax1.errorbar(xi, m, yerr=sd, fmt="o", color=col, ecolor="#0f172a", capsize=3.2, lw=1.3, ms=4.5, zorder=5)
+        ax1.text(xi, m + sd + 4.5, f"{m:.1f}", ha="center", va="bottom", fontsize=6.8,
                  fontweight="bold" if col == C_TEAL else "normal")
     ax1.axhline(378.26, ls=":", color=C_AMBER, lw=1.3, label="DP-MPC baseline")
     ax1.axhline(290.73, ls="--", color="#0f172a", lw=1.3, label="Rolling-MILP baseline")
-    ax1.text(9.45, 381.0, "DP-MPC: 378.3", ha="right", va="bottom", fontsize=7.0, color=C_AMBER, fontweight="bold")
-    ax1.text(9.45, 293.5, "Rolling-MILP: 290.7", ha="right", va="bottom", fontsize=7.0, color="#0f172a", fontweight="bold")
+    ax1.text(len(bars) - 0.55, 381.0, "DP-MPC: 378.3", ha="right", va="bottom", fontsize=7.0, color=C_AMBER, fontweight="bold")
+    ax1.text(len(bars) - 0.55, 293.5, "Rolling-MILP: 290.7", ha="right", va="bottom", fontsize=7.0, color="#0f172a", fontweight="bold")
     ax1.set_xticks(xb)
     ax1.set_xticklabels([b[0] for b in bars], rotation=24, ha="right", fontsize=7.2)
     ax1.set_ylim(210, 448)
@@ -1291,6 +1302,100 @@ def render_v4_socp_gnn():
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+# 18. Full-Budget Metaheuristics & NSGA-II Pareto Front (clean style, zero Imp tags)
+# ---------------------------------------------------------------------------
+def render_g_heuristics(refit_heur: bool = False):
+    heur_dir = RES_DIR / "g_heuristics"
+    rep = json.loads((heur_dir / "report.json").read_text(encoding="utf-8"))
+    pareto_pts = json.loads((heur_dir / "nsga2_pareto.json").read_text(encoding="utf-8"))["pareto_front"]
+    cache_p = heur_dir / "curves_cache.json"
+
+    if refit_heur or not cache_p.exists():
+        pop, iters = 24, 30
+        curves_s0 = {}
+        for nm, fn in [
+            ("PSO", lambda e: train_pso(e, seed=0, pop_size=pop, iters=iters)),
+            ("GA", lambda e: train_ga(e, seed=0, pop_size=pop, generations=iters)),
+            ("DE", lambda e: train_de(e, seed=0, pop_size=pop, generations=iters)),
+            ("SA", lambda e: train_sa(e, seed=0, steps=pop * iters)),
+            ("CMA-ES", lambda e: train_cma_es(e, seed=0, pop_size=pop, iters=iters)),
+            ("Memetic-PSODE", lambda e: train_memetic_health_psode(e, seed=0, pop_size=pop, iters=iters)),
+        ]:
+            _, c = fn(V2GEnv(seed=0, n_ev=20))
+            curves_s0[nm] = [float(v) for v in c]
+        cache_p.write_text(json.dumps(curves_s0, indent=2), encoding="utf-8")
+    else:
+        curves_s0 = json.loads(cache_p.read_text(encoding="utf-8"))
+
+    fig, axes = plt.subplots(1, 3, figsize=(13.8, 4.3))
+    fig.subplots_adjust(wspace=0.33, left=0.06, right=0.98, top=0.84, bottom=0.20)
+
+    order = [
+        ("CEM", "CEM", C_SLATE),
+        ("SA", "SA", C_SLATE),
+        ("GA", "GA", C_NAVY),
+        ("Memetic-PSODE (Imp-5)", "Memetic-\nPSODE", C_NAVY),
+        ("PSO", "PSO", C_NAVY),
+        ("DE", "DE", "#14b8a6"),
+        ("CMA-ES", "CMA-ES", C_TEAL),
+    ]
+    ax = axes[0]
+    xb = np.arange(len(order))
+    for xi, (k, lbl, col) in enumerate(order):
+        m, sd = abs(rep[k]["reward_mean"]), rep[k]["reward_std"]
+        ax.bar(xi, m, width=0.56, color=col, alpha=0.26 if col != C_TEAL else 0.36, edgecolor=col, lw=1.15)
+        ax.errorbar(xi, m, yerr=sd, fmt="o", color=col, ecolor="#0f172a", capsize=3.5, lw=1.4, ms=5.0, zorder=5)
+        ax.text(xi, m + sd + 6, f"{m:.1f}", ha="center", va="bottom", fontsize=7.2,
+                fontweight="bold" if col == C_TEAL else "normal")
+    ax.set_xticks(xb); ax.set_xticklabels([o[1] for o in order], fontsize=7.5)
+    ax.set_ylim(195, 455)
+    ax.set_ylabel("5-Seed Daily Net Cost (CNY/day ↓)")
+    ax.set_title("Full-Budget Metaheuristics (5 Seeds)")
+    _clean_grid(ax, "y")
+    _panel_tag(ax, "a", x=-0.16, y=1.06)
+
+    ax = axes[1]
+    styles_c = [
+        ("Memetic-PSODE", C_TEAL, "-", 2.0),
+        ("DE", C_NAVY, "--", 1.9),
+        ("CMA-ES", "#6366f1", "-.", 2.0),
+        ("PSO", C_AMBER, "-", 1.7),
+        ("GA", "#0284c7", ":", 1.8),
+        ("SA", C_CORAL, "--", 1.6),
+    ]
+    for nm, col, ls, lw in styles_c:
+        c = curves_s0[nm]
+        ax.plot(np.linspace(0, 1, len(c)), [-v for v in c], color=col, ls=ls, lw=lw, label=nm)
+    ax.set_xlabel("Normalized Search Progress (Seed 0)")
+    ax.set_ylabel("Best Found Net Cost (CNY/day ↓)")
+    ax.set_title("Evolutionary Search Convergence")
+    ax.legend(loc="upper right", fontsize=7.1, ncol=2)
+    _clean_grid(ax, "both")
+    _panel_tag(ax, "b", x=-0.16, y=1.06)
+
+    ax = axes[2]
+    pts = sorted(pareto_pts, key=lambda p: p["soh_loss_pct"])
+    xs = [p["soh_loss_pct"] * 100.0 for p in pts]
+    ys = [p["net_op_cost"] for p in pts]
+    ax.plot(xs, ys, "o-", color=C_TEAL, lw=2.0, ms=6.8, label="NSGA-II Non-dominated")
+    for xp, yp in zip(xs, ys):
+        ax.annotate(f"({xp:.2f}, {yp:.1f})", (xp, yp), xytext=(4, 6), textcoords="offset points",
+                    fontsize=6.8, color="#0f172a")
+    ax.set_xlim(min(xs) - 0.006, max(xs) + 0.012)
+    ax.set_ylim(min(ys) - 6.0, max(ys) + 8.0)
+    ax.set_xlabel(r"Mean Daily SOH Loss ($\times 10^{-2}$ %-pt ↓)")
+    ax.set_ylabel("Net Op Cost (CNY/day ↓)")
+    ax.set_title("NSGA-II Economic–Degradation Pareto")
+    ax.legend(loc="upper right", fontsize=7.3)
+    _clean_grid(ax, "both")
+    _panel_tag(ax, "c", x=-0.16, y=1.06)
+
+    fig.savefig(FIG_DIR / "g_heuristics_convergence.png")
+    fig.savefig(heur_dir / "convergence.png")
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--with-ea", action="store_true", help="同时重跑/刷新 EA 收敛曲线缓存")
@@ -1312,6 +1417,7 @@ def main():
     render_g3_rl()
     render_pareto_and_stages()
     render_v5_breakthrough()
+    render_g_heuristics(refit_heur=args.with_ea)
     if args.with_ea or (RES_DIR / "v3_hpo_ea" / "curves_cache.json").exists():
         render_v3_ea(refit_ea=args.with_ea)
     print("Publication-grade figures rendered cleanly.")

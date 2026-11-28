@@ -1,66 +1,38 @@
-# GitHub 项目
+# GitHub 仓库与 CI 说明
 
 ## 仓库信息
 
 | 项 | 值 |
 |---|---|
-| 远端 | <https://github.com/SingularGuyLeBorn/v2g-twin> |
-| 可见性 | **Private**（论文未投稿期间保持私有） |
+| 远端地址 | <https://github.com/SingularGuyLeBorn/v2g-twin> |
+| 可见性 | **Public** |
 | 本地路径 | `E:\papers\v2g-twin` |
 | 默认分支 | `master` |
-| 账号 | `SingularGuyLeBorn`（gh CLI 已登录，keyring 凭据） |
+| 账号 | `SingularGuyLeBorn`（gh CLI keyring 已登录） |
 
-## 常用操作
+## 常用维护命令
 
 ```bash
-# 查看状态
+# 查看状态与历史
 git status
 git log --oneline -5
 
-# 提交并推送
+# 推送更新
 git add -A
 git commit -m "描述"
-git push
+git push origin master
 
-# 从远端同步
-git pull
-
-# 用 gh 打开仓库网页
-gh repo view --web
+# 打开仓库网页与检查可见性
+gh repo view SingularGuyLeBorn/v2g-twin --web
+gh repo view SingularGuyLeBorn/v2g-twin --json visibility,url
 ```
 
-初次创建仓库并推送用过的命令（已执行，勿重复）：
+## 入库清单与忽略项
 
-```bash
-gh repo create v2g-twin --private --source=. --remote=origin --push
-```
+- **入库**：`v2g/` 核心源码、`scripts/` 实验与出图脚本、`tests/` 145 项测试、`paper/` 论文源码与 300 DPI 图表、`docs/` 文档、`data/` 公开小数据集与导出模型权重、`.github/workflows/ci.yml`。
+- **不入库（见 `.gitignore`）**：`.venv/`、`results*/`、`swanlog/`、`data/nature2024/`（92 MB 原始电芯归档）、`data_raw/public_v5/`。
 
-## 版本库里有什么 / 没有什么
+## CI（`.github/workflows/ci.yml`）
 
-入库：源码（`v2g/`、`scripts/`、`tests/`）、数据说明与预处理结果（`data/` 小文件）、
-论文稿（`paper/`）、文档（`docs/`）、依赖文件、CI 配置。
-
-不入库（见 `.gitignore`）：
-
-- `.venv/` — 虚拟环境，在 E 盘本地重建
-- `results*/` — 实验输出，由脚本重新生成
-- `data/nature2024/` — Nature 全量原始数据（92 MB），本地保留
-
-需要换机器时，按 `README.md` 的「本机环境」一节重建环境，并把 Nature zip 解压到
-`data/nature2024/`。
-
-## CI
-
-`.github/workflows/ci.yml` 分两个任务：
-
-- `core`：只装 numpy/matplotlib，跑 103 个测试（不需要 torch）
-- `train`：装 CPU torch，跑 PINN/SAC 相关测试
-
-目前 CI 从未在 GitHub 上实际触发过（本地已验证通过）。推送后可在
-`gh run list` 查看；若首次 CI 失败，优先检查 numpy 版本与测试数据路径。
-
-## 投稿前后的建议
-
-- 投稿前：保持 private；确认 `paper/` 里作者信息仍是占位符，投稿时替换。
-- 接收后：再改 public，并保留 commit 历史作为可复现证据。
-- 每次大实验前打 tag，例如 `git tag v1-pinn387 && git push --tags`。
+- `core`：仅安装基础运行依赖，执行核心环境与物理契约测试；
+- `train`：补充 `scipy` 与 CPU `torch`，运行包含 PINN、PG-Mamba、SAC 与 DRL/MILP 在内的全部 `tests/` 测试。
