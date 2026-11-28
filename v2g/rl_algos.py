@@ -1,4 +1,4 @@
-"""G3：主流深度强化学习家族（观测归一化 + PBRS 塑形支持 + Imp-6）。
+"""G3：主流深度强化学习家族（观测归一化 + PBRS 塑形支持 + ）。
 
 所有算法严格遵循相同观测边界（22 维 ``ObsIndex``）与安全层输入（``Action``）：
 1. ``SAC``：分布式分位数软演员-评论家（复用 ``v2g.sac.SACAgent``，GPU 充分训练）
@@ -7,7 +7,7 @@
 4. ``DDPG``：深度确定性策略梯度
 5. ``QRDQN``：分位数回归深度 Q 网络（离散功率-备用模板网格）
 6. ``HRL``：两层分层强化学习（1 小时高层目标规划 + 15 分钟底层执行）
-7. ``ShieldedWarmSAC``（**Imp-6**）：平滑安全护盾 + MPC 回放预热 + 域随机化 + 校验选优拉格朗日 SAC
+7. ``ShieldedWarmSAC``：平滑安全护盾 + MPC 回放预热 + 域随机化 + 校验选优拉格朗日 SAC
 """
 
 from typing import List, Tuple
@@ -60,7 +60,7 @@ def _to_action_continuous(u: np.ndarray, raw_obs) -> Action:
 
 
 def _action_to_u(action: Action, raw_obs) -> np.ndarray:
-    """将专家 Action 逆映射到 [-1, 1]^3 归一化动作空间（供 Imp-6 预热）。"""
+    """将专家 Action 逆映射到 [-1, 1]^3 归一化动作空间（供 预热）。"""
     bounds = action_bounds(raw_obs)
     if bounds is None:
         return np.zeros(3, dtype=np.float32)
@@ -529,7 +529,7 @@ def train_hrl(env: V2GEnv, episodes: int = 500, seed: int = 0,
 
 
 # ---------------------------------------------------------------------------
-# 5. SAC-Full & Imp-6: ShieldedWarmSAC
+# 5. SAC-Full & : ShieldedWarmSAC
 # ---------------------------------------------------------------------------
 
 def train_sac_full(env: V2GEnv, episodes: int = 500, seed: int = 0,
@@ -572,7 +572,7 @@ def train_sac_full(env: V2GEnv, episodes: int = 500, seed: int = 0,
 
 
 def _shielded_to_action(u: np.ndarray, raw_obs) -> Action:
-    """Imp-6 平滑安全护盾动作映射：存在离站缺口时屏蔽低效主动放电。"""
+    """平滑安全护盾动作映射：存在离站缺口时屏蔽低效主动放电。"""
     bounds = action_bounds(raw_obs)
     if bounds is None:
         return Action(0.0, 0.0, 0.0)
@@ -592,7 +592,7 @@ def train_shielded_warm_sac(
     device: str = "cuda", aging_budget: float = 195.0,
     update_every: int = 2,
 ) -> Tuple[ActorPolicyWrapper, List[float]]:
-    """Imp-6：平滑物理护盾 + 专家回放预热 + 跨场景域随机化与最优校验点拉格朗日 SAC。"""
+    """：平滑物理护盾 + 专家回放预热 + 跨场景域随机化与最优校验点拉格朗日 SAC。"""
     dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
     agent = SACAgent(
         obs_dim=OBS_DIM, act_dim=3, risk_weight=0.35,
@@ -668,7 +668,7 @@ def train_shielded_warm_sac(
 
 
 # ---------------------------------------------------------------------------
-# 6. V3 Imp-17 & Imp-18c & Method-A/B: Residual-MILP-PPO, GRU-IQN, MAPPO, 自适应收敛引擎
+# 6. Residual-MILP-PPO, GRU-IQN, MAPPO, 自适应收敛引擎
 # ---------------------------------------------------------------------------
 
 def _residual_to_action(base_act: Action, delta_u: np.ndarray, raw_obs, scale: float = 0.35) -> Action:
@@ -713,7 +713,7 @@ def train_residual_milp_ppo(
     res_scale: float = 0.35,
     device: str = "cuda",
 ):
-    """Imp-17a：以 Rolling-MILP 为安全基座的残差策略 PPO + 平台期逃逸自适应收敛。"""
+    """：以 Rolling-MILP 为安全基座的残差策略 PPO + 平台期逃逸自适应收敛。"""
     from .solvers import RollingMILPPolicy
     from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
 
@@ -856,7 +856,7 @@ def train_residual_milp_ppo(
 
 
 class _GRUIQNNet(nn.Module):
-    """Imp-17b：4 步 GRU 历史编码 + 余弦连续分位数映射（IQN） over 27 物理模板。"""
+    """：4 步 GRU 历史编码 + 余弦连续分位数映射（IQN） over 27 物理模板。"""
 
     def __init__(self, obs_dim: int, n_actions: int, hidden_dim: int = 128, n_cos: int = 32):
         super().__init__()
@@ -893,7 +893,7 @@ def train_gru_iqn(
     n_quant: int = 8,
     device: str = "cuda",
 ):
-    """Imp-17b：循环隐状态隐式分位数网络 GRU-IQN + 平台期逃逸自适应收敛。"""
+    """：循环隐状态隐式分位数网络 GRU-IQN + 平台期逃逸自适应收敛。"""
     from .tuning import PlateauEscapeConfig, PlateauEscapeMonitor
 
     dev = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
@@ -1039,7 +1039,7 @@ def train_ctde_mappo(
     lr: float = 3e-4,
     device: str = "cuda",
 ):
-    """Imp-18c：多站点（Bus 6/18/30）集中训练-分散执行多智能体 CTDE-MAPPO。
+    """c：多站点（Bus 6/18/30）集中训练-分散执行多智能体 CTDE-MAPPO。
 
     三个充电站各持一个局部 Actor 输出区域增量，共享集中式全局 Critic 评估馈线联合收益与电压约束。
     """
@@ -1145,7 +1145,7 @@ def train_rl_adaptive(
             batch_size=int(hp_cfg.get("batch_size", 128)),
             device=device,
         )
-    if key in ("Guided-TD3", "Guided-TD3 (Imp-20)"):
+    if key in ("Guided-TD3", "Guided-TD3"):
         return train_guided_td3_iql(
             env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
             n_demo_eps=int(hp_cfg.get("n_demo_eps", 12)),
@@ -1160,7 +1160,7 @@ def train_rl_adaptive(
             expl_std=float(hp_cfg.get("expl_std", 0.12)),
             device=device,
         )
-    if key in ("Reserve-Guided-TD3", "Reserve-Guided-TD3 (Imp-26b)"):
+    if key in ("Reserve-Guided-TD3", "Reserve-Guided-TD3"):
         return train_reserve_guided_td3(
             env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
             n_demo_eps=int(hp_cfg.get("n_demo_eps", 12)),
@@ -1176,7 +1176,7 @@ def train_rl_adaptive(
             use_agc_memory=bool(hp_cfg.get("use_agc_memory", False)),
             device=device,
         )
-    if key in ("Reserve-Guided-TD3-AGC", "Reserve-Guided-TD3-AGC (Imp-27b)"):
+    if key in ("Reserve-Guided-TD3-AGC", "Reserve-Guided-TD3-AGC"):
         return train_reserve_guided_td3(
             env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
             n_demo_eps=int(hp_cfg.get("n_demo_eps", 12)),
@@ -1206,12 +1206,12 @@ def train_rl_adaptive(
     ))
     rewards_hist = []
 
-    if key in ("SAC-Full", "ShieldedWarmSAC (Imp-6)"):
-        is_imp6 = key == "ShieldedWarmSAC (Imp-6)"
-        act_fn_map = _shielded_to_action if is_imp6 else _to_action_continuous
+    if key in ("SAC-Full", "ShieldedWarmSAC"):
+        is_warmsac = key == "ShieldedWarmSAC"
+        act_fn_map = _shielded_to_action if is_warmsac else _to_action_continuous
         agent = SACAgent(
             obs_dim=OBS_DIM, act_dim=3,
-            risk_weight=float(hp_cfg.get("risk_weight", 0.30 if is_imp6 else 0.25)),
+            risk_weight=float(hp_cfg.get("risk_weight", 0.30 if is_warmsac else 0.25)),
             reward_scale=float(hp_cfg.get("reward_scale", 0.05)),
             seed=seed,
             fixed_alpha=float(hp_cfg.get("alpha", 0.10)),
@@ -1219,7 +1219,7 @@ def train_rl_adaptive(
         )
         buf = ReplayBuffer(OBS_DIM, 3, seed=seed)
         norm = RunningObsNorm(OBS_DIM)
-        if is_imp6:
+        if is_warmsac:
             teacher = MPCPolicy(env.day)
             for w_ep in range(12):
                 ro = env.reset(seed=int(train_seeds[w_ep % len(train_seeds)]))
@@ -1503,7 +1503,7 @@ def train_guided_td3_iql(
     expl_std: float = 0.12,
     device: str = "cuda",
 ):
-    """Imp-20：Offline-to-Online MILP 引导保守强化学习（TD3+BC 离线预热 + 平台期逃逸在线精调）。
+    """：Offline-to-Online MILP 引导保守强化学习（TD3+BC 离线预热 + 平台期逃逸在线精调）。
 
     把 ``Rolling-MILP`` 的低方差零缺口安全性与 ``TD3`` 的高收益探索上限融合为一：
     1. 用 ``RollingMILPPolicy`` 在训练种子生成无缺口高质量轨迹与微扰负样本填入离线池；
@@ -1694,10 +1694,10 @@ def train_reserve_guided_td3(
     use_agc_memory: bool = False,
     device: str = "cuda",
 ):
-    """Imp-26b / Imp-27b：ReserveMaxMILP 强示范 + 软优势门控 TD3+BC（可选 4 步因果 AGC 记忆）。
+    """：ReserveMaxMILP 强示范 + 软优势门控 TD3+BC（可选 4 步因果 AGC 记忆）。
 
-    1. 当 ``use_agc_memory=False`` 时（Imp-26b），使用 ``ReserveMaxMILPPolicy`` 在 22 维基础观测上训练；
-    2. 当 ``use_agc_memory=True`` 时（Imp-27b），在内部为 Actor/Critic 拼接 4 步实测 AGC 记忆与
+    1. 当 ``use_agc_memory=False`` 时，使用 ``ReserveMaxMILPPolicy`` 在 22 维基础观测上训练；
+    2. 当 ``use_agc_memory=True`` 时，在内部为 Actor/Critic 拼接 4 步实测 AGC 记忆与
        ``CausalAGCPredictor`` 外推 ``a_hat_k``（共 27 维纯因果特征），并以 ``CausalAGCReserveMaxMILPPolicy``
        生成离线强示范，严守外部 22 维 ``OBS_DIM`` 契约同时逼近物理极限。
     """
@@ -1912,7 +1912,7 @@ def train_reserve_guided_td3(
 
 
 class StationGNNEncoder(nn.Module):
-    """Imp-23b：IEEE 33 节点配电网双层图消息传递编码器，支持拓扑开关重构感知。"""
+    """：IEEE 33 节点配电网双层图消息传递编码器，支持拓扑开关重构感知。"""
 
     def __init__(self, node_feat_dim: int = 4, hidden: int = 32):
         super().__init__()
@@ -1942,7 +1942,7 @@ def train_gnn_mappo(
     lr: float = 3e-4,
     device: str = "cuda",
 ):
-    """Imp-23b：图神经网络拓扑感知多站点协同强化学习（GNN-MAPPO）。
+    """：图神经网络拓扑感知多站点协同强化学习（GNN-MAPPO）。
 
     以 33 节点邻接矩阵与节点基础负荷特征实时编码馈线拓扑（含正常放射网与联络开关重构网），
     为多个分布式充电站提取拓扑嵌入并协同联合集中 Critic 更新策略。
@@ -2068,7 +2068,7 @@ def train_opd_student(
     teacher_policy=None,
     device: str = "cuda",
 ):
-    """Imp-33：大模型风格在线策略蒸馏（OPD: Privileged Slow Teacher -> ~0.04 ms Causal Edge Student）。
+    """：大模型风格在线策略蒸馏（OPD: Privileged Slow Teacher -> ~0.04 ms Causal Edge Student）。
 
     1. 特权慢老师（默认 24 场景 ``ScenarioTreeDROMILPPolicy(H=10, S=24)`` + 零延迟真实物理状态 ``env.privileged_observation()``）
        求解随机抗干扰最优调度（~3 ms/step，无法满足 0.5 ms 边缘硬实时约束）；

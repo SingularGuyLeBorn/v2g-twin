@@ -2,7 +2,7 @@
 
 解决早期脚本在同一 run 内先记录无 step 的 hpo 指标、再多次从 step=1 重新计步
 导致非单调阶梯被网页端丢弃的问题：将所有曲线按递增 ``step`` 对齐聚合后一次性有序推送，
-同时将 V3/V4 核心收敛图与机制图以 ``swanlab.Image`` 同步展示，不重新消耗任何 GPU 算力。
+同时将 核心收敛图与机制图以 ``swanlab.Image`` 同步展示，不重新消耗任何 GPU 算力。
 """
 
 import argparse
@@ -43,7 +43,7 @@ def main():
     p.add_argument("--project", default="v2g-twin-clean")
     args = p.parse_args()
 
-    # 1. 重放全部 V3 DRL 7 家族 × 3 训练种子完整曲线（严格单调 step，纯净项目无历史 0 分组）
+    # 1. 重放全部 DRL 7 家族 × 3 训练种子完整曲线（严格单调 step，纯净项目无历史 0 分组）
     rl_files = sorted(REPO_ROOT.glob("swanlog/run-*-kv9dmcyk/run-*.swanlab")) + \
                sorted(REPO_ROOT.glob("swanlog/run-*-7kkbh8b0/run-*.swanlab"))
     curves_by_step = _extract_swanlab_curves(rl_files)
@@ -56,13 +56,13 @@ def main():
     for st in sorted(curves_by_step):
         run_rl.log(curves_by_step[st], step=st)
 
-    for fig_name in ("v3_hpo_rl.png", "v3_convergence_ea.png", "v3_mechanisms.png", "v4_frontier.png"):
+    for fig_name in ("hpo_rl.png", "convergence_ea.png", "mechanisms.png", "frontier.png"):
         fp = REPO_ROOT / "paper" / "figures" / fig_name
         if fp.exists():
             run_rl.log({f"Figures/{fig_name}": swanlab.Image(str(fp))})
     run_rl.finish()
 
-    # 2. 推送 V3 EA (SA-CMA-ES / DE-Adaptive / NSGA-III) 收敛与帕累托序列
+    # 2. 推送 EA (SA-CMA-ES / DE-Adaptive / NSGA-III) 收敛与帕累托序列
     ea_rep_p = REPO_ROOT / "results" / "v3_hpo_ea" / "report.json"
     if ea_rep_p.exists():
         ea_rep = json.loads(ea_rep_p.read_text(encoding="utf-8"))
@@ -71,7 +71,7 @@ def main():
             experiment_name="EA_HPO_and_NSGA3_Pareto",
             description="SA-CMA-ES / DE HPO sensitivity and 21-point 3-objective NSGA-III Pareto front.",
         )
-        cma_trials = ea_rep.get("SA-CMA-ES (Imp-16a)", {}).get("trials_summary", [])
+        cma_trials = ea_rep.get("SA-CMA-ES", {}).get("trials_summary", [])
         de_trials = ea_rep.get("DE-Adaptive", {}).get("trials_summary", [])
         for i in range(max(len(cma_trials), len(de_trials))):
             pl = {}
@@ -81,7 +81,7 @@ def main():
                 pl["EA_HPO/DE_Adaptive"] = float(de_trials[i]["val"])
             run_ea.log(pl, step=i + 1)
 
-        pareto = ea_rep.get("NSGA-III (Imp-16b)", {}).get("pareto_3obj", [])
+        pareto = ea_rep.get("NSGA-III", {}).get("pareto_3obj", [])
         for j, pt in enumerate(sorted(pareto, key=lambda x: x["net_op_cost"])):
             run_ea.log({
                 "NSGA3_Pareto/net_op_cost": float(pt["net_op_cost"]),

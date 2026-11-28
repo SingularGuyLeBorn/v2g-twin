@@ -84,7 +84,9 @@ v2g/               核心算法与仿真库
   tuning.py        验证集高原逃逸与三集隔离 HPO 引擎
   agc.py           4 s AGC 跟踪与快充 BESS 高通混合控制
   experiments.py / data_check.py 实验编排、统计检验与数据溯源门禁
-scripts/           全套训练、消融、压力测试、复现与 300 DPI 出图脚本
+scripts/           复现入口、数据拟合与 300 DPI 出图脚本
+  run/             全部实验与消融运行脚本（闭环、HPO、求解器、RL、压力测试）
+  train/           模型训练脚本（PINN、PG-Mamba、跨体系迁移）
 paper/             论文 TeX 源码（sections/）、300 DPI 插图（figures/）与 structure/citation 校验器
 tests/             145 项核心单元测试与集成测试
 docs/              架构说明、物理边界假设、数据/模型详述与工程记录

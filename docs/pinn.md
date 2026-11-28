@@ -53,13 +53,13 @@ seed 0、20 辆车、规则策略：
 会话之间有差异：最差一颗初始误差 5.36 个百分点，均值被多数 1% 左右的
 会话拉低。单日奖励差 0.09 元，说明当前规则的目标能量随 `h_est` 缩放，
 单日 SOH 误差被目标吸收；这不等于跨日/多月寿命结论。输出在
-`results/pinn_soh/`，由 `scripts/run_pinn_soh.py` 生成。
+`results/pinn_soh/`，由 `scripts/run/run_pinn_soh.py` 生成。
 
 ## 复现
 
 ```
-.venv/Scripts/python.exe scripts/train_pinn.py --epochs 150 --alpha 0.01 --beta 0.01
-.venv/Scripts/python.exe scripts/run_pinn_soh.py --out results/pinn_soh
+.venv/Scripts/python.exe scripts/train/train_pinn.py --epochs 150 --alpha 0.01 --beta 0.01
+.venv/Scripts/python.exe scripts/run/run_pinn_soh.py --out results/pinn_soh
 ```
 
 训练端依赖见 `requirements-train.txt`。

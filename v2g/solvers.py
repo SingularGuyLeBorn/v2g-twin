@@ -1,8 +1,8 @@
-"""开源 HiGHS MILP 求解器家族与 Imp-4 分段健康滚动 MILP-MPC。
+"""开源 HiGHS MILP 求解器家族与 分段健康滚动 MILP-MPC。
 
 使用 SciPy 内置的 HiGHS 混合整数线性规划引擎（``scipy.optimize.milp``）：
 1. ``OracleMILPPolicy``：全知 96 步（24 h）真实车队离站约束与电网边界的精确 MILP 调度上界；
-2. ``RollingMILPPolicy``（**Imp-4**）：仅读观测 ``ObsIndex`` 与公开日曲线的滚动时域
+2. ``RollingMILPPolicy``：仅读观测 ``ObsIndex`` 与公开日曲线的滚动时域
    健康感知 MILP-MPC，针对原 8 步离散 DP-MPC 离散误差和线性老化近似痛点，
    在局部前瞻时域构建含分段 SOC 老化价（低/中/高三档）与备用激活成本补偿的精确 MILP。
 """
@@ -233,7 +233,7 @@ def _solve_rolling_milp(
 
 
 class StandardMILPPolicy:
-    """标准滚动 MILP 基线（未加 Imp-4 高 SOC 分段惩罚与影子能量保护）。"""
+    """标准滚动 MILP 基线（未加 高 SOC 分段惩罚与影子能量保护）。"""
 
     name = "std_milp"
 
@@ -334,7 +334,7 @@ class StandardMILPPolicy:
 
 
 class RollingMILPPolicy(_SolverTimingMixin):
-    """Imp-4：基于开源 HiGHS 的滚动时域健康感知分段 MILP-MPC 策略。"""
+    """：基于开源 HiGHS 的滚动时域健康感知分段 MILP-MPC 策略。"""
 
     name = "rolling_milp"
 
@@ -525,7 +525,7 @@ class OracleMILPPolicy:
 
 
 class ExactPerEVOracleMILP:
-    """Imp-14a：逐车、逐时段、含真实爬坡与离站约束的 96 步全局精确 LP/MILP 上界。
+    """：逐车、逐时段、含真实爬坡与离站约束的 96 步全局精确 LP/MILP 上界。
 
     与聚合单水桶求解不同，显式为每辆车 i 在其实际在站窗口 ``[arr_i, dep_i)`` 建立能量、
     SOC 分段惩罚、爬坡耦合与电网区间的联合约束，一次性求解全天 96 步精确计划。
@@ -649,7 +649,7 @@ class ExactPerEVOracleMILP:
 
 
 class ScenarioTreeDROMILPPolicy(_SolverTimingMixin):
-    """Imp-14b：基于 HiGHS 的两阶段场景树分布鲁棒 CVaR-DRO MILP 策略。
+    """：基于 HiGHS 的两阶段场景树分布鲁棒 CVaR-DRO MILP 策略。
 
     第一阶段决定共享 ``(base_0, up_0, dn_0)``；第二阶段在 S 个扰动场景
     ``(price_s, agc_s)`` 下各自产生追索功率与储能轨迹，目标函数融合期望与
@@ -804,7 +804,7 @@ class ScenarioTreeDROMILPPolicy(_SolverTimingMixin):
 
 
 class SOCPRollingMILPPolicy(RollingMILPPolicy):
-    """Imp-21b：二阶锥最优潮流内嵌的健康感知滚动 MILP 调度器（SOCP-OPF + MILP）。
+    """：二阶锥最优潮流内嵌的健康感知滚动 MILP 调度器（SOCP-OPF + MILP）。
 
     在每个调度步：
     1. 用 ``RollingMILPPolicy`` 计及电价、高 SOC 老化与 AGC 备用求解名义总功率 ``base0``；
@@ -858,7 +858,7 @@ class SOCPRollingMILPPolicy(RollingMILPPolicy):
 
 
 class ReserveMaxMILPPolicy(RollingMILPPolicy):
-    """Imp-26a：缺口安全门控过充抑制 + 备用最大化的高收敛因果 HiGHS MILP 策略。
+    """：缺口安全门控过充抑制 + 备用最大化的高收敛因果 HiGHS MILP 策略。
 
     针对标准 ``RollingMILPPolicy`` 在完成充能后继续借下调备用过充入 >78% 高老化区间的问题：
     - 仅在总电量缺口 ``GAP_TOTAL <= gate_gap_kwh`` 安全域内启用过充盈余正则 ``overcharge_penalty``
@@ -940,7 +940,7 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
 
 
 class CausalAGCPredictor:
-    """Imp-27b：纯因果在线 AR(p) 岭回归 AGC 单步外推预测器（严禁窥视当步或未来真值）。"""
+    """：纯因果在线 AR(p) 岭回归 AGC 单步外推预测器（严禁窥视当步或未来真值）。"""
 
     def __init__(self, order: int = 4, ridge: float = 1e-2):
         self.order = max(1, int(order))
@@ -977,7 +977,7 @@ class CausalAGCPredictor:
 
 
 class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
-    """Imp-27b：在 ``ReserveMaxMILPPolicy`` 上融合纯因果 ``CausalAGCPredictor`` 单步反演。
+    """：在 ``ReserveMaxMILPPolicy`` 上融合纯因果 ``CausalAGCPredictor`` 单步反演。
 
     当车群主缺口已清空且负向边界 ``lo < 0`` 解锁时，保留微小正净功率安全缓冲 ``safe_buf_kw``
     避免反演调频后电量回落重新锁死上调备用，并用因果预测 ``a_hat_k`` 解析偏移 ``base``，
@@ -1071,7 +1071,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
 
 
 class ExactTrajectoryCeilingSolver:
-    """Imp-26 理论极限求解器：在真实 ``V2GEnv.step`` 物理引擎上执行精确全知轨迹精化。
+    """理论极限求解器：在真实 ``V2GEnv.step`` 物理引擎上执行精确全知轨迹精化。
 
     先取全知 ``OracleMILPPolicy``、``ReserveMaxMILPPolicy`` 与 ``RollingMILPPolicy`` 的最佳可行起点，
     再由后向前多轮坐标精化每个在线时段的最优 ``(base, up, dn)`` 调度与精确 AGC 反演候选点，
@@ -1204,7 +1204,7 @@ class ExactTrajectoryCeilingSolver:
 
 
 class WallClockTimedPolicy:
-    """Imp-31：单步墙钟耗时计量与显式截止超时安全退避封装（WallClockSafeFallback）。
+    """：单步墙钟耗时计量与显式截止超时安全退避封装（WallClockSafeFallback）。
 
     - ``deadline_ms=None``（默认建议基线配置）：**不人为限制时间**，仅无侵入计量
       每步真实的端到端耗时分布（``mean / p95 / max / total ms``）与内部 incumbent 统计；

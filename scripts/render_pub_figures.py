@@ -105,19 +105,19 @@ def _read_swan_curves(glob_pattern: str, prefix: str):
 # ---------------------------------------------------------------------------
 # 1. Guided-TD3 Offline-to-Online Evaluation
 # ---------------------------------------------------------------------------
-def render_v4_guided_rl():
-    rep = json.loads((RES_DIR / "v4_guided_rl" / "report.json").read_text(encoding="utf-8"))
-    v3_rl = json.loads((RES_DIR / "v3_hpo_rl" / "report.json").read_text(encoding="utf-8"))
+def render_guided_rl():
+    rep = json.loads((RES_DIR / "guided_rl" / "report.json").read_text(encoding="utf-8"))
+    v3_rl = json.loads((RES_DIR / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.6, 4.4))
     fig.subplots_adjust(wspace=0.30, left=0.17, right=0.97, top=0.84, bottom=0.16)
 
     items = [
         ("Rolling-MILP", 290.729, 6.081, C_SLATE),
-        ("ShieldedWarmSAC", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY),
-        ("GRU-IQN", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY),
+        ("ShieldedWarmSAC", abs(v3_rl["ShieldedWarmSAC"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["ShieldedWarmSAC"]["unseen_test_10_14"]["reward_std"], C_NAVY),
+        ("GRU-IQN", abs(v3_rl["GRU-IQN"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["GRU-IQN"]["unseen_test_10_14"]["reward_std"], C_NAVY),
         ("TD3 (Val-Tuned)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
          v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_CORAL),
         ("Guided-TD3", abs(rep["unseen_10_14_agg"]["mean"]),
@@ -172,22 +172,22 @@ def render_v4_guided_rl():
     _clean_grid(ax2, "y")
     _panel_tag(ax2, "b", x=-0.16, y=1.06)
 
-    fig.savefig(FIG_DIR / "v4_guided_rl.png")
-    fig.savefig(RES_DIR / "v4_guided_rl" / "guided_rl.png")
+    fig.savefig(FIG_DIR / "guided_rl.png")
+    fig.savefig(RES_DIR / "guided_rl" / "guided_rl.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 2. V4 Frontier (Imp-22, Imp-23a, Imp-24, Imp-25) — 零重叠加高留白
 # ---------------------------------------------------------------------------
-def render_v4_frontier():
-    rep = json.loads((RES_DIR / "v4_frontier" / "report.json").read_text(encoding="utf-8"))
+def render_frontier():
+    rep = json.loads((RES_DIR / "frontier" / "report.json").read_text(encoding="utf-8"))
     fig, axes = plt.subplots(2, 2, figsize=(11.8, 8.4))
     fig.subplots_adjust(hspace=0.40, wspace=0.35, left=0.08, right=0.93, top=0.92, bottom=0.09)
 
     # Panel a: Imp-22 Continual TTA + ACI
     ax = axes[0, 0]
-    i22 = rep["imp22_continual_tta"]
+    i22 = rep["continual_tta"]
     x = np.array([0.0, 1.0])
     maes = [i22["static_mamba"]["ood_mae_soh_pts"], i22["continual_tta_aci"]["ood_mae_soh_pts"]]
     covs = [i22["static_mamba"]["empirical_coverage_pct"], i22["continual_tta_aci"]["empirical_coverage_pct"]]
@@ -212,7 +212,7 @@ def render_v4_frontier():
 
     # Panel b: Imp-23a Async Gossip-ADMM Resilience
     ax = axes[0, 1]
-    admm = rep["imp23_async_and_gnn"]["async_gossip_admm"]
+    admm = rep["async_and_gnn"]["async_gossip_admm"]
     modes = ["Sync-ADMM\n(0% drop)", "Gossip-ADMM\n(15% drop, d=1)", "Gossip-ADMM\n(35% drop, d=2)"]
     costs = [abs(r["reward_mean"]) for r in admm]
     stds = [r["reward_std"] for r in admm]
@@ -236,7 +236,7 @@ def render_v4_frontier():
 
     # Panel c: Imp-24 Stackelberg Dynamic Pricing
     ax = axes[1, 0]
-    i24 = rep["imp24_stackelberg"]
+    i24 = rep["stackelberg"]
     c_flat = abs(i24["flat_tariff_obj_5seed"])
     c_eq = abs(i24["stackelberg_eq_obj_5seed"])
     ax.bar([0, 1], [c_flat, c_eq], width=0.44, color=[C_SLATE_LT, C_TEAL], edgecolor=[C_SLATE, C_TEAL], lw=1.2)
@@ -255,7 +255,7 @@ def render_v4_frontier():
 
     # Panel d: Imp-25 DA+RT Risk-Cost Trade-off Trajectory
     ax = axes[1, 1]
-    i25 = rep["imp25_da_rt_market"]
+    i25 = rep["da_rt_market"]
     styles = [
         ("Rolling-MILP", C_TEAL, "o-", 2.2),
         ("SOCP-Rolling-MILP", C_NAVY, "s--", 1.7),
@@ -276,16 +276,16 @@ def render_v4_frontier():
     _clean_grid(ax, "both")
     _panel_tag(ax, "d", x=-0.14, y=1.06)
 
-    fig.savefig(FIG_DIR / "v4_frontier.png")
-    fig.savefig(RES_DIR / "v4_frontier" / "v4_frontier.png")
+    fig.savefig(FIG_DIR / "frontier.png")
+    fig.savefig(RES_DIR / "frontier" / "frontier.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 3. V3 HPO RL — 消除图例挡住 416.6 的问题，改为虚线顶部直接标签
 # ---------------------------------------------------------------------------
-def render_v3_hpo_rl():
-    rep = json.loads((RES_DIR / "v3_hpo_rl" / "report.json").read_text(encoding="utf-8"))
+def render_hpo_rl():
+    rep = json.loads((RES_DIR / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
     algos = [k for k in rep if isinstance(rep[k], dict) and "test_0_4" in rep[k]]
     algos.sort(key=lambda k: abs(rep[k]["test_0_4"]["reward_mean"]))
 
@@ -293,7 +293,7 @@ def render_v3_hpo_rl():
     fig.subplots_adjust(wspace=0.40, left=0.22, right=0.97, top=0.86, bottom=0.14)
 
     y_pos = np.arange(len(algos))[::-1]
-    clean_lbls = [a.replace(" (Imp-17a)", "").replace(" (Imp-17b)", "").replace(" (Imp-6)", "") for a in algos]
+    clean_lbls = [a.replace("", "").replace("", "").replace("", "") for a in algos]
     rng = np.random.RandomState(10)
 
     for idx, (a, yp) in enumerate(zip(algos, y_pos)):
@@ -334,8 +334,8 @@ def render_v3_hpo_rl():
     _clean_grid(ax2, "x")
     _panel_tag(ax2, "b", x=-0.32, y=1.05)
 
-    fig.savefig(FIG_DIR / "v3_hpo_rl.png")
-    fig.savefig(RES_DIR / "v3_hpo_rl" / "hpo_and_rl_v3.png")
+    fig.savefig(FIG_DIR / "hpo_rl.png")
+    fig.savefig(RES_DIR / "hpo_rl" / "hpo_and_rl_v3.png")
     plt.close(fig)
 
 
@@ -343,12 +343,12 @@ def render_v3_hpo_rl():
 # 4. V3 Convergence EA & 3-Obj NSGA-III Pareto (带曲线缓存，秒级渲染)
 # ---------------------------------------------------------------------------
 def render_v3_ea(refit_ea: bool = False):
-    rep = json.loads((RES_DIR / "v3_hpo_ea" / "report.json").read_text(encoding="utf-8"))
-    cache_p = RES_DIR / "v3_hpo_ea" / "curves_cache.json"
+    rep = json.loads((RES_DIR / "hpo_ea" / "report.json").read_text(encoding="utf-8"))
+    cache_p = RES_DIR / "hpo_ea" / "curves_cache.json"
 
     if refit_ea or not cache_p.exists():
         env = V2GEnv(seed=0, n_ev=20, reward_shaping=False)
-        cma_cfg = rep["SA-CMA-ES (Imp-16a)"]["hpo"]["best_config"]
+        cma_cfg = rep["SA-CMA-ES"]["hpo"]["best_config"]
         de_cfg = rep["DE-Adaptive"]["hpo"]["best_config"]
         _, cma_curve, _ = train_sa_cma_es_adaptive(
             env, train_seeds=(0, 1, 2), val_seeds=(100, 101),
@@ -378,7 +378,7 @@ def render_v3_ea(refit_ea: bool = False):
     _panel_tag(ax, "a", x=-0.16, y=1.06)
 
     ax = axes[1]
-    vc = [abs(t["val"]) for t in rep["SA-CMA-ES (Imp-16a)"]["trials_summary"]]
+    vc = [abs(t["val"]) for t in rep["SA-CMA-ES"]["trials_summary"]]
     vd = [abs(t["val"]) for t in rep["DE-Adaptive"]["trials_summary"]]
     bp = ax.boxplot([vc, vd], positions=[0, 1], widths=0.40, patch_artist=True, showfliers=False,
                     medianprops=dict(color=C_AMBER, lw=2.0))
@@ -393,7 +393,7 @@ def render_v3_ea(refit_ea: bool = False):
     _panel_tag(ax, "b", x=-0.16, y=1.06)
 
     ax = axes[2]
-    pts = sorted(rep["NSGA-III (Imp-16b)"]["pareto_3obj"], key=lambda p: p["soh_loss_pct"])
+    pts = sorted(rep["NSGA-III"]["pareto_3obj"], key=lambda p: p["soh_loss_pct"])
     xs = [p["soh_loss_pct"] * 100.0 for p in pts]
     ys = [p["net_op_cost"] for p in pts]
     cs = [p["v_dev_pu"] for p in pts]
@@ -406,8 +406,8 @@ def render_v3_ea(refit_ea: bool = False):
     _clean_grid(ax, "both")
     _panel_tag(ax, "c", x=-0.16, y=1.06)
 
-    fig.savefig(FIG_DIR / "v3_convergence_ea.png")
-    fig.savefig(RES_DIR / "v3_hpo_ea" / "convergence_ea.png")
+    fig.savefig(FIG_DIR / "convergence_ea.png")
+    fig.savefig(RES_DIR / "hpo_ea" / "convergence_ea.png")
     plt.close(fig)
 
 
@@ -415,7 +415,7 @@ def render_v3_ea(refit_ea: bool = False):
 # 5. V3 Mechanisms: Real 4s AGC Time-Domain Waveform + Tube + 20-200 EV Scaling
 # ---------------------------------------------------------------------------
 def render_v3_mechanisms():
-    rep = json.loads((RES_DIR / "v3_layers" / "report.json").read_text(encoding="utf-8"))
+    rep = json.loads((RES_DIR / "mechanisms" / "report.json").read_text(encoding="utf-8"))
     fig, axes = plt.subplots(1, 3, figsize=(13.6, 4.3))
     fig.subplots_adjust(wspace=0.33, left=0.06, right=0.98, top=0.84, bottom=0.16)
 
@@ -453,7 +453,7 @@ def render_v3_mechanisms():
     _panel_tag(ax, "a", x=-0.16, y=1.06)
 
     ax = axes[1]
-    t13 = rep["imp13_robust_tube_30d"]
+    t13 = rep["robust_tube_30d"]
     cats = ["30d Scenario\nWindow", "30d Public\nWindow"]
     std_s = [t13["scenario_30d_std"]["shortfall_sum_kwh"], t13["public_30d_std"]["shortfall_sum_kwh"]]
     tub_s = [t13["scenario_30d_robust_tube"]["shortfall_sum_kwh"], t13["public_30d_robust_tube"]["shortfall_sum_kwh"]]
@@ -472,7 +472,7 @@ def render_v3_mechanisms():
     _panel_tag(ax, "b", x=-0.16, y=1.06)
 
     ax = axes[2]
-    rows = rep["imp18_scaling_and_mappo"]["scaling"]
+    rows = rep["scaling_and_mappo"]["scaling"]
     n_evs = sorted({r["n_ev"] for r in rows})
     for pol_n, col, fmt in [("Rolling-MILP", C_TEAL, "o-"), ("Rule", C_SLATE, "s--"), ("Distributed-ADMM", C_NAVY, "^:")]:
         shs = [next(r["shortfall_kwh"] for r in rows if r["n_ev"] == nv and r["policy"] == pol_n) for nv in n_evs]
@@ -491,26 +491,26 @@ def render_v3_mechanisms():
     _clean_grid(ax, "both")
     _panel_tag(ax, "c", x=-0.16, y=1.06)
 
-    fig.savefig(FIG_DIR / "v3_mechanisms.png")
-    fig.savefig(RES_DIR / "v3_layers" / "v3_mechanisms.png")
+    fig.savefig(FIG_DIR / "mechanisms.png")
+    fig.savefig(RES_DIR / "mechanisms" / "mechanisms.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 6. Fix B2 Mamba Comparison (ALL 5 models across L = 4, 8, 16)
 # ---------------------------------------------------------------------------
-def render_b2_mamba():
-    rep = json.loads((RES_DIR / "b2_mamba" / "report.json").read_text(encoding="utf-8"))
-    pg = json.loads((RES_DIR / "b2_pg_mamba" / "report.json").read_text(encoding="utf-8"))
-    v3m = json.loads((RES_DIR / "v3_hpo_mamba" / "report.json").read_text(encoding="utf-8"))
-    sl_all = json.loads((RES_DIR / "b2_mamba" / "seq_len_all_models.json").read_text(encoding="utf-8"))
+def render_mamba_seq():
+    rep = json.loads((RES_DIR / "mamba_seq" / "report.json").read_text(encoding="utf-8"))
+    pg = json.loads((RES_DIR / "pg_mamba" / "report.json").read_text(encoding="utf-8"))
+    v3m = json.loads((RES_DIR / "hpo_mamba" / "report.json").read_text(encoding="utf-8"))
+    sl_all = json.loads((RES_DIR / "mamba_seq" / "seq_len_all_models.json").read_text(encoding="utf-8"))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.5))
     fig.subplots_adjust(wspace=0.28, left=0.07, right=0.97, top=0.83, bottom=0.22)
 
     models = [
         ("PG-Mamba\n(Val-Tuned)", v3m["test_mape_pct"], C_TEAL),
-        ("PG-Mamba\n(Default)", pg["PG-Mamba (Imp-1)"]["mape_pct"], "#14b8a6"),
+        ("PG-Mamba\n(Default)", pg["PG-Mamba"]["mape_pct"], "#14b8a6"),
         ("Mamba-Pure", rep["models"]["Mamba-Pure"]["mape_pct"], C_SLATE),
         ("PINN-Mamba", rep["models"]["PINN-Mamba"]["mape_pct"], C_NAVY),
         ("Transformer", rep["models"]["Transformer"]["mape_pct"], C_AMBER),
@@ -559,16 +559,16 @@ def render_b2_mamba():
     _clean_grid(ax2, "both")
     _panel_tag(ax2, "b", x=-0.14, y=1.06)
 
-    fig.savefig(FIG_DIR / "b2_mamba_comparison.png")
+    fig.savefig(FIG_DIR / "mamba_seq_comparison.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 7. Fix G-Solvers Comparison
 # ---------------------------------------------------------------------------
-def render_g_solvers():
-    rep = json.loads((RES_DIR / "g_solvers" / "report.json").read_text(encoding="utf-8"))
-    order = ["Rule", "TwoStage-Stoch", "DP-MPC", "Std-MILP", "Rolling-MILP (Imp-4)", "Oracle-MILP"]
+def render_solvers():
+    rep = json.loads((RES_DIR / "solvers" / "report.json").read_text(encoding="utf-8"))
+    order = ["Rule", "TwoStage-Stoch", "DP-MPC", "Std-MILP", "Rolling-MILP", "Oracle-MILP"]
     fig, ax = plt.subplots(figsize=(9.4, 4.3))
     fig.subplots_adjust(left=0.09, right=0.97, top=0.86, bottom=0.18)
 
@@ -592,19 +592,19 @@ def render_g_solvers():
     ax.set_ylabel("5-Seed Daily Net Cost (CNY/day, lower is better ↓)")
     ax.set_title("Classical Control & Open-Source HiGHS MILP Solvers (5 Seeds)")
     _clean_grid(ax, "y")
-    fig.savefig(FIG_DIR / "g_solvers_comparison.png")
-    fig.savefig(RES_DIR / "g_solvers" / "solvers_comparison.png")
+    fig.savefig(FIG_DIR / "solvers_comparison.png")
+    fig.savefig(RES_DIR / "solvers" / "solvers_comparison.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 8. DRL Algorithmic Progression (Fixed-Budget vs Val-Tuned vs MILP-Guided)
 # ---------------------------------------------------------------------------
-def render_g3_rl():
-    rep = json.loads((RES_DIR / "g3_rl" / "report.json").read_text(encoding="utf-8"))
-    v3_rl = json.loads((RES_DIR / "v3_hpo_rl" / "report.json").read_text(encoding="utf-8"))
-    v4_rl = json.loads((RES_DIR / "v4_guided_rl" / "report.json").read_text(encoding="utf-8"))
-    v5_rl = json.loads((RES_DIR / "v5_breakthrough" / "report.json").read_text(encoding="utf-8"))
+def render_rl():
+    rep = json.loads((RES_DIR / "rl" / "report.json").read_text(encoding="utf-8"))
+    v3_rl = json.loads((RES_DIR / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
+    v4_rl = json.loads((RES_DIR / "guided_rl" / "report.json").read_text(encoding="utf-8"))
+    v5_rl = json.loads((RES_DIR / "breakthrough" / "report.json").read_text(encoding="utf-8"))
     curves = _read_swan_curves("run-*fslyou4e/run-*.swanlab", "train_reward_500/")
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 4.7))
@@ -614,14 +614,14 @@ def render_g3_rl():
         ("PPO\n(500 ep)", abs(rep["PPO"]["reward_mean"]), rep["PPO"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
         ("HRL\n(500 ep)", abs(rep["HRL"]["reward_mean"]), rep["HRL"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
         ("SAC-Full\n(500 ep)", abs(rep["SAC-Full"]["reward_mean"]), rep["SAC-Full"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
-        ("ShieldedSAC\n(500 ep)", abs(rep["ShieldedWarmSAC (Imp-6)"]["reward_mean"]), rep["ShieldedWarmSAC (Imp-6)"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("ShieldedSAC\n(500 ep)", abs(rep["ShieldedWarmSAC"]["reward_mean"]), rep["ShieldedWarmSAC"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
         ("TD3\n(500 ep)", abs(rep["TD3"]["reward_mean"]), rep["TD3"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
         ("DDPG\n(500 ep)", abs(rep["DDPG"]["reward_mean"]), rep["DDPG"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
         ("QR-DQN\n(500 ep)", abs(rep["QR-DQN"]["reward_mean"]), rep["QR-DQN"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
-        ("ShieldedSAC\n(Val-Tuned)", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
-        ("GRU-IQN\n(Val-Tuned)", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
+        ("ShieldedSAC\n(Val-Tuned)", abs(v3_rl["ShieldedWarmSAC"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["ShieldedWarmSAC"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
+        ("GRU-IQN\n(Val-Tuned)", abs(v3_rl["GRU-IQN"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["GRU-IQN"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
         ("TD3\n(Val-Tuned)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
          v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
         ("Reserve-TD3\n(Soft-Gated)", abs(v5_rl["reserve_guided_td3_unseen_10_14_agg"]["mean"]),
@@ -678,8 +678,8 @@ def render_g3_rl():
     _clean_grid(ax2, "both")
     _panel_tag(ax2, "b", x=-0.11, y=1.06)
 
-    fig.savefig(FIG_DIR / "g3_rl_comparison.png")
-    fig.savefig(RES_DIR / "g3_rl" / "rl_comparison.png")
+    fig.savefig(FIG_DIR / "rl_comparison.png")
+    fig.savefig(RES_DIR / "rl" / "rl_comparison.png")
     plt.close(fig)
 
 
@@ -687,7 +687,7 @@ def render_g3_rl():
 # 9. Fix Pareto & Staged Integration (cropped x-axis, zoomed frontier + V5 CausalAGC)
 # ---------------------------------------------------------------------------
 def _v5_staged_and_pareto_cache():
-    cache_p = RES_DIR / "merged_mining" / "causal_agc_pareto.json"
+    cache_p = RES_DIR / "causal_pareto" / "causal_agc_pareto.json"
     if cache_p.exists():
         return json.loads(cache_p.read_text(encoding="utf-8"))
     # S6: Full B2+B3+T3 coupled + CausalAGC-ReserveMax + DynShield
@@ -738,7 +738,7 @@ def _v5_staged_and_pareto_cache():
 
 
 def render_pareto_and_stages():
-    rep = json.loads((RES_DIR / "merged_mining" / "report.json").read_text(encoding="utf-8"))
+    rep = json.loads((RES_DIR / "causal_pareto" / "report.json").read_text(encoding="utf-8"))
     v5p = _v5_staged_and_pareto_cache()
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.7))
@@ -762,7 +762,7 @@ def render_pareto_and_stages():
     _panel_tag(ax1, "a", x=-0.42, y=1.06)
 
     pf = rep["pareto_frontier"]
-    for pname, disp_lbl, col, fmt in [("DP-MPC", "DP-MPC", C_NAVY, "o-"), ("Rolling-MILP (Imp-4)", "Rolling-MILP", C_AMBER, "^--")]:
+    for pname, disp_lbl, col, fmt in [("DP-MPC", "DP-MPC", C_NAVY, "o-"), ("Rolling-MILP", "Rolling-MILP", C_AMBER, "^--")]:
         if pname not in pf:
             continue
         pts = sorted(pf[pname], key=lambda r: (r["soh_loss_pct"], r["net_op_cost"]))
@@ -788,25 +788,25 @@ def render_pareto_and_stages():
     _panel_tag(ax2, "b", x=-0.14, y=1.06)
 
     fig.savefig(FIG_DIR / "pareto_and_stages.png")
-    fig.savefig(RES_DIR / "merged_mining" / "pareto_and_stages.png")
+    fig.savefig(RES_DIR / "causal_pareto" / "pareto_and_stages.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 10. V5 Imp-26: Physical Ceiling & Dual Breakthrough (ReserveMax-MILP + Reserve-Guided-TD3)
 # ---------------------------------------------------------------------------
-def render_v5_breakthrough():
-    rep = json.loads((RES_DIR / "v5_breakthrough" / "report.json").read_text(encoding="utf-8"))
-    r27 = json.loads((RES_DIR / "v5_imp27" / "report.json").read_text(encoding="utf-8"))
+def render_breakthrough():
+    rep = json.loads((RES_DIR / "breakthrough" / "report.json").read_text(encoding="utf-8"))
+    r27 = json.loads((RES_DIR / "causal_shield" / "report.json").read_text(encoding="utf-8"))
     ceil_t = rep["true_exact_ceiling"]["test_0_4"]
     ceil_u = rep["true_exact_ceiling"]["unseen_10_14"]
     r8_t = rep["causal_solvers"]["Rolling-MILP (H=8)"]["test_0_4"]
     r8_u = rep["causal_solvers"]["Rolling-MILP (H=8)"]["unseen_10_14"]
     st_t = r27["solvers_eval"]["ReserveMax-MILP (StaticTube)"]["test_0_4"]
-    dy_t = r27["solvers_eval"]["ReserveMax-MILP+DynShield (Imp-27a)"]["test_0_4"]
-    dy_u = r27["solvers_eval"]["ReserveMax-MILP+DynShield (Imp-27a)"]["unseen_10_14"]
-    ag_t = r27["solvers_eval"]["CausalAGC-ReserveMax+DynShield (Imp-27b)"]["test_0_4"]
-    ag_u = r27["solvers_eval"]["CausalAGC-ReserveMax+DynShield (Imp-27b)"]["unseen_10_14"]
+    dy_t = r27["solvers_eval"]["ReserveMax-MILP+DynShield"]["test_0_4"]
+    dy_u = r27["solvers_eval"]["ReserveMax-MILP+DynShield"]["unseen_10_14"]
+    ag_t = r27["solvers_eval"]["CausalAGC-ReserveMax+DynShield"]["test_0_4"]
+    ag_u = r27["solvers_eval"]["CausalAGC-ReserveMax+DynShield"]["unseen_10_14"]
     rl_t = rep["reserve_guided_td3_test_0_4_agg"]
     rl_u = rep["reserve_guided_td3_unseen_10_14_agg"]
 
@@ -886,9 +886,9 @@ def render_v5_breakthrough():
     _clean_grid(ax2, "y")
     _panel_tag(ax2, "b", x=-0.14, y=1.06)
 
-    fig.savefig(FIG_DIR / "v5_ceiling_breakthrough.png")
-    fig.savefig(RES_DIR / "v5_breakthrough" / "v5_ceiling_breakthrough.png")
-    fig.savefig(RES_DIR / "v5_imp27" / "v5_ceiling_breakthrough.png")
+    fig.savefig(FIG_DIR / "ceiling_breakthrough.png")
+    fig.savefig(RES_DIR / "breakthrough" / "ceiling_breakthrough.png")
+    fig.savefig(RES_DIR / "causal_shield" / "ceiling_breakthrough.png")
     plt.close(fig)
 
 
@@ -1024,8 +1024,8 @@ def render_soh_tracking():
 # ---------------------------------------------------------------------------
 # 13. B4 Transfer Curve (fix top-border 16.27% clipping + clear groups)
 # ---------------------------------------------------------------------------
-def render_b4_transfer():
-    rep = json.loads((RES_DIR / "b4_transfer" / "report.json").read_text(encoding="utf-8"))
+def render_transfer():
+    rep = json.loads((RES_DIR / "transfer" / "report.json").read_text(encoding="utf-8"))
     methods = rep["methods"]
     names = list(methods.keys())
     mapes = [methods[k]["mape_pct"] for k in names]
@@ -1056,8 +1056,8 @@ def render_b4_transfer():
     ax.legend(loc="upper right", fontsize=7.6)
     _clean_grid(ax, "y")
 
-    fig.savefig(FIG_DIR / "b4_transfer_curve.png")
-    fig.savefig(RES_DIR / "b4_transfer" / "transfer_curve.png")
+    fig.savefig(FIG_DIR / "transfer_curve.png")
+    fig.savefig(RES_DIR / "transfer" / "transfer_curve.png")
     plt.close(fig)
 
 
@@ -1191,7 +1191,7 @@ def render_traffic():
 # ---------------------------------------------------------------------------
 def render_multiday_30d():
     rows = list(csv.DictReader((RES_DIR / "multiday" / "daily.csv").open(encoding="utf-8")))
-    v5_30 = json.loads((RES_DIR / "v5_imp29_dynamic_twin" / "report.json").read_text(encoding="utf-8"))["multiday_30d_b5"]
+    v5_30 = json.loads((RES_DIR / "dynamic_twin" / "report.json").read_text(encoding="utf-8"))["multiday_30d_b5"]
     days = np.arange(1, 31)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 4.6))
@@ -1251,15 +1251,15 @@ def render_multiday_30d():
 # 17. NEW V4 SOCP-OPF Exact AC Check & GNN-MAPPO Reconfiguration (fills missing plots)
 # ---------------------------------------------------------------------------
 def render_v4_socp_gnn():
-    v4f = json.loads((RES_DIR / "v4_frontier" / "report.json").read_text(encoding="utf-8"))
-    v4m = json.loads((RES_DIR / "v4_multiseed" / "report.json").read_text(encoding="utf-8"))
+    v4f = json.loads((RES_DIR / "frontier" / "report.json").read_text(encoding="utf-8"))
+    v4m = json.loads((RES_DIR / "multiseed" / "report.json").read_text(encoding="utf-8"))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.5))
     fig.subplots_adjust(wspace=0.30, left=0.07, right=0.92, top=0.84, bottom=0.16)
 
     # Panel a: Imp-21 SOCP-OPF vs LinDistFlow vs AC Forward-Backward Check
-    socp = v4f["imp21_socp_opf"]["single_step_ac_check"]
-    cl = v4f["imp21_socp_opf"]["closed_loop_5seed"]
+    socp = v4f["socp_opf"]["single_step_ac_check"]
+    cl = v4f["socp_opf"]["closed_loop_5seed"]
     ax1_r = ax1.twinx()
     ax1_r.spines["top"].set_visible(False)
     labels_a = ["LinDistFlow\n(Lossless MILP)", "DistFlow SOCP-OPF\n(Exact Branch Losses)"]
@@ -1285,7 +1285,7 @@ def render_v4_socp_gnn():
     _panel_tag(ax1, "a", x=-0.12, y=1.06)
 
     # Panel b: Multi-Zone Coordination & Feeder Tie-Switch Reconfiguration (15 runs)
-    m15 = v4m["imp23b_15runs"]
+    m15 = v4m["gossip_15runs"]
     items_b = [
         ("CTDE-MAPPO\n(Nominal Radial)", abs(m15["ctde_mappo_mean"]), m15["ctde_mappo_std"], C_NAVY),
         ("GNN-MAPPO\n(Nominal Radial)", abs(m15["gnn_mappo_nominal_mean"]), m15["gnn_mappo_nominal_std"], C_SLATE),
@@ -1308,15 +1308,15 @@ def render_v4_socp_gnn():
     _clean_grid(ax2, "y")
     _panel_tag(ax2, "b", x=-0.12, y=1.06)
 
-    fig.savefig(FIG_DIR / "v4_socp_and_gnn.png")
+    fig.savefig(FIG_DIR / "socp_and_gnn.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # 18. Full-Budget Metaheuristics & NSGA-II Pareto Front (clean style, zero Imp tags)
 # ---------------------------------------------------------------------------
-def render_g_heuristics(refit_heur: bool = False):
-    heur_dir = RES_DIR / "g_heuristics"
+def render_heuristics(refit_heur: bool = False):
+    heur_dir = RES_DIR / "heuristics"
     rep = json.loads((heur_dir / "report.json").read_text(encoding="utf-8"))
     pareto_pts = json.loads((heur_dir / "nsga2_pareto.json").read_text(encoding="utf-8"))["pareto_front"]
     cache_p = heur_dir / "curves_cache.json"
@@ -1345,7 +1345,7 @@ def render_g_heuristics(refit_heur: bool = False):
         ("CEM",                  "CEM",             C_SLATE),
         ("SA",                   "SA",              C_SLATE),
         ("GA",                   "GA",              C_NAVY),
-        ("Memetic-PSODE (Imp-5)", "Memetic-\nPSODE", C_NAVY),
+        ("Memetic-PSODE", "Memetic-\nPSODE", C_NAVY),
         ("PSO",                  "PSO",             C_NAVY),
         ("DE",                   "DE",              "#14b8a6"),
         ("CMA-ES",               "CMA-ES",          C_TEAL),
@@ -1401,7 +1401,7 @@ def render_g_heuristics(refit_heur: bool = False):
     _clean_grid(ax, "both")
     _panel_tag(ax, "c", x=-0.16, y=1.06)
 
-    fig.savefig(FIG_DIR / "g_heuristics_convergence.png")
+    fig.savefig(FIG_DIR / "heuristics_convergence.png")
     fig.savefig(heur_dir / "convergence.png")
     plt.close(fig)
 
@@ -1413,22 +1413,22 @@ def main():
     _apply_pub_style()
     render_closed_loop()
     render_soh_tracking()
-    render_b4_transfer()
+    render_transfer()
     render_attribution()
     render_traffic()
     render_multiday_30d()
     render_v4_socp_gnn()
-    render_v4_guided_rl()
-    render_v4_frontier()
-    render_v3_hpo_rl()
+    render_guided_rl()
+    render_frontier()
+    render_hpo_rl()
     render_v3_mechanisms()
-    render_b2_mamba()
-    render_g_solvers()
-    render_g3_rl()
+    render_mamba_seq()
+    render_solvers()
+    render_rl()
     render_pareto_and_stages()
-    render_v5_breakthrough()
-    render_g_heuristics(refit_heur=args.with_ea)
-    if args.with_ea or (RES_DIR / "v3_hpo_ea" / "curves_cache.json").exists():
+    render_breakthrough()
+    render_heuristics(refit_heur=args.with_ea)
+    if args.with_ea or (RES_DIR / "hpo_ea" / "curves_cache.json").exists():
         render_v3_ea(refit_ea=args.with_ea)
     print("Publication-grade figures rendered cleanly.")
 

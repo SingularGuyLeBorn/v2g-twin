@@ -13,7 +13,7 @@ API Key 从 <https://swanlab.cn> 账号设置里获取。登录一次即可，�
 
 ## 与训练脚本集成
 
-`scripts/train_pinn_full.py` 增加了两个开关：
+`scripts/train/train_pinn_full.py` 增加了两个开关：
 
 | 开关 | 作用 |
 |---|---|
@@ -24,10 +24,10 @@ API Key 从 <https://swanlab.cn> 账号设置里获取。登录一次即可，�
 
 ```bash
 # 分层留出（309 训 / 78 测），GPU，同时上报 SwanLab
-.venv/Scripts/python.exe scripts/train_pinn_full.py --epochs 15 --device cuda --swanlab
+.venv/Scripts/python.exe scripts/train/train_pinn_full.py --epochs 15 --device cuda --swanlab
 
 # 跨化学体系留出（用 HUST+MIT+XJTU 训，TJU 全测）
-.venv/Scripts/python.exe scripts/train_pinn_full.py --epochs 15 --device cuda \
+.venv/Scripts/python.exe scripts/train/train_pinn_full.py --epochs 15 --device cuda \
   --holdout-dataset "TJU data" --swanlab
 ```
 

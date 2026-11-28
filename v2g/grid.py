@@ -37,7 +37,7 @@ class GridResult:
 
 @dataclass
 class SOCPResult:
-    """Imp-21：二阶锥松弛支路潮流（DistFlow SOCP-OPF）结果。"""
+    """：二阶锥松弛支路潮流（DistFlow SOCP-OPF）结果。"""
 
     v_pu: np.ndarray
     p_branch_kw: np.ndarray
@@ -101,7 +101,7 @@ class Case33:
         self.branch_order = order
         self.reverse_order = list(reversed(order))
 
-        # Imp-21 / Imp-23：预计算支路-子树关联矩阵，用于向量化 SOCP-OPF 与图邻接矩阵
+        # ：预计算支路-子树关联矩阵，用于向量化 SOCP-OPF 与图邻接矩阵
         nb = len(self.branches)
         self._from_idx = np.array([b.from_bus - 1 for b in self.branches], dtype=int)
         self._to_idx = np.array([b.to_bus - 1 for b in self.branches], dtype=int)
@@ -142,7 +142,7 @@ class Case33:
     def solve_multi(self, p_by_bus=None, load_mult: float = 1.0,
                     pv_kw: float = 0.0, q_by_bus=None,
                     volt_var: bool = False, q_max_kvar: float = 35.0) -> GridResult:
-        """多节点注入的 LinDistFlow；支持 Imp-11 有功-无功 ``q_by_bus`` 与 Volt-VAR 下垂调压。
+        """多节点注入的 LinDistFlow；支持 有功-无功 ``q_by_bus`` 与 Volt-VAR 下垂调压。
 
         ``p > 0`` 表示从电网取电，``pv_kw > 0`` 表示在 18 号节点注入。
         ``volt_var=True`` 时根据首次前推电压自动产生逆变器感/容性无功 ``Q`` 支撑电压。
@@ -263,7 +263,7 @@ class Case33:
         return float(grid[start]), float(grid[end])
 
     def adjacency_matrix(self, self_loops: bool = True) -> np.ndarray:
-        """返回无向归一化图邻接矩阵（供 Imp-23b GNN-MAPPO 拓扑感知）。"""
+        """返回无向归一化图邻接矩阵（供 GNN-MAPPO 拓扑感知）。"""
         adj = np.eye(self.n_bus, dtype=np.float32) if self_loops else np.zeros((self.n_bus, self.n_bus), dtype=np.float32)
         for br in self.branches:
             u, v = br.from_bus - 1, br.to_bus - 1
@@ -280,7 +280,7 @@ class Case33:
         x_pu: float = 0.04,
         rate_mva: float = 3.0,
     ) -> "Case33":
-        """构造开关重构/故障转供后的径向新拓扑 ``Case33``（Imp-23b）。"""
+        """构造开关重构/故障转供后的径向新拓扑 ``Case33``。"""
         o_pair = {int(open_edge[0]), int(open_edge[1])}
         undirected = {i: [] for i in range(1, self.n_bus + 1)}
         edge_attr = {}
@@ -321,7 +321,7 @@ class Case33:
         p_bounds_by_bus: Optional[Dict[int, Tuple[float, float]]] = None,
         loss_weight: float = 8.0,
     ) -> SOCPResult:
-        """Imp-21：精确支路潮流二阶锥松弛最优化（DistFlow SOCP-OPF）。
+        """：精确支路潮流二阶锥松弛最优化（DistFlow SOCP-OPF）。
 
         同时计及支路有功/无功网损（``r*ell``, ``x*ell``）、旋转二阶锥松弛
         （``v_i * ell_e = P_e^2 + Q_e^2`` 收敛至紧界）、电压幅值与支路容量热约束。

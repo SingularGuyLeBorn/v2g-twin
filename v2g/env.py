@@ -283,7 +283,7 @@ class V2GEnv:
         self._prev_phi = 0.0
         self.traffic_response = None
         if self.aligned_public:
-            # Imp-19：深圳同源同区校准基准（深圳 Open-Meteo 光伏/气温 + 深圳工商业分时电价 + 深圳 ST-EVCDP 到站车队）
+            # ：深圳同源同区校准基准（深圳 Open-Meteo 光伏/气温 + 深圳工商业分时电价 + 深圳 ST-EVCDP 到站车队）
             self.day = load_day(data_dir, "day.csv")
             hrs = np.arange(STEPS_PER_DAY) * 0.25
             sz_buy = np.where((hrs < 8.0), 0.34, np.where(((hrs >= 10.0) & (hrs < 12.0)) | ((hrs >= 14.0) & (hrs < 19.0)), 1.12, 0.68))
@@ -656,7 +656,7 @@ class V2GEnv:
         )
 
     def privileged_observation(self):
-        """Imp-33 特权慢老师专用：返回零延迟真实电化学状态观测（仅用于离线/OPD 蒸馏，严禁测试期调用）。"""
+        """特权慢老师专用：返回零延迟真实电化学状态观测（仅用于离线/OPD 蒸馏，严禁测试期调用）。"""
         if self.k >= STEPS_PER_DAY:
             return np.zeros(OBS_DIM)
         _, agg, grid_lo, grid_hi, ctrl_lo, ctrl_hi = self._build_boxes_and_bounds(
@@ -667,7 +667,7 @@ class V2GEnv:
         )
 
     def _max_reserve_bw_kw(self, present=None):
-        """Imp-32a：返回 4 s 斜坡带宽约束的最大可申报备用 (kW)，None 表示不限。"""
+        """：返回 4 s 斜坡带宽约束的最大可申报备用 (kW)，None 表示不限。"""
         if not self.ramp_constrained_reserve:
             return None
         if present is None:
@@ -863,7 +863,7 @@ class V2GEnv:
             self.day.reserve_price[k] * (up + dn) * DT_H
         )
 
-        # Imp-32b：可选 4 s AGC 重放绩效清算
+        # ：可选 4 s AGC 重放绩效清算
         perf_score = 1.0
         reserve_clawback = 0.0
         if self.agc_perf_settlement and (up + dn) > 1e-6:
@@ -879,7 +879,7 @@ class V2GEnv:
             fleet_ramp_kw_per_s = float(sum(
                 ev.ramp_kw_per_step for i, ev in enumerate(self.fleet) if present[i]
             )) / (DT_H * 3600.0)
-            # Imp-32b：15 min 调度步内车队有足够时间（900 s × 爬坡率）到达新的
+            # ：15 min 调度步内车队有足够时间（900 s × 爬坡率）到达新的
             # 基础功率，因此每个调度步的 4 s 跟踪都以当步 base 为起点。
             # 跨步累积 ev_prev 会把上一步的跟踪滞后带进来，产生虚假误差。
             ev_prev = float(base)

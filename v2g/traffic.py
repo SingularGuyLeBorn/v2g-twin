@@ -1,8 +1,8 @@
-"""T0 / T1 / T2 / T3 阶梯化交通侧耦合模块（含 Imp-7 双人群行为建模）。
+"""T0 / T1 / T2 / T3 阶梯化交通侧耦合模块（含 双人群行为建模）。
 
 实现 ``TrafficLayerProtocol``，向 ``V2GEnv`` 提供：
 - ``T0``：基线静态到站抽样（与原 ``make_fleet`` 一致，无反馈）
-- ``T1``：Imp-7 双人群 Logit 双向反馈
+- ``T1``：双人群 Logit 双向反馈
   - **刚性通勤车（commuter）**：到公司时间固定，电价高时推迟“插枪/启充时间”
     （``plug_delay_steps``）或降低当天接入概率；
   - **弹性社会车（flexible）**：可直接将充电行程迁移至平谷时段并调整停留。
@@ -94,7 +94,7 @@ def run_t0(req: TrafficRequest) -> TrafficResponse:
 def run_t1(req: TrafficRequest, price_elasticity: float = 4.5,
            shift_penalty: float = 0.28, min_participation: float = 0.45,
            commuter_ratio: float = 0.65) -> TrafficResponse:
-    """T1 (Imp-7)：双人群 Logit 最小双向反馈。
+    """T1 ：双人群 Logit 最小双向反馈。
 
     - 刚性通勤车（约 65%）：上班到达时刻与下班离开时刻固定，仅在电价高峰时通过
       预约延迟启充（``plug_delay_steps``）把接入电网的起点后移至平谷/光伏窗口；
@@ -417,7 +417,7 @@ def endogenous_price_rebound(
     alpha_rebound: float = 0.0012,
     cap_mult: float = 1.35,
 ) -> np.ndarray:
-    """Imp-12：车队净充电负荷对节点实时电价的内生反弹反馈。"""
+    """：车队净充电负荷对节点实时电价的内生反弹反馈。"""
     p = np.asarray(price_buy, dtype=float)
     load = np.asarray(net_ev_kw, dtype=float)
     mult = np.clip(1.0 + alpha_rebound * np.maximum(0.0, load), 1.0, cap_mult)
@@ -425,7 +425,7 @@ def endogenous_price_rebound(
 
 
 def run_t3_enroute_reroute(req: TrafficRequest) -> TrafficResponse:
-    """Imp-12：在途动态二次改派（基于实时排队拥堵把重队列车辆转移到轻载母线）。"""
+    """：在途动态二次改派（基于实时排队拥堵把重队列车辆转移到轻载母线）。"""
     t3 = run_t3(req)
     buses = tuple(req.zone_buses) if len(req.zone_buses) > 1 else (6, 18, 30)
     counts = {int(b): 0 for b in buses}
@@ -464,7 +464,7 @@ def run_t3_enroute_reroute(req: TrafficRequest) -> TrafficResponse:
 
 def apply_early_unplug_shocks(fleet: List[EVSpec], early_leave_prob: float = 0.12,
                               seed: int = 0) -> Tuple[List[EVSpec], int]:
-    """Imp-24 辅助：对非理性急事早走车主注入随机提前离站拔枪扰动（缩减 2~6 步停泊时间）。"""
+    """辅助：对非理性急事早走车主注入随机提前离站拔枪扰动（缩减 2~6 步停泊时间）。"""
     rng = np.random.RandomState(seed + 909)
     out = []
     n_early = 0
@@ -489,7 +489,7 @@ def solve_stackelberg_pricing(
     early_leave_prob: float = 0.12,
     n_candidates: int = 12,
 ) -> Dict:
-    """Imp-24：Stackelberg 主从博弈动态零售定价（Leader 聚合商 × Follower 异质车群）。
+    """：Stackelberg 主从博弈动态零售定价（Leader 聚合商 × Follower 异质车群）。
 
     - **Leader（聚合商）** 在 ``(delta_valley, delta_peak, delta_pv)`` 零售激励电价乘子空间寻优，
       以最大化：零售电费净差价 + 辅助服务收益 - 电池老化折旧 - 提前拔枪违约惩罚；

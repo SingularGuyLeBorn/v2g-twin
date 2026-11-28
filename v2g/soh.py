@@ -86,7 +86,7 @@ class PinnSohObserver(SohObserver):
 
 
 class SplitConformalCalibrator:
-    """Imp-9：分布无关 Split Conformal SOH 不确定性区间校准器。
+    """：分布无关 Split Conformal SOH 不确定性区间校准器。
 
     从校准集绝对残差 ``|y_true - y_pred|`` 计算有限样本修正分位数 ``q_alpha``，
     得到覆盖率 ``>= 1 - alpha`` 的区间 ``[h_est - q_alpha, h_est + q_alpha]``。
@@ -113,7 +113,7 @@ class SplitConformalCalibrator:
 
 
 class AdaptiveConformalCalibrator:
-    """Imp-22a：非平稳漂移下的在线自适应共形区间校准器（ACI, Gibbs & Candes 2021）。
+    """：非平稳漂移下的在线自适应共形区间校准器（ACI, Gibbs & Candes 2021）。
 
     当跨电芯化学体系、动态脉冲工况或长期老化引起残差分布漂移时，通过
     ``alpha_{t+1} = alpha_t + gamma * (alpha_target - err_t)`` 动态调整有效显著性水平，
@@ -176,7 +176,7 @@ class AdaptiveConformalCalibrator:
 
 
 class OnlineHIExtractor:
-    """Imp-8：闭环部分充放电波形在线健康指标（HI）提取器。
+    """：闭环部分充放电波形在线健康指标（HI）提取器。
 
     直接利用仿真内 ``(p_ac, u_meas, z_hat, v_rc_hat)`` 估计：
     - 等效欧姆内阻 ``r0_est``（由大电流步压降线性回归）；
@@ -225,7 +225,7 @@ class OnlineHIExtractor:
 
 
 class OnlineWaveformSohObserver(SohObserver):
-    """Imp-8 + Imp-9：脱离外部 CSV 会话的闭环在线 HI 提取 + Conformal SOH 观测器。"""
+    """+ ：脱离外部 CSV 会话的闭环在线 HI 提取 + Conformal SOH 观测器。"""
 
     def __init__(self, init_prior: float = 0.95, calibrator: SplitConformalCalibrator = None,
                  params=None):

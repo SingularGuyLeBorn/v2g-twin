@@ -78,13 +78,13 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
            delay_steps: int = 0, act_delay_steps: int = 0):
     """当前步的交流侧功率下界和上界，单位 kW。
 
-    - ``soh_margin``（Imp-9 Conformal）：保守收缩可用容量上界并增设达标裕度；
-    - ``robust_tube``（Imp-13）：预留 EKF 量测/AGC/爬坡鲁棒缓冲 ``tube_margin_kwh``，
+    - ``soh_margin``（Conformal）：保守收缩可用容量上界并增设达标裕度；
+    - ``robust_tube``：预留 EKF 量测/AGC/爬坡鲁棒缓冲 ``tube_margin_kwh``，
       在不触发绝对不可行时把下界抬高至管内可达边界；
-    - ``dynamic_tube``（Imp-27a / Imp-29）：时变离站护盾，仅在距离站 ``n_steps <= w`` 时
+    - ``dynamic_tube``：时变离站护盾，仅在距离站 ``n_steps <= w`` 时
       按剩余步数比例平滑收紧缓冲裕度，并在存在量测/执行延迟 ``delay_steps / act_delay_steps > 0``
       时扣减执行滞后步数以保证到达离站瞬间前足额交付；
-    - ``p_chg_max_kw / p_dis_max_kw``（Imp-29）：由动态内阻与端电压上下限推导的非对称充/放限幅。
+    - ``p_chg_max_kw / p_dis_max_kw``：由动态内阻与端电压上下限推导的非对称充/放限幅。
     """
     n_steps = ev.dep_step - k
     if n_steps <= 0:
@@ -119,7 +119,7 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
             eff_steps = n_ctrl_rem
         if tube_scale > 0.0:
             delay_mult = 1.0 + 0.50 * float(delay_k)
-            # Imp-13 / Imp-27a / Imp-29：兼顾 Conformal 下界差异、EKF/延迟状态误差及最后步斜坡余量
+            # ：兼顾 Conformal 下界差异、EKF/延迟状态误差及最后步斜坡余量
             e_req_cand = min(
                 e_max,
                 e_target + tube_scale * delay_mult * (max(0.0, float(tube_margin_kwh)) + max(0.0, float(soh_margin)) * ev.e_nom_kwh * 0.25),

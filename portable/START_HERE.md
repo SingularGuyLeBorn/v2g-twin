@@ -71,10 +71,10 @@ bash portable/setup_linux_train.sh
 ```bash
 python -m unittest discover -s tests
 python -m v2g --public --zones 6,18,30 --thermal --out results/public_case
-python scripts/run_pinn_soh.py
-python scripts/run_attribution.py --episodes 60
-python scripts/run_multiday.py --days 30
-python scripts/run_multiday.py --days 30 --public-days
+python scripts/run/run_pinn_soh.py
+python scripts/run/run_attribution.py --episodes 60
+python scripts/run/run_multiday.py --days 30
+python scripts/run/run_multiday.py --days 30 --public-days
 python scripts/reproduce.py --all
 ```
 

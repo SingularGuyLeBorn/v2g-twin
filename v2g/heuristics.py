@@ -1,11 +1,11 @@
-"""启发式与进化算法家族及 Imp-5 健康包络引导混合进化算法 (MemeticHealthPSODE)。
+"""启发式与进化算法家族及 健康包络引导混合进化算法 (MemeticHealthPSODE)。
 
 包含五种同口径闭环优化策略（共享 ``LinearPolicy`` 接口，只读观测 ``ObsIndex``）：
 1. ``PSO``：标准粒子群优化（全局+个体最优速度更新）；
 2. ``GA``：实数编码遗传算法（锦标赛选择 + BLX-alpha 交叉 + 高斯变异）；
 3. ``DE``：差分进化算法（DE/rand/1/bin）；
 4. ``SA``：模拟退火算法（指数退温 + 高斯邻域扰动）；
-5. ``MemeticHealthPSODE``（**Imp-5**）：针对标准启发式算法在 69 维策略空间盲搜、
+5. ``MemeticHealthPSODE``：针对标准启发式算法在 69 维策略空间盲搜、
    不感知边际老化价且易早熟收敛的痛点，提出：
    - 物理健康先验初始化（以价格—边际老化价差额与离站缺口为引导初值）；
    - PSO 社会学习与 DE/current-to-pbest 差分变异协同演化；
@@ -246,7 +246,7 @@ def train_sa(env: V2GEnv, seed: int = 0, steps: int = 120,
 def train_memetic_health_psode(
     env: V2GEnv, seed: int = 0, pop_size: int = 12, iters: int = 15
 ) -> Tuple[LinearControlPolicy, List[float]]:
-    """Imp-5：健康包络引导混合进化算法 (MemeticHealthPSODE)。
+    """：健康包络引导混合进化算法 (MemeticHealthPSODE)。
 
     针对标准 PSO/GA/DE 盲搜高维动作容易碰撞安全投影和忽视边际老化价的问题：
     1. 使用物理健康先验向量 ``health_prior_vector()`` 引导一半初始种群；
@@ -544,7 +544,7 @@ def train_sa_cma_es_adaptive(
     cvar_pen: float = 0.20,
     seed: int = 0,
 ):
-    """Imp-16a：代理预筛 + 多种子 CVaR 正则 + 平台期逃逸自适应 SA-CMA-ES。
+    """：代理预筛 + 多种子 CVaR 正则 + 平台期逃逸自适应 SA-CMA-ES。
 
     取消固定迭代次数盲停，由 ``PlateauEscapeMonitor`` 基于独立 ``val_seeds``
     动态检测平台期，并触发步长重加热（sigma re-heat）探查二次跃升。
@@ -718,7 +718,7 @@ def train_de_adaptive(
 
 def train_nsga3_3obj(env: V2GEnv, seed: int = 0, pop_size: int = 36,
                      generations: int = 24, n_div: int = 4) -> List[Dict]:
-    """Imp-16b：三目标参考点进化 NSGA-III（净运营成本 × SOH 损失 × 馈线最低电压偏移）。"""
+    """：三目标参考点进化 NSGA-III（净运营成本 × SOH 损失 × 馈线最低电压偏移）。"""
     policy = LinearControlPolicy(name="nsga3")
     dim = policy.n_param
     rng = np.random.RandomState(seed)

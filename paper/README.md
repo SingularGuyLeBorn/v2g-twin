@@ -27,10 +27,10 @@ standard `elsarticle` class and the packages listed in `main.tex`.
 | Figure / table | Source script | File |
 |---|---|---|
 | Fig. closed loop | `python -m v2g` | `figures/closed_loop.png` |
-| Fig. PINN tracking | `scripts/run_pinn_soh.py` | `figures/soh_tracking.png` |
-| Fig. 2×2 attribution | `scripts/run_attribution.py` | `figures/attribution.png` |
-| Fig. 30-day SOH | `scripts/run_multiday.py` | `figures/soh.png` |
-| Fig. AGC tracking | `scripts/run_agc_tracking.py` | `figures/tracking.png` |
+| Fig. PINN tracking | `scripts/run/run_pinn_soh.py` | `figures/soh_tracking.png` |
+| Fig. 2×2 attribution | `scripts/run/run_attribution.py` | `figures/attribution.png` |
+| Fig. 30-day SOH | `scripts/run/run_multiday.py` | `figures/soh.png` |
+| Fig. AGC tracking | `scripts/run/run_agc_tracking.py` | `figures/tracking.png` |
 | Table PINN | `data/pinn_soh_report.json` | — |
 | Table observer | `results/pinn_soh/summary.json` | — |
 | Table 2×2 | `results/attribution/summary.json` | — |

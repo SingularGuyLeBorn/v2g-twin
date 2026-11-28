@@ -26,7 +26,7 @@ def make_agc_signal(n_steps: int = 3600, dt_s: float = 4.0,
 
 def pjm_performance_score(command: np.ndarray, actual: np.ndarray,
                           reserve_kw: float, n_sat_frac: float = None) -> dict:
-    """Imp-32b：PJM RegD 风格复合绩效评分（Accuracy相关性 + Delay饱和 + Precision精度）。"""
+    """：PJM RegD 风格复合绩效评分（Accuracy相关性 + Delay饱和 + Precision精度）。"""
     cmd = np.asarray(command, dtype=float)
     act = np.asarray(actual, dtype=float)
     res_span = max(float(reserve_kw), 1e-9)
@@ -212,7 +212,7 @@ def track_day_hybrid_bess(
     mileage_price: float = 0.1,
     agc_signal: np.ndarray = None,
 ):
-    """Imp-15：慢斜坡 EV 车群 + 站内高倍率快响应缓冲储能（超级电容/飞轮/小 BESS）联合跟踪。
+    """：慢斜坡 EV 车群 + 站内高倍率快响应缓冲储能（超级电容/飞轮/小 BESS）联合跟踪。
 
     EV 群以慢斜坡平滑追踪低频趋势与 BESS SOC 中心恢复漂移，
     瞬时斜坡差额由站内快响应缓冲单元实时补齐，突破 4 s 秒级 AGC 负边界；支持注入外部实测波形。

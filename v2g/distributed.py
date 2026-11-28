@@ -1,4 +1,4 @@
-"""Imp-18：多区分布式一致性 ADMM、CTDE 多智能体 MAPPO 与车队规模化扩展接口。
+"""：多区分布式一致性 ADMM、CTDE 多智能体 MAPPO 与车队规模化扩展接口。
 
 支持在 IEEE 33 节点多母线场景（如 Bus 6 / 18 / 30）下：
 1. ``DistributedADMMPolicy``：各区代理以局部边缘电价与节点电压影子价格独立求解功率，
@@ -19,7 +19,7 @@ from .policy import RuleBasedPolicy, action_bounds
 
 
 class DistributedADMMPolicy:
-    """多区一致性 ADMM 分散协调策略（Imp-18a）。
+    """多区一致性 ADMM 分散协调策略。
 
     针对多母线 V2G 站点 (Bus 6 / 18 / 30)，把总功率区间与离站需求拆分给 Z 个
     局部母线代理，考虑馈线电阻电压敏感度权重，通过 ``n_iters`` 次原对偶迭代收敛。
@@ -95,7 +95,7 @@ def run_fleet_scaling_benchmark(
     n_evs: Sequence[int] = (20, 50, 100, 200),
     seed: int = 0,
 ) -> List[Dict]:
-    """Imp-18b：规模化扩展压测（Rule 与 DistributedADMM 在 20->200 辆车下的耗时、收益与电压安全性）。"""
+    """：规模化扩展压测（Rule 与 DistributedADMM 在 20->200 辆车下的耗时、收益与电压安全性）。"""
     from .solvers import RollingMILPPolicy
 
     rows = []
@@ -125,7 +125,7 @@ def run_fleet_scaling_benchmark(
 
 
 class AsyncGossipADMMPolicy(DistributedADMMPolicy):
-    """Imp-23a：带随机丢包与陈旧异步延迟的去中心化 Gossip-ADMM 协调策略。
+    """：带随机丢包与陈旧异步延迟的去中心化 Gossip-ADMM 协调策略。
 
     取消全局中心协调器广播：每站仅与邻接站通过双随机 Gossip 权重交换对偶/一致性估计，
     并显式注入链路丢包率 ``drop_prob`` 与最大陈旧延迟步 ``max_delay``。

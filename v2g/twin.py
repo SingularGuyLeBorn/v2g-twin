@@ -164,7 +164,7 @@ def damage_step(z: float, delta_e_abs: float, aging: AgingParams,
                 nonlinear: bool = False, params: BatteryParams = None):
     """一步 SOH 损伤（百分点）和对应的老化价格（元/kWh，电池侧）。
 
-    ``nonlinear=True`` 时启用 Imp-10 倍率（C-rate）与半周期放电深度（DOD）非线性应力因子。
+    ``nonlinear=True`` 时启用 倍率（C-rate）与半周期放电深度（DOD）非线性应力因子。
     """
     a_b, k_b, c_deg = aging_rate(z, aging, temp_c)
     if nonlinear:

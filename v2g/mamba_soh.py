@@ -294,7 +294,7 @@ class MambaSohObserver(SohObserver):
 
 
 class ContinualTTAMambaObserver(MambaSohObserver):
-    """Imp-22b：带物理正则、L2-SP 防遗忘锚定与 ACI 自适应区间的持续测试时自适应观测器。
+    """：带物理正则、L2-SP 防遗忘锚定与 ACI 自适应区间的持续测试时自适应观测器。
 
     工作方式（严格先验预测 -> 揭示真值 -> ACI 更新 -> 在线微调）：
     1. 冻结浅层 ``embed`` 与早期块，仅开放末层 ``MambaBlock`` + ``norm_f`` + ``head``；
