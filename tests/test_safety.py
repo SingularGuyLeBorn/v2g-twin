@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from v2g.safety import project_action
+from v2g.problem.safety import project_action
 
 
 class TestSafetyLayer(unittest.TestCase):

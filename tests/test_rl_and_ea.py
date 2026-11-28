@@ -12,10 +12,10 @@ try:
 except ImportError:
     HAS_SCIPY = False
 
-from v2g.distributed import DistributedADMMPolicy, run_fleet_scaling_benchmark
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.heuristics import train_de_adaptive, train_nsga3_3obj, train_sa_cma_es_adaptive
+from v2g.algorithms.distributed import DistributedADMMPolicy, run_fleet_scaling_benchmark
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.algorithms.heuristics import train_de_adaptive, train_nsga3_3obj, train_sa_cma_es_adaptive
 
 
 class TestV3RLAndEA(unittest.TestCase):
@@ -43,7 +43,7 @@ class TestV3RLAndEA(unittest.TestCase):
 
     @unittest.skipUnless(HAS_TORCH and HAS_SCIPY, "需要 torch 与 scipy")
     def test_v3_rl_residual_gru_iqn_mappo_and_adaptive_smoke(self):
-        from v2g.rl import train_ctde_mappo, train_rl_adaptive
+        from v2g.algorithms.rl import train_ctde_mappo, train_rl_adaptive
 
         env = V2GEnv(seed=0, n_ev=10, reward_shaping=True)
         p_res, _, info_r = train_rl_adaptive("Residual-MILP-PPO", env, {"lr": 3e-4}, max_episodes=6, device="cpu")

@@ -4,17 +4,18 @@ import unittest
 
 import numpy as np
 
-from v2g.distributed import AsyncGossipADMMPolicy
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
+from v2g.algorithms.distributed import AsyncGossipADMMPolicy
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
 from v2g.grid import load_case33
-from v2g.grid_ac import solve_ac_multi
-from v2g.mamba_soh import ContinualTTAMambaObserver
-from v2g.market import TwoStageElectricityMarket
-from v2g.rl import train_gnn_mappo, train_guided_td3_iql
-from v2g.soh import AdaptiveConformalCalibrator
-from v2g.solvers import SOCPRollingMILPPolicy
-from v2g.traffic import apply_early_unplug_shocks, solve_stackelberg_pricing
+from v2g.grid.ac import solve_ac_multi
+from v2g.battery.mamba_soh import ContinualTTAMambaObserver
+from v2g.algorithms.market import TwoStageElectricityMarket
+from v2g.algorithms.rl import train_gnn_mappo, train_guided_td3_iql
+from v2g.battery.soh import AdaptiveConformalCalibrator
+from v2g.algorithms.solvers import SOCPRollingMILPPolicy
+from v2g.traffic import apply_early_unplug_shocks
+from v2g.algorithms.market import solve_stackelberg_pricing
 
 
 class TestV4Frontier(unittest.TestCase):
@@ -96,7 +97,7 @@ class TestV4Frontier(unittest.TestCase):
         self.assertGreaterEqual(eq["stackelberg_equilibrium"]["leader_objective"],
                                 eq["baseline_flat_tariff"]["leader_objective"] - 1e-6)
 
-        from v2g.policy import RuleBasedPolicy
+        from v2g.algorithms.policy import RuleBasedPolicy
         run_episode(env, RuleBasedPolicy())
         p_fc = np.array([h["p_total_kw"] for h in env.history])
         r_up = np.array([h["up_kw"] for h in env.history])

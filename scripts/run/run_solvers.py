@@ -18,12 +18,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
-from v2g.experiments import cvar, run_episode, summary_row  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.solvers import OracleMILPPolicy, RollingMILPPolicy, StandardMILPPolicy  # noqa: E402
-from v2g.stochastic import StochasticPlanner, make_scenarios  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
+from v2g.problem.rollout import cvar, run_episode
+from v2g.experiments import summary_row  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.solvers import OracleMILPPolicy, RollingMILPPolicy, StandardMILPPolicy  # noqa: E402
+from v2g.algorithms.stochastic import StochasticPlanner, make_scenarios  # noqa: E402
 
 
 def eval_family(name, factory, seeds=(0, 1, 2, 3, 4)):

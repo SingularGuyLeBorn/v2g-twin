@@ -22,14 +22,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
-from v2g.experiments import cvar, run_episode  # noqa: E402
-from v2g.heuristics import (  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
+from v2g.problem.rollout import cvar
+from v2g.experiments import run_episode  # noqa: E402
+from v2g.algorithms.heuristics import (  # noqa: E402
     train_de_adaptive,
     train_nsga3_3obj,
     train_sa_cma_es_adaptive,
 )
-from v2g.tuning import AdaptiveHPO  # noqa: E402
+from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def eval_policy_seeds(pol, seeds):

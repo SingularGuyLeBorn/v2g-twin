@@ -3,7 +3,7 @@
 import unittest
 
 from v2g.grid import load_case33
-from v2g.grid_ac import solve_ac
+from v2g.grid.ac import solve_ac
 
 
 class TestACPowerFlow(unittest.TestCase):

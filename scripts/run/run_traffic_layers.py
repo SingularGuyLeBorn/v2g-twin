@@ -17,10 +17,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.contracts import TrafficRequest  # noqa: E402
-from v2g.env import V2GEnv, load_day  # noqa: E402
+from v2g.core.contracts import TrafficRequest  # noqa: E402
+from v2g.problem.env import V2GEnv, load_day  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
 from v2g.traffic import generate_traffic_fleet  # noqa: E402
 
 

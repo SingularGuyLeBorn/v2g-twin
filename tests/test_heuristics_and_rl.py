@@ -6,9 +6,9 @@ try:
 except ImportError:
     HAS_TORCH = False
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.heuristics import (
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.algorithms.heuristics import (
     train_cma_es,
     train_de,
     train_ga,
@@ -42,7 +42,7 @@ class TestHeuristicsAndRL(unittest.TestCase):
 
     @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
     def test_rl_algos_smoke(self):
-        from v2g.rl import (
+        from v2g.algorithms.rl import (
             train_ddpg,
             train_hrl,
             train_ppo,

@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from v2g.agc import make_agc_signal, simulate_tracking
+from v2g.problem.agc import make_agc_signal, simulate_tracking
 
 
 class TestAgcTracking(unittest.TestCase):

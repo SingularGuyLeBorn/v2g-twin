@@ -16,11 +16,11 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from v2g.agc import track_day  # noqa: E402
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.problem.agc import track_day  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():

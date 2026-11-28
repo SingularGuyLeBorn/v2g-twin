@@ -2,10 +2,10 @@
 
 import unittest
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.model import DT_H
-from v2g.policy import RuleBasedPolicy
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.core.model import DT_H
+from v2g.algorithms.policy import RuleBasedPolicy
 
 
 class TestIndependentLedger(unittest.TestCase):

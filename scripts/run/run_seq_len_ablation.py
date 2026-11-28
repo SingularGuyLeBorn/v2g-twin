@@ -27,7 +27,7 @@ from scripts.train.train_mamba_soh import (
     train_seq_baseline,
 )
 from scripts.train.train_pinn_full import load_cells, split_cells
-from v2g.mamba_soh import SeqCNN1D, SeqMLP, SeqTransformer
+from v2g.battery.mamba_soh import SeqCNN1D, SeqMLP, SeqTransformer
 
 
 def main():

@@ -32,14 +32,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
-from v2g.experiments import cvar, run_episode  # noqa: E402
-from v2g.heuristics import train_memetic_health_psode  # noqa: E402
-from v2g.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.rl import train_shielded_warm_sac  # noqa: E402
-from v2g.solvers import RollingMILPPolicy  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
+from v2g.problem.rollout import cvar
+from v2g.experiments import run_episode  # noqa: E402
+from v2g.algorithms.heuristics import train_memetic_health_psode  # noqa: E402
+from v2g.battery.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.rl import train_shielded_warm_sac  # noqa: E402
+from v2g.algorithms.solvers import RollingMILPPolicy  # noqa: E402
 
 
 def eval_stage(env_fn, pol_fn, seeds=(0, 1, 2, 3, 4)):

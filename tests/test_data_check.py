@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from v2g.data_check import DataError, validate_data
+from v2g.core.data_check import DataError, validate_data
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 

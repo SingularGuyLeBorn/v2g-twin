@@ -4,11 +4,12 @@ import unittest
 
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode, sweep_soh_error
-from v2g.model import Action, EVSpec
-from v2g.policy import RuleBasedPolicy
-from v2g.soh import (
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.experiments import sweep_soh_error
+from v2g.core.model import Action, EVSpec
+from v2g.algorithms.policy import RuleBasedPolicy
+from v2g.battery.soh import (
     PinnSohObserver,
     SohObserver,
     SohObserverParams,

@@ -27,12 +27,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from scripts.run.run_real_public import load_real_public_suite
-from v2g.env import V2GEnv, load_day
-from v2g.experiments import run_episode
-from v2g.model import AgingParams, BatteryParams, EVSpec, EVState
-from v2g.policy import RuleBasedPolicy
-from v2g.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy
-from v2g.twin import step_true
+from v2g.problem.env import V2GEnv, load_day
+from v2g.problem.rollout import run_episode
+from v2g.core.model import AgingParams, BatteryParams, EVSpec, EVState
+from v2g.algorithms.policy import RuleBasedPolicy
+from v2g.algorithms.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy
+from v2g.battery.twin import step_true
 
 OUT_DIR = REPO_ROOT / "results" / "heterogeneity"
 FIG_PATH = REPO_ROOT / "paper" / "figures" / "cell_heterogeneity.png"

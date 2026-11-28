@@ -12,15 +12,15 @@ try:
 except ImportError:
     HAS_TORCH = False
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.model import Action
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.core.model import Action
 
 
 @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
 class TestSAC(unittest.TestCase):
     def test_action_mapping_respects_bounds(self):
-        from v2g.sac import SACAgent
+        from v2g.algorithms.sac import SACAgent
 
         agent = SACAgent(obs_dim=22, seed=0)
         obs = np.zeros(22)
@@ -38,7 +38,7 @@ class TestSAC(unittest.TestCase):
             self.assertLessEqual(action.dn_kw, 80.0 - action.base_kw + 1e-9)
 
     def test_tiny_training_is_finite_and_safe(self):
-        from v2g.sac import SACPolicy, train_sac
+        from v2g.algorithms.sac import SACPolicy, train_sac
 
         env = V2GEnv(seed=0, n_ev=2)
         agent, history = train_sac(
@@ -51,7 +51,7 @@ class TestSAC(unittest.TestCase):
         self.assertLess(env2.ledger["shortfall_kwh"], 0.05)
 
     def test_save_load_roundtrip(self):
-        from v2g.sac import SACAgent
+        from v2g.algorithms.sac import SACAgent
 
         agent = SACAgent(obs_dim=22, seed=1)
         obs = np.zeros(22)
@@ -67,7 +67,7 @@ class TestSAC(unittest.TestCase):
         np.testing.assert_allclose(before, after, atol=1e-7)
 
     def test_lagrangian_rises_over_budget_and_falls_to_zero(self):
-        from v2g.sac import SACAgent
+        from v2g.algorithms.sac import SACAgent
 
         agent = SACAgent(obs_dim=22, seed=0)
         agent.update_lambda(aging_cost=300.0, budget=200.0, lr=0.02)

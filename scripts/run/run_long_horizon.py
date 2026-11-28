@@ -20,12 +20,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from scipy import stats  # noqa: E402
 
-from v2g.env import V2GEnv, load_days  # noqa: E402
+from v2g.problem.env import V2GEnv, load_days  # noqa: E402
 from v2g.experiments import run_multiday  # noqa: E402
-from v2g.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.solvers import RollingMILPPolicy  # noqa: E402
+from v2g.battery.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.solvers import RollingMILPPolicy  # noqa: E402
 
 
 def bootstrap_ci(diffs: np.ndarray, n_boot: int = 5000, seed: int = 0):

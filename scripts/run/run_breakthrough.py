@@ -1,4 +1,4 @@
-"""：物理理论极限求解（ExactTrajectoryCeilingSolver）与双端突破基准。
+"""物理理论极限求解（ExactTrajectoryCeilingSolver）与双端突破基准。
 
 1. 用 ``ExactTrajectoryCeilingSolver`` 求解全知零近似误差的真实 ``V2GEnv`` 物理上限（Test 0..4 与 Unseen 10..14）；
 2. 对比原 ``Rolling-MILP`` 与新 ``ReserveMaxMILPPolicy``（：缺口安全门控过充抑制 + 备用最大化）；
@@ -20,15 +20,15 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.rl import train_reserve_guided_td3  # noqa: E402
-from v2g.solvers import (  # noqa: E402
+from v2g.algorithms.rl import train_reserve_guided_td3  # noqa: E402
+from v2g.algorithms.solvers import (  # noqa: E402
     ExactTrajectoryCeilingSolver,
     ReserveMaxMILPPolicy,
     RollingMILPPolicy,
 )
-from v2g.tuning import AdaptiveHPO  # noqa: E402
+from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def _eval_seeds(pol_or_fn, seeds, n_ev: int = 20, robust_tube: bool = True) -> dict:

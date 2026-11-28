@@ -1,4 +1,4 @@
-"""：真实开源多源验证（PJM RegD 2s/15m + PJM RT 电价 + 深圳 UrbanEV 充电价/负荷）。
+"""真实开源多源验证（PJM RegD 2s/15m + PJM RT 电价 + 深圳 UrbanEV 充电价/负荷）。
 
 对比合成场景与三项真实公开实测流在闭环中的表现：
 1. 生成轻量可离线复现切片 ``data/real_public_case_v5.csv``（96 步）与 ``data/pjm_regd_4s.csv``（21600 步）；
@@ -19,11 +19,11 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import numpy as np  # noqa: E402
 
-from v2g.agc import track_day, track_day_hybrid_bess  # noqa: E402
-from v2g.env import DayProfile, V2GEnv, load_day  # noqa: E402
+from v2g.problem.agc import track_day, track_day_hybrid_bess  # noqa: E402
+from v2g.problem.env import DayProfile, V2GEnv, load_day  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.model import STEPS_PER_DAY  # noqa: E402
-from v2g.solvers import (  # noqa: E402
+from v2g.core.model import STEPS_PER_DAY  # noqa: E402
+from v2g.algorithms.solvers import (  # noqa: E402
     CausalAGCReserveMaxMILPPolicy,
     ReserveMaxMILPPolicy,
     RollingMILPPolicy,

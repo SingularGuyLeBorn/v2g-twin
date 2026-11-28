@@ -4,10 +4,10 @@ import unittest
 
 import numpy as np
 
-from v2g.env import ObsIndex, V2GEnv, load_day
-from v2g.experiments import run_episode
-from v2g.model import Action
-from v2g.mpc import MPCPolicy
+from v2g.problem.env import ObsIndex, V2GEnv, load_day
+from v2g.problem.rollout import run_episode
+from v2g.core.model import Action
+from v2g.algorithms.mpc import MPCPolicy
 
 
 class TestMPC(unittest.TestCase):

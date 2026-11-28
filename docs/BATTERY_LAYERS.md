@@ -6,11 +6,11 @@
 
 | 层级 | 核心模型 / 数据 | 解决的问题 | 关键代码 |
 |---|---|---|---|
-| **B0** | 单循环 PINN（17→60→60→32→32→1，sine） | 24 颗 XJTU 电芯 SOH 估计 | [v2g/pinn.py](file:///e:/papers/v2g-twin/v2g/pinn.py)、[scripts/train/train_pinn.py](file:///e:/papers/v2g-twin/scripts/train/train_pinn.py) |
+| **B0** | 单循环 PINN（17→60→60→32→32→1，sine） | 24 颗 XJTU 电芯 SOH 估计 | [src/v2g/battery/pinn.py](file:///e:/papers/v2g-twin/v2g/pinn.py)、[scripts/train/train_pinn.py](file:///e:/papers/v2g-twin/scripts/train/train_pinn.py) |
 | **B1** | 387 颗全量 PINN（HUST/MIT/TJU/XJTU） | 按额定容量归一化 + 按电芯分层留出；暴露 TJU 跨体系迁移瓶颈 | [scripts/train/train_pinn_full.py](file:///e:/papers/v2g-twin/scripts/train/train_pinn_full.py) |
-| **B2** | 多循环 HI 序列 Mamba + Transformer/CNN/MLP 对照 | 从单点快照升级到连续 $L$ 圈退化轨迹建模 | [v2g/mamba_soh.py](file:///e:/papers/v2g-twin/v2g/mamba_soh.py)、[scripts/train/train_mamba_soh.py](file:///e:/papers/v2g-twin/scripts/train/train_mamba_soh.py) |
+| **B2** | 多循环 HI 序列 Mamba + Transformer/CNN/MLP 对照 | 从单点快照升级到连续 $L$ 圈退化轨迹建模 | [src/v2g/battery/mamba_soh.py](file:///e:/papers/v2g-twin/v2g/mamba_soh.py)、[scripts/train/train_mamba_soh.py](file:///e:/papers/v2g-twin/scripts/train/train_mamba_soh.py) |
 | **** | **PG-Mamba（时序差分物理引导 Mamba）** | 用有限差分单调与局部斜率一致性取代高开销二阶 autograd | [scripts/train/train_pg_mamba.py](file:///e:/papers/v2g-twin/scripts/train/train_pg_mamba.py) |
-| **B3 / ** | 分化学体系/型号/温区 Arrhenius 日历老化模型 | 补齐年尺度日历老化并替代 `v2g` 常数占位项 `a_b=1e-5` | [v2g/calendar_aging.py](file:///e:/papers/v2g-twin/v2g/calendar_aging.py)、[scripts/fit_calendar_aging.py](file:///e:/papers/v2g-twin/scripts/fit_calendar_aging.py) |
+| **B3 / ** | 分化学体系/型号/温区 Arrhenius 日历老化模型 | 补齐年尺度日历老化并替代 `v2g` 常数占位项 `a_b=1e-5` | [src/v2g/battery/calendar_aging.py](file:///e:/papers/v2g-twin/v2g/calendar_aging.py)、[scripts/fit_calendar_aging.py](file:///e:/papers/v2g-twin/scripts/fit_calendar_aging.py) |
 | **B4 / ** | CORAL UDA + 少样本物理仿射校准 | 攻克未见过的 TJU 跨化学体系留出高误差问题 | [scripts/train/train_transfer.py](file:///e:/papers/v2g-twin/scripts/train/train_transfer.py) |
 
 ---

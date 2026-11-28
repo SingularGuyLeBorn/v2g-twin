@@ -48,7 +48,7 @@ L(t,T,SOC) = A25 * exp(-Ea/R * (1/T_K - 1/298.15)) * (SOC/100)^beta * t^alpha
 
 ## 接入方式（合并阶段做，当前未改 baseline）
 
-1. 用拟合参数替换 `v2g/model.py` 中 `AgingParams` 的占位日历项 `a_low/a_mid/a_high`。
+1. 用拟合参数替换 `src/v2g/core/model.py` 中 `AgingParams` 的占位日历项 `a_low/a_mid/a_high`。
 2. 每步日历损失百分点：`dL/dt / 96`（一步 15 min = 1/96 天），
    其中 `dL/dt = A25·exp(-Ea/R·(1/T−1/T_ref))·(SOC/100)^β·α·t^(α−1)`。
 3. V2G 场景下 SOC 是时变的，应对当步 SOC 积分而不是用固定存储 SOC。

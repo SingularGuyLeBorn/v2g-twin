@@ -29,7 +29,7 @@
 ## 数据准入
 
 `data/sources.csv` 为默认环境的每一列登记 `public` 或 `scenario`、`source`、
-`transform`。`v2g/data_check.py` 在环境构造时强制校验缺列、行数、越界和未登记
+`transform`。`src/v2g/core/data_check.py` 在环境构造时强制校验缺列、行数、越界和未登记
 来源。公开文件由 `scripts/build_public_case.py` 生成，保留原始下载路径。
 
 ## 电池模型

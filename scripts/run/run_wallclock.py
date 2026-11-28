@@ -1,4 +1,4 @@
-"""：无人工限时的真实墙钟耗时剖析 + 紧算力截止超时（Anytime Incumbent + 安全规则退避）验证。
+"""无人工限时的真实墙钟耗时剖析 + 紧算力截止超时（Anytime Incumbent + 安全规则退避）验证。
 
 两项实验：
 1. **无时间限制（``deadline_ms=None``）与宽松上限（``5000 ms``）真实测量**：
@@ -24,10 +24,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.policy import RuleBasedPolicy
-from v2g.solvers import (
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.algorithms.policy import RuleBasedPolicy
+from v2g.algorithms.solvers import (
     CausalAGCReserveMaxMILPPolicy,
     SOCPRollingMILPPolicy,
     ScenarioTreeDROMILPPolicy,

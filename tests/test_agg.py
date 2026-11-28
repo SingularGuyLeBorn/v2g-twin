@@ -2,8 +2,8 @@
 
 import unittest
 
-from v2g.agg import aggregate, allocate, headroom, marginal_price
-from v2g.flex import FlexBox
+from v2g.flexibility.agg import aggregate, allocate, headroom, marginal_price
+from v2g.flexibility.flex import FlexBox
 
 
 def make_box(index, lo, hi, c_deg, feasible=True, gap_kwh=5.0):

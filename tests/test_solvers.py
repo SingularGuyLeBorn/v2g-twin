@@ -6,14 +6,14 @@ try:
 except ImportError:
     HAS_SCIPY = False
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
 
 
 @unittest.skipUnless(HAS_SCIPY, "需要 scipy HiGHS 求解器")
 class TestSolvers(unittest.TestCase):
     def test_rolling_and_oracle_milp_run_cleanly(self):
-        from v2g.solvers import (
+        from v2g.algorithms.solvers import (
             ExactPerEVOracleMILP,
             OracleMILPPolicy,
             RollingMILPPolicy,

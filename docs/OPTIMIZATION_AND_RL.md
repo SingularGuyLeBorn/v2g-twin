@@ -4,7 +4,7 @@
 
 ---
 
-## 1. 传统控制与开源 HiGHS MILP 求解器（[v2g/solvers.py](file:///e:/papers/v2g-twin/v2g/solvers.py)、[scripts/run/run_solvers.py](file:///e:/papers/v2g-twin/scripts/run/run_solvers.py)）
+## 1. 传统控制与开源 HiGHS MILP 求解器（[src/v2g/algorithms/solvers.py](file:///e:/papers/v2g-twin/v2g/solvers.py)、[scripts/run/run_solvers.py](file:///e:/papers/v2g-twin/scripts/run/run_solvers.py)）
 
 | 方法 | 奖励均值 ± std | CVaR₀.₂ | 老化成本均值 | 5 种子总缺口 | vs Oracle Gap | 单日耗时 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 满预算启发式与进化算法（`pop=24, iters=30`，5 种子，[v2g/heuristics.py](file:///e:/papers/v2g-twin/v2g/heuristics.py)）
+## 2. 满预算启发式与进化算法（`pop=24, iters=30`，5 种子，[src/v2g/algorithms/heuristics.py](file:///e:/papers/v2g-twin/v2g/heuristics.py)）
 
 | 方法 | 奖励均值 ± std | CVaR₀.₂ | 老化成本均值 | 5 种子总缺口 | vs Oracle Gap | 单日训练耗时 |
 |---|---:|---:|---:|---:|---:|---:|

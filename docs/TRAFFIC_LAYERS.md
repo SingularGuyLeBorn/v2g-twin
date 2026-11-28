@@ -1,6 +1,6 @@
 # T 层：交通-电力双向耦合阶梯（T0 – T3）
 
-本模块实现 [TrafficLayerProtocol](file:///e:/papers/v2g-twin/v2g/contracts.py)，代码位于 [v2g/traffic.py](file:///e:/papers/v2g-twin/v2g/traffic.py)，评测脚本为 [scripts/run/run_traffic_layers.py](file:///e:/papers/v2g-twin/scripts/run/run_traffic_layers.py)。
+本模块实现 [TrafficLayerProtocol](file:///e:/papers/v2g-twin/v2g/contracts.py)，代码位于 [src/v2g/traffic/traffic.py](file:///e:/papers/v2g-twin/v2g/traffic.py)，评测脚本为 [scripts/run/run_traffic_layers.py](file:///e:/papers/v2g-twin/scripts/run/run_traffic_layers.py)。
 
 ## 1. 为什么不能简单假设“电价高了所有车主都推迟来”？（设计动机）
 

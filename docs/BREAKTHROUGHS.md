@@ -23,13 +23,13 @@
 
 ## 二、核心突破技术
 
-1. **`ReserveMaxMILPPolicy`（[v2g/solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py)）**：
+1. **`ReserveMaxMILPPolicy`（[src/v2g/algorithms/solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py)）**：
    - 在 `GAP_TOTAL <= 5.0 kWh` 安全域内启用过充盈余正则（`overcharge_penalty=0.30, buf_kwh=10.0`），避免无回报囤电入高老化区。
-2. **`train_reserve_guided_td3`（[v2g/rl/](file:///E:/papers/v2g-twin/v2g/rl/)）**：
+2. **`train_reserve_guided_td3`（[src/v2g/algorithms/rl/](file:///E:/papers/v2g-twin/v2g/rl/)）**：
    - 以 `ReserveMaxMILPPolicy` 生成零违约强示范，结合 Target-Q 软优势门控行为克隆（保留 `0.35` 下界防 Critic 初期过估计归零），经 GPU `Val(100,101)` 自适应 HPO 后做 3 训练种子盲测。
-3. **动态时变 Conformal 离站护盾（[v2g/flex.py](file:///E:/papers/v2g-twin/v2g/flex.py), [v2g/env.py](file:///E:/papers/v2g-twin/v2g/env.py)）**：
+3. **动态时变 Conformal 离站护盾（[src/v2g/flexibility/flex.py](file:///E:/papers/v2g-twin/v2g/flex.py), [src/v2g/problem/env.py](file:///E:/papers/v2g-twin/v2g/env.py)）**：
    - 新增 `dynamic_tube=True, tube_window_steps=3, tube_margin_kwh=0.08`：距离离站大于 3 步时完全不膨胀下界，仅在临近离站最后 3 步（`n_steps <= 3`）按 `(w+1-n)/w` 线性收紧缓冲，将 `0.006–0.021 kWh` 微小缺口彻底清零至 **`0.0000 kWh`**，同时几乎零收益损耗（`-256.81 / -257.67`）。
-4. **纯因果 AR(4) `AGC` 外推反演（[v2g/solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py) `CausalAGCPredictor` & `CausalAGCReserveMaxMILPPolicy`）**：
+4. **纯因果 AR(4) `AGC` 外推反演（[src/v2g/algorithms/solvers.py](file:///E:/papers/v2g-twin/v2g/solvers.py) `CausalAGCPredictor` & `CausalAGCReserveMaxMILPPolicy`）**：
    - 仅读取步前实测 `obs[ObsIndex.AGC]` 在线拟合 4 阶岭回归预测 $\hat{a}_k$（`MAE = 0.0088`，严禁窥视未来）；
    - 在主缺口清空（`lo < 0` 解锁）阶段保留 `+1.0 kW` 防逆流安全缓冲并将 `base` 解析偏移为 `(p_target - a * lo)/(1 - a)` 或 `(p_target - (-a) * hi)/(1 + a)`，保留满额 `up + dn = hi - lo` 备用的同时大幅削减电池无效往返充放老化。
    - 同步验证了 27 维特征端到端 RL 消融（`Reserve-Guided-TD3-AGC`）：直接将 5 维原始预测特征拼接进网络会升高跨种子输入方差（`-279.84 / -286.61`），证实“解析因果外推 + 凸优化解耦 + 动态时变护盾”更为稳健高效。

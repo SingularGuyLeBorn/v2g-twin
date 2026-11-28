@@ -31,10 +31,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
-from v2g.experiments import cvar, run_episode  # noqa: E402
-from v2g.rl import train_rl_adaptive  # noqa: E402
-from v2g.tuning import AdaptiveHPO  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
+from v2g.problem.rollout import cvar
+from v2g.experiments import run_episode  # noqa: E402
+from v2g.algorithms.rl import train_rl_adaptive  # noqa: E402
+from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def eval_on_seeds(pol, seeds):

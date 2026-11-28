@@ -4,10 +4,10 @@ import unittest
 
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.rl import train_reserve_guided_td3
-from v2g.solvers import (
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.algorithms.rl import train_reserve_guided_td3
+from v2g.algorithms.solvers import (
     CausalAGCPredictor,
     CausalAGCReserveMaxMILPPolicy,
     ExactTrajectoryCeilingSolver,
@@ -117,8 +117,8 @@ class TestV5Breakthrough(unittest.TestCase):
     def test_real_public_pjm_and_urbanev_fixtures(self):
         import csv
         from pathlib import Path
-        from v2g.agc import track_day, track_day_hybrid_bess
-        from v2g.env import DayProfile, load_day
+        from v2g.problem.agc import track_day, track_day_hybrid_bess
+        from v2g.problem.env import DayProfile, load_day
 
         root = Path(__file__).resolve().parent.parent
         case_path = root / "data" / "real_public_case_v5.csv"
@@ -158,7 +158,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertLess(bess_tr["normalized_rms"], ev_tr["normalized_rms"] * 0.25)
 
     def test_wallclock_telemetry_and_anytime_fallback(self):
-        from v2g.solvers import ScenarioTreeDROMILPPolicy, WallClockTimedPolicy
+        from v2g.algorithms.solvers import ScenarioTreeDROMILPPolicy, WallClockTimedPolicy
 
         # 1) 不限时 (deadline_ms=None) 与宽松 5000ms 约束均不破坏主策略，且真实记录每步毫秒耗时
         env_unlim = V2GEnv(seed=0, n_ev=10, robust_tube=True, dynamic_tube=True)
@@ -240,8 +240,8 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertGreater(env_bess.ledger["reserve_revenue"], env_capped.ledger["reserve_revenue"])
 
     def test_opd_privileged_distillation_and_edge_latency(self):
-        from v2g.rl import train_opd_student
-        from v2g.solvers import WallClockTimedPolicy
+        from v2g.algorithms.rl import train_opd_student
+        from v2g.algorithms.solvers import WallClockTimedPolicy
 
         env = V2GEnv(
             seed=0, n_ev=20,

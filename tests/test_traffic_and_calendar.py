@@ -2,9 +2,9 @@ import unittest
 
 import numpy as np
 
-from v2g.calendar_aging import CalendarAgingModel
-from v2g.contracts import TrafficRequest
-from v2g.env import load_day
+from v2g.battery.calendar_aging import CalendarAgingModel
+from v2g.core.contracts import TrafficRequest
+from v2g.problem.env import load_day
 from v2g.traffic import generate_traffic_fleet
 
 

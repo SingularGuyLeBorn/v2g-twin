@@ -27,11 +27,11 @@ import torch  # noqa: E402
 from scripts.train.train_pg_mamba import build_seq_with_ytraj, eval_accuracy_and_monotonicity  # noqa: E402
 from scripts.train.train_pinn_full import load_cells, split_cells  # noqa: E402
 from scripts.run.run_hpo_mamba import _train_mamba_adaptive  # noqa: E402
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.mamba_soh import ContinualTTAMambaObserver  # noqa: E402
-from v2g.rl import train_ctde_mappo, train_gnn_mappo  # noqa: E402
-from v2g.soh import SplitConformalCalibrator  # noqa: E402
+from v2g.battery.mamba_soh import ContinualTTAMambaObserver  # noqa: E402
+from v2g.algorithms.rl import train_ctde_mappo, train_gnn_mappo  # noqa: E402
+from v2g.battery.soh import SplitConformalCalibrator  # noqa: E402
 
 
 def main():

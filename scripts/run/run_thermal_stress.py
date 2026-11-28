@@ -12,9 +12,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():

@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from v2g.grid import load_case33  # noqa: E402
-from v2g.grid_ac import solve_ac  # noqa: E402
+from v2g.grid.ac import solve_ac  # noqa: E402
 
 
 def main():

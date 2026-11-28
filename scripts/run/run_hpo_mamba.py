@@ -26,8 +26,8 @@ from scripts.train.train_pg_mamba import (  # noqa: E402
     eval_accuracy_and_monotonicity,
 )
 from scripts.train.train_pinn_full import load_cells, split_cells  # noqa: E402
-from v2g.mamba_soh import MambaSohNet  # noqa: E402
-from v2g.tuning import AdaptiveHPO, PlateauEscapeConfig, PlateauEscapeMonitor  # noqa: E402
+from v2g.battery.mamba_soh import MambaSohNet  # noqa: E402
+from v2g.algorithms.tuning import AdaptiveHPO, PlateauEscapeConfig, PlateauEscapeMonitor  # noqa: E402
 
 
 def _train_mamba_adaptive(cells, tr_names, va_names, feat_mean, feat_std, t_max,

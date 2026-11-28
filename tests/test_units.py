@@ -5,9 +5,9 @@ import unittest
 
 import numpy as np
 
-from v2g.flex import InfeasibleError, bounds, flex_box
-from v2g.model import AgingParams, BatteryParams, EVSpec, make_fleet
-from v2g.twin import (
+from v2g.flexibility.flex import InfeasibleError, bounds, flex_box
+from v2g.core.model import AgingParams, BatteryParams, EVSpec, make_fleet
+from v2g.battery.twin import (
     aging_rate,
     damage_step,
     ekf_step,

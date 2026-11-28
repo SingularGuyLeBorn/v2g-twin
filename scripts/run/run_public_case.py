@@ -19,10 +19,11 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
-from v2g.experiments import cvar, run_episode, summary_row  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
+from v2g.problem.rollout import cvar, run_episode
+from v2g.experiments import summary_row  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
@@ -39,7 +40,7 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    from v2g.sac import SACPolicy, train_sac
+    from v2g.algorithms.sac import SACPolicy, train_sac
 
     rows = []
     for name, make_policy in (

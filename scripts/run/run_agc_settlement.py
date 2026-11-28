@@ -26,10 +26,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.policy import RuleBasedPolicy
-from v2g.solvers import CausalAGCReserveMaxMILPPolicy
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.algorithms.policy import RuleBasedPolicy
+from v2g.algorithms.solvers import CausalAGCReserveMaxMILPPolicy
 
 OUT_DIR = REPO_ROOT / "results" / "agc_settlement"
 FIG_PATH = REPO_ROOT / "paper" / "figures" / "agc_settlement.png"

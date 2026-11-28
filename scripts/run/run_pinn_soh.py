@@ -20,7 +20,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 from v2g.experiments import run_pinn_case  # noqa: E402
-from v2g.soh import (  # noqa: E402
+from v2g.battery.soh import (  # noqa: E402
     PinnSohObserver,
     SohObserver,
     load_soh_sessions,

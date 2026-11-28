@@ -2,12 +2,12 @@ import unittest
 
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.model import AgingParams, BatteryParams, EVSpec, EVState
-from v2g.policy import RuleBasedPolicy
-from v2g.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy
-from v2g.twin import (
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.core.model import AgingParams, BatteryParams, EVSpec, EVState
+from v2g.algorithms.policy import RuleBasedPolicy
+from v2g.algorithms.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy
+from v2g.battery.twin import (
     dual_ekf_step,
     effective_resistances,
     initial_states,

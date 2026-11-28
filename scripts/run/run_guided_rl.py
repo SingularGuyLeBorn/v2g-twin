@@ -1,4 +1,4 @@
-"""：Offline-to-Online MILP 引导保守强化学习（Guided-TD3）多超参 HPO + 平台期逃逸基准。
+"""Offline-to-Online MILP 引导保守强化学习（Guided-TD3）多超参 HPO + 平台期逃逸基准。
 
 通过严格 Train(0,1,2) / Val(100,101) / Test(0..4) / Unseen(10..14) 三集分离，
 检验 ``Rolling-MILP -> TD3+BC -> Conformal 安全在线微调`` 能否兼得高收益均值与极低方差/尾部风险。
@@ -20,10 +20,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.rl import train_guided_td3_iql  # noqa: E402
-from v2g.tuning import AdaptiveHPO  # noqa: E402
+from v2g.algorithms.rl import train_guided_td3_iql  # noqa: E402
+from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def _eval_seeds(pol, seeds, n_ev=20) -> dict:

@@ -4,9 +4,9 @@ import unittest
 
 import numpy as np
 
-from v2g.env import OBS_DIM, ObsIndex, V2GEnv
-from v2g.policy import CEMPolicy, RuleBasedPolicy
-from v2g.train import train_cem
+from v2g.problem.env import OBS_DIM, ObsIndex, V2GEnv
+from v2g.algorithms.policy import CEMPolicy, RuleBasedPolicy
+from v2g.algorithms.cem import train_cem
 
 
 class TestPolicies(unittest.TestCase):

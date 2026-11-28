@@ -15,4 +15,7 @@ dependencies = [
 ]
 
 [tool.setuptools]
-packages = ["v2g"]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

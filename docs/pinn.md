@@ -29,7 +29,7 @@ PINN 单颗电芯 MAPE：0.512%–1.752%。训练末 loss 6.78e-5。
 
 ## 推理
 
-`v2g/pinn.py` 的 `PinnSoh.predict(features, cycle)` 只用 NumPy，权重与
+`src/v2g/battery/pinn.py` 的 `PinnSoh.predict(features, cycle)` 只用 NumPy，权重与
 训练时 F 的输出在 1e-6 内一致（`tests/test_pinn.py`）。运行端不需要 torch。
 
 ## 闭环接入
@@ -39,7 +39,7 @@ PINN 单颗电芯 MAPE：0.512%–1.752%。训练末 loss 6.78e-5。
 SOH。用导出的 F 网络对该表推理，会话 MAPE 为 1.0685%。这张表是公开
 数据回放，不是在线 HI 提取。
 
-`v2g/soh.py` 的 `PinnSohObserver` 在到站时读取会话特征给出初始 SOH；
+`src/v2g/battery/soh.py` 的 `PinnSohObserver` 在到站时读取会话特征给出初始 SOH；
 日内不再读真值，按控制侧估计的 SOC 与吞吐调用 `damage_step` 推进估计。
 `V2GEnv(soh_sessions=...)` 负责把会话分配给车辆。
 

@@ -1,13 +1,13 @@
 import unittest
 
-from v2g.contracts import (
+from v2g.core.contracts import (
     BatterySohEstimate,
     GridDispatchSummary,
     MergeConfig,
     TrafficRequest,
     TrafficResponse,
 )
-from v2g.model import make_fleet
+from v2g.core.model import make_fleet
 
 
 class TestContracts(unittest.TestCase):

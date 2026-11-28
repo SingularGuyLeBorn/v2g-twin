@@ -1,4 +1,4 @@
-"""：动态时变 Conformal 离站护盾+ 因果 AGC 4 步记忆外推。
+"""动态时变 Conformal 离站护盾+ 因果 AGC 4 步记忆外推。
 
 验证：
 1. 在静态 ``RobustTubeFlex`` 下跌至 -301.20 的问题如何通过时变护盾（``dynamic_tube=True, w=3, tm=0.08``）
@@ -22,15 +22,15 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.rl import train_reserve_guided_td3  # noqa: E402
-from v2g.solvers import (  # noqa: E402
+from v2g.algorithms.rl import train_reserve_guided_td3  # noqa: E402
+from v2g.algorithms.solvers import (  # noqa: E402
     CausalAGCReserveMaxMILPPolicy,
     ReserveMaxMILPPolicy,
     RollingMILPPolicy,
 )
-from v2g.tuning import AdaptiveHPO  # noqa: E402
+from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def _eval_seeds(pol_or_fn, seeds, n_ev: int = 20, **env_kw) -> dict:

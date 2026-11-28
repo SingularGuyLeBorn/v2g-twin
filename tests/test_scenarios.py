@@ -4,11 +4,12 @@ import unittest
 
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode, run_multiday
-from v2g.model import AgingParams, BatteryParams, EVState, make_fleet
-from v2g.policy import RuleBasedPolicy
-from v2g.twin import step_true, temperature_power_limit
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.experiments import run_multiday
+from v2g.core.model import AgingParams, BatteryParams, EVState, make_fleet
+from v2g.algorithms.policy import RuleBasedPolicy
+from v2g.battery.twin import step_true, temperature_power_limit
 
 
 class TestPublicAndZones(unittest.TestCase):

@@ -10,7 +10,7 @@ except ImportError:
 @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
 class TestMambaSoh(unittest.TestCase):
     def test_forward_shapes(self):
-        from v2g.mamba_soh import MambaSohNet, SeqCNN1D, SeqMLP, SeqTransformer
+        from v2g.battery.mamba_soh import MambaSohNet, SeqCNN1D, SeqMLP, SeqTransformer
 
         x = torch.randn(4, 16, 17)
         for model in (
@@ -24,7 +24,7 @@ class TestMambaSoh(unittest.TestCase):
             self.assertTrue(torch.isfinite(out).all())
 
     def test_selective_ssm_autograd_t_last(self):
-        from v2g.mamba_soh import MambaSohNet
+        from v2g.battery.mamba_soh import MambaSohNet
 
         net = MambaSohNet(feat_dim=16, d_model=32, n_layers=1, d_state=8)
         seq = torch.randn(3, 8, 17)

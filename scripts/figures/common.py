@@ -16,11 +16,11 @@ import numpy as np  # noqa: E402
 
 from swanlab.proto.swanlab.record.v1.record_pb2 import Record  # noqa: E402
 from swanlab.sdk.internal.core_python.store import DataStoreReader  # noqa: E402
-from v2g.agc import track_day, track_day_hybrid_bess  # noqa: E402
-from v2g.contracts import TrafficRequest  # noqa: E402
-from v2g.env import V2GEnv, load_day  # noqa: E402
+from v2g.problem.agc import track_day, track_day_hybrid_bess  # noqa: E402
+from v2g.core.contracts import TrafficRequest  # noqa: E402
+from v2g.problem.env import V2GEnv, load_day  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
-from v2g.heuristics import (  # noqa: E402
+from v2g.algorithms.heuristics import (  # noqa: E402
     train_cma_es,
     train_de,
     train_de_adaptive,
@@ -30,9 +30,9 @@ from v2g.heuristics import (  # noqa: E402
     train_sa,
     train_sa_cma_es_adaptive,
 )
-from v2g.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy  # noqa: E402
+from v2g.battery.mamba_soh import MambaSohObserver, load_seq_sessions  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.solvers import CausalAGCReserveMaxMILPPolicy, RollingMILPPolicy  # noqa: E402
 from v2g.traffic import generate_traffic_fleet  # noqa: E402
 
 FIG_DIR = REPO_ROOT / "paper" / "figures"

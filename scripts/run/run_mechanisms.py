@@ -25,17 +25,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.agc import track_day, track_day_hybrid_bess  # noqa: E402
-from v2g.contracts import TrafficRequest  # noqa: E402
-from v2g.distributed import DistributedADMMPolicy, run_fleet_scaling_benchmark  # noqa: E402
-from v2g.env import V2GEnv, load_days  # noqa: E402
-from v2g.experiments import cvar, run_episode, run_multiday  # noqa: E402
+from v2g.problem.agc import track_day, track_day_hybrid_bess  # noqa: E402
+from v2g.core.contracts import TrafficRequest  # noqa: E402
+from v2g.algorithms.distributed import DistributedADMMPolicy, run_fleet_scaling_benchmark  # noqa: E402
+from v2g.problem.env import V2GEnv, load_days  # noqa: E402
+from v2g.problem.rollout import cvar, run_episode
+from v2g.experiments import run_multiday  # noqa: E402
 from v2g.grid import load_case33  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.rl import train_ctde_mappo  # noqa: E402
-from v2g.soh import OnlineWaveformSohObserver, SplitConformalCalibrator  # noqa: E402
-from v2g.solvers import (  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.rl import train_ctde_mappo  # noqa: E402
+from v2g.battery.soh import OnlineWaveformSohObserver, SplitConformalCalibrator  # noqa: E402
+from v2g.algorithms.solvers import (  # noqa: E402
     ExactPerEVOracleMILP,
     RollingMILPPolicy,
     ScenarioTreeDROMILPPolicy,

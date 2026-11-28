@@ -1,6 +1,6 @@
 import unittest
 
-from v2g.tuning import AdaptiveHPO, PlateauEscapeConfig, PlateauEscapeMonitor
+from v2g.algorithms.tuning import AdaptiveHPO, PlateauEscapeConfig, PlateauEscapeMonitor
 
 
 class TestTuningEngine(unittest.TestCase):

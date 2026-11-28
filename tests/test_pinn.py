@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from v2g.pinn import PinnSoh
+from v2g.battery.pinn import PinnSoh
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "pinn_soh_F.npz"
 

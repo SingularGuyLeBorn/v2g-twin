@@ -5,9 +5,9 @@ import unittest
 
 import numpy as np
 
-from v2g.env import DispatchConflict, OBS_DIM, ObsIndex, V2GEnv, activate_reserve
-from v2g.model import Action
-from v2g.policy import RuleBasedPolicy
+from v2g.problem.env import DispatchConflict, OBS_DIM, ObsIndex, V2GEnv, activate_reserve
+from v2g.core.model import Action
+from v2g.algorithms.policy import RuleBasedPolicy
 
 
 class TestClosedLoop(unittest.TestCase):

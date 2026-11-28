@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from v2g.model import AgingParams
+from v2g.core.model import AgingParams
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 

@@ -24,7 +24,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from scripts.train.train_pinn_full import load_cells, split_cells  # noqa: E402
-from v2g.mamba_soh import MambaSohNet  # noqa: E402
+from v2g.battery.mamba_soh import MambaSohNet  # noqa: E402
 
 
 def build_seq_with_ytraj(cells, names, feat_mean, feat_std, t_max, seq_len):

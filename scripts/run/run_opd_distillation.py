@@ -29,10 +29,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from v2g.env import V2GEnv
-from v2g.experiments import run_episode
-from v2g.rl import train_opd_student, train_reserve_guided_td3
-from v2g.solvers import (
+from v2g.problem.env import V2GEnv
+from v2g.problem.rollout import run_episode
+from v2g.algorithms.rl import train_opd_student, train_reserve_guided_td3
+from v2g.algorithms.solvers import (
     CausalAGCReserveMaxMILPPolicy,
     ScenarioTreeDROMILPPolicy,
     WallClockTimedPolicy,

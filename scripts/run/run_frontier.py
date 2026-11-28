@@ -31,19 +31,19 @@ import torch  # noqa: E402
 
 from scripts.train.train_pg_mamba import build_seq_with_ytraj, eval_accuracy_and_monotonicity  # noqa: E402
 from scripts.train.train_pinn_full import load_cells  # noqa: E402
-from v2g.distributed import AsyncGossipADMMPolicy, DistributedADMMPolicy  # noqa: E402
-from v2g.env import V2GEnv  # noqa: E402
+from v2g.algorithms.distributed import AsyncGossipADMMPolicy, DistributedADMMPolicy  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
 from v2g.experiments import run_episode  # noqa: E402
 from v2g.grid import load_case33  # noqa: E402
-from v2g.grid_ac import solve_ac_multi  # noqa: E402
-from v2g.mamba_soh import ContinualTTAMambaObserver, MambaSohNet, MambaSohObserver  # noqa: E402
-from v2g.market import TwoStageElectricityMarket  # noqa: E402
-from v2g.mpc import MPCPolicy  # noqa: E402
-from v2g.policy import RuleBasedPolicy  # noqa: E402
-from v2g.rl import train_ctde_mappo, train_gnn_mappo  # noqa: E402
-from v2g.soh import SplitConformalCalibrator  # noqa: E402
-from v2g.solvers import RollingMILPPolicy, SOCPRollingMILPPolicy  # noqa: E402
-from v2g.traffic import solve_stackelberg_pricing  # noqa: E402
+from v2g.grid.ac import solve_ac_multi  # noqa: E402
+from v2g.battery.mamba_soh import ContinualTTAMambaObserver, MambaSohNet, MambaSohObserver  # noqa: E402
+from v2g.algorithms.market import TwoStageElectricityMarket  # noqa: E402
+from v2g.algorithms.mpc import MPCPolicy  # noqa: E402
+from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
+from v2g.algorithms.rl import train_ctde_mappo, train_gnn_mappo  # noqa: E402
+from v2g.battery.soh import SplitConformalCalibrator  # noqa: E402
+from v2g.algorithms.solvers import RollingMILPPolicy, SOCPRollingMILPPolicy  # noqa: E402
+from v2g.algorithms.market import solve_stackelberg_pricing  # noqa: E402
 
 
 def _bench_continual_tta(device: str = "cuda") -> dict:

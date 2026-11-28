@@ -21,9 +21,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from v2g.env import V2GEnv  # noqa: E402
-from v2g.experiments import cvar, run_episode, summary_row  # noqa: E402
-from v2g.heuristics import (  # noqa: E402
+from v2g.problem.env import V2GEnv  # noqa: E402
+from v2g.problem.rollout import cvar, run_episode
+from v2g.experiments import summary_row  # noqa: E402
+from v2g.algorithms.heuristics import (  # noqa: E402
     train_cma_es,
     train_de,
     train_ga,
@@ -32,8 +33,8 @@ from v2g.heuristics import (  # noqa: E402
     train_pso,
     train_sa,
 )
-from v2g.policy import CEMPolicy  # noqa: E402
-from v2g.train import train_cem  # noqa: E402
+from v2g.algorithms.policy import CEMPolicy  # noqa: E402
+from v2g.algorithms.cem import train_cem  # noqa: E402
 
 
 def run_cem_seed(env: V2GEnv, seed: int):
