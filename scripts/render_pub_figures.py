@@ -440,8 +440,8 @@ def render_v3_mechanisms():
     span = max(20.0, y_hi - y_lo)
     ax.set_ylim(y_lo - 0.36 * span, y_hi + 0.24 * span)
     ax.set_xlabel("Elapsed Time (seconds, 4s resolution)")
-    ax.set_ylabel("Fleet + BESS Power (kW)")
-    ax.set_title("4s AGC Waveform Tracking (EV vs Hybrid BESS)")
+    ax.set_ylabel("AGC Tracking Power (kW)")
+    ax.set_title("(a) 4s AGC Waveform: EV-Only vs EV+BESS Hybrid")
     ax.legend(loc="lower left", fontsize=7.0, ncol=1)
     ax.text(0.98, 0.96,
             f"EV Only NRMSE = {ev_tr['normalized_rms']:.3f}\n"
@@ -611,23 +611,23 @@ def render_g3_rl():
     fig.subplots_adjust(wspace=0.24, left=0.06, right=0.98, top=0.83, bottom=0.25)
 
     bars = [
-        ("PPO\n(500ep)", abs(rep["PPO"]["reward_mean"]), rep["PPO"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("HRL\n(500ep)", abs(rep["HRL"]["reward_mean"]), rep["HRL"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("SAC-Full\n(500ep)", abs(rep["SAC-Full"]["reward_mean"]), rep["SAC-Full"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("ShieldedSAC\n(500ep)", abs(rep["ShieldedWarmSAC (Imp-6)"]["reward_mean"]), rep["ShieldedWarmSAC (Imp-6)"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("TD3\n(500ep)", abs(rep["TD3"]["reward_mean"]), rep["TD3"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("DDPG\n(500ep)", abs(rep["DDPG"]["reward_mean"]), rep["DDPG"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("QR-DQN\n(500ep)", abs(rep["QR-DQN"]["reward_mean"]), rep["QR-DQN"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
+        ("PPO\n(500 ep)", abs(rep["PPO"]["reward_mean"]), rep["PPO"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("HRL\n(500 ep)", abs(rep["HRL"]["reward_mean"]), rep["HRL"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("SAC-Full\n(500 ep)", abs(rep["SAC-Full"]["reward_mean"]), rep["SAC-Full"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("ShieldedSAC\n(500 ep)", abs(rep["ShieldedWarmSAC (Imp-6)"]["reward_mean"]), rep["ShieldedWarmSAC (Imp-6)"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("TD3\n(500 ep)", abs(rep["TD3"]["reward_mean"]), rep["TD3"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("DDPG\n(500 ep)", abs(rep["DDPG"]["reward_mean"]), rep["DDPG"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
+        ("QR-DQN\n(500 ep)", abs(rep["QR-DQN"]["reward_mean"]), rep["QR-DQN"]["reward_std"], C_SLATE, "① Fixed 500-Ep Baselines"),
         ("ShieldedSAC\n(Val-Tuned)", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
+         v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
         ("GRU-IQN\n(Val-Tuned)", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
+         v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
         ("TD3\n(Val-Tuned)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
+         v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_NAVY, "② Val-Tuned + HPO Escape"),
         ("Reserve-TD3\n(Soft-Gated)", abs(v5_rl["reserve_guided_td3_unseen_10_14_agg"]["mean"]),
-         v5_rl["reserve_guided_td3_unseen_10_14_agg"]["std"], C_TEAL, "MILP-Guided TD3"),
+         v5_rl["reserve_guided_td3_unseen_10_14_agg"]["std"], C_TEAL, "③ MILP-Guided Expert TD3"),
         ("Guided-TD3\n(TD3+BC)", abs(v4_rl["unseen_10_14_agg"]["mean"]),
-         v4_rl["unseen_10_14_agg"]["std"], C_TEAL, "MILP-Guided TD3"),
+         v4_rl["unseen_10_14_agg"]["std"], C_TEAL, "③ MILP-Guided Expert TD3"),
     ]
     xb = np.arange(len(bars))
     seen_grp = set()
@@ -645,20 +645,23 @@ def render_g3_rl():
     ax1.text(len(bars) - 0.55, 293.5, "Rolling-MILP: 290.7", ha="right", va="bottom", fontsize=7.0, color="#0f172a", fontweight="bold")
     ax1.set_xticks(xb)
     ax1.set_xticklabels([b[0] for b in bars], rotation=24, ha="right", fontsize=7.2)
-    ax1.set_ylim(210, 448)
+    # y-axis: start from rounded-down 5-unit floor so bars are distinguishable
+    ymin_bars = min(b[1] - b[2] for b in bars)
+    ax1.set_ylim(max(0, (ymin_bars // 20) * 20 - 20), 448)
     ax1.set_ylabel("Daily Net Operating Cost (CNY/day ↓)")
-    ax1.set_title("DRL Algorithmic Progression (Unseen Cost Comparison)")
-    ax1.legend(loc="upper right", fontsize=6.9, ncol=2)
+    ax1.set_title("DRL Algorithmic Progression — Unseen Test Cost (CNY/day)")
+    ax1.legend(loc="upper right", fontsize=7.0, ncol=1,
+               title="DRL Stage", title_fontsize=7.0)
     _clean_grid(ax1, "y")
     _panel_tag(ax1, "a", x=-0.10, y=1.06)
 
     key_map = {
-        "train_reward_500/QR_DQN": ("QR-DQN", C_NAVY, "-"),
-        "train_reward_500/TD3": ("TD3", C_AMBER, "-"),
-        "train_reward_500/DDPG": ("DDPG", C_CORAL, "--"),
-        "train_reward_500/ShieldedWarmSAC_Imp_6": ("ShieldedWarmSAC", C_TEAL, "-"),
-        "train_reward_500/SAC_Full": ("SAC-Full", "#6366f1", "-."),
-        "train_reward_500/PPO": ("PPO", C_SLATE, ":"),
+        "train_reward_500/QR_DQN":              ("QR-DQN",       C_NAVY,    "-"),
+        "train_reward_500/TD3":                 ("TD3",           C_AMBER,   "-"),
+        "train_reward_500/DDPG":                ("DDPG",          C_CORAL,   "--"),
+        "train_reward_500/ShieldedWarmSAC_Imp_6": ("ShieldedSAC", C_TEAL,    "-"),
+        "train_reward_500/SAC_Full":            ("SAC-Full",      "#6366f1", "-."),
+        "train_reward_500/PPO":                 ("PPO",           C_SLATE,   ":"),
     }
     for k, (lbl, col, ls) in key_map.items():
         if k in curves:
@@ -669,9 +672,8 @@ def render_g3_rl():
             ys_sm = np.convolve(ys, kernel, mode="valid")
             xs_sm = xs[len(ys) - len(ys_sm):]
             ax2.plot(xs_sm, ys_sm, ls=ls, color=col, lw=1.8, label=lbl)
-    ax2.set_ylim(260, 465)
     ax2.set_xlabel("Training Episode"); ax2.set_ylabel("Smoothed Train Net Cost (CNY/day ↓)")
-    ax2.set_title("Why 500-Ep Default RL Under-Converged")
+    ax2.set_title("500-Episode Training Curves — Convergence Comparison")
     ax2.legend(loc="upper right", fontsize=7.2, ncol=2)
     _clean_grid(ax2, "both")
     _panel_tag(ax2, "b", x=-0.11, y=1.06)
@@ -922,17 +924,17 @@ def render_closed_loop():
     ax_r.set_ylim(0.25, 1.25)
     lns = l1 + l2 + l3
     ax.legend(lns, [l.get_label() for l in lns], loc="upper left", fontsize=7.6, ncol=2)
-    ax.set_title("24-Hour Closed-Loop Physical Dispatch, Feeder Voltage & Fleet SOC (Seed 0, 20 EVs)")
+    ax.set_title("Panel a — Power Flow: EV Fleet Charge/Discharge + Rooftop PV + Time-of-Use Price")
     _clean_grid(ax, "both")
     _panel_tag(ax, "a", x=-0.09, y=1.04)
 
     ax = axes[1]
-    ax.axhspan(0.94, 1.06, color="#dcfce7", alpha=0.45, label="Safe Voltage Band [0.94, 1.06]")
-    ax.plot(hrs, vmax, color=C_TEAL, lw=1.7, label="Max Feeder Voltage (Substation)")
-    ax.plot(hrs, vmin, color=C_CORAL, lw=1.9, label="Min Feeder Voltage (Worst Bus)")
+    ax.axhspan(0.94, 1.06, color="#dcfce7", alpha=0.45, label="Safe Voltage Band [0.94, 1.06 p.u.]")
+    ax.plot(hrs, vmax, color=C_TEAL, lw=1.7, label="V_max — Best Bus (Substation)")
+    ax.plot(hrs, vmin, color=C_CORAL, lw=1.9, label="V_min — Worst Bus (Farthest Node)")
     ax.axhline(0.94, ls=":", color=C_CORAL, lw=1.3)
     ax.axhline(1.06, ls=":", color=C_TEAL, lw=1.3)
-    ax.set_ylabel("IEEE 33-Bus Voltage (p.u.)")
+    ax.set_ylabel("IEEE 33-Bus Voltage (p.u.)\n[1.0 p.u. = Nominal 10 kV]")
     ax.set_ylim(0.933, 1.072)
     ax.legend(loc="upper right", bbox_to_anchor=(0.99, 0.87), fontsize=7.4, ncol=3)
     _clean_grid(ax, "both")
@@ -968,27 +970,28 @@ def render_soh_tracking():
 
     steps = np.array([int(r["step"]) for r in rows_ts])
     hrs = steps * 0.25
-    true_soh = np.array([float(r["mean_soh_pinn"]) for r in rows_ts]) * 100.0
-    est_soh = np.array([float(r["mean_soh_est_pinn"]) for r in rows_ts]) * 100.0
-    valid = np.isfinite(true_soh)
+    true_soh  = np.array([float(r["mean_soh_pinn"])       for r in rows_ts]) * 100.0
+    est_soh   = np.array([float(r["mean_soh_est_pinn"])    for r in rows_ts]) * 100.0
+    truth_soh = np.array([float(r["mean_soh_truth"])       for r in rows_ts]) * 100.0
+    valid     = np.isfinite(true_soh)
+    valid2    = np.isfinite(truth_soh)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.5))
-    fig.subplots_adjust(wspace=0.26, left=0.07, right=0.97, top=0.80, bottom=0.15)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 4.8))
+    fig.subplots_adjust(wspace=0.30, left=0.08, right=0.97, top=0.78, bottom=0.15)
 
-    ax1.plot(hrs[valid], true_soh[valid], color=C_NAVY, lw=2.2, label="True Active-Fleet Mean SOH")
-    ax1.plot(hrs[valid], est_soh[valid], color=C_CORAL, lw=2.0, ls="--", label="PINN Session Observer Estimate")
-    ax1.annotate("Newer arriving EVs\nraise active-fleet mean", xy=(8.75, 93.8), xytext=(10.2, 89.2),
+    ax1.plot(hrs[valid2], truth_soh[valid2], color=C_SLATE, lw=1.6, ls=":", label="Fully-Observed Oracle SOH")
+    ax1.plot(hrs[valid],  true_soh[valid],   color=C_NAVY,  lw=2.2,       label="True SOH — PINN Sessions")
+    ax1.plot(hrs[valid],  est_soh[valid],    color=C_CORAL, lw=2.0, ls="--", label="PINN Session Observer Estimate")
+    ax1.annotate("Fleet composition shifts\nas higher-SOH EVs arrive", xy=(12.0, 94.6), xytext=(9.5, 89.5),
                  fontsize=7.3, color="#334155",
                  bbox=dict(boxstyle="round,pad=0.22", fc="#f8fafc", ec=C_SLATE_LT),
                  arrowprops=dict(arrowstyle="->", color=C_SLATE, lw=0.9))
-    ax1.set_ylim(86.5, 97.6)
-    ax1.set_xlim(7.8, 18.2)
-    ax1.set_xlabel("Plugged-in Time of Day (hour)")
-    ax1.set_ylabel("Active Plugged-in Fleet Mean SOH (%)")
-    ax1.set_title("XJTU Session Observer in Closed Loop")
-    ax1.legend(bbox_to_anchor=(0.5, 1.09), loc="lower center", ncol=2, fontsize=7.4)
+    ax1.set_xlabel("Time of Day (hour)")
+    ax1.set_ylabel("Active Fleet Mean SOH (%)")
+    ax1.set_title("(a) PINN Session-Observer Tracking in Closed Loop")
+    ax1.legend(loc="lower right", fontsize=7.4, ncol=1)
     _clean_grid(ax1, "both")
-    _panel_tag(ax1, "a", x=-0.12, y=1.12)
+    # auto-scaled ylim — no manual override so axis fits data
 
     ev_idx = np.arange(1, len(rows_ev) + 1)
     errs = np.array([float(r["initial_error"]) * 100.0 for r in rows_ev])
@@ -1046,9 +1049,10 @@ def render_b4_transfer():
                 arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=1.2))
     ax.set_xticks(xb)
     ax.set_xticklabels([n.replace(" (", "\n(") for n in names], fontsize=8.0)
-    ax.set_ylim(0.0, 20.5)
+    ymax = max(mapes) * 1.30 + 1.5   # generous headroom above highest bar + label
+    ax.set_ylim(0.0, ymax)
     ax.set_ylabel("Held-Out Unseen TJU Test MAPE (% ↓)")
-    ax.set_title("B4 Cross-Chemistry Transfer to 130 Unseen TJU NCA/NCM Cells")
+    ax.set_title("B4: Cross-Chemistry Transfer — 130 Unseen TJU NCA/NCM Cells")
     ax.legend(loc="upper right", fontsize=7.6)
     _clean_grid(ax, "y")
 
@@ -1130,13 +1134,15 @@ def render_traffic():
 
     hrs = np.arange(96) * 0.25
     styles = [
-        ("T0", "T0 Static Baseline", C_SLATE, "o-", 1.8),
-        ("T1", "T1 Elastic Delay", C_NAVY, "s--", 1.8),
-        ("T2", "T2 Wardrop Reroute", C_AMBER, "^-.", 1.9),
-        ("T3", "T3 CTM Road Congestion", C_TEAL, "D:", 2.0),
+        ("T0", "T0: Static Baseline",      C_SLATE, "o",  1.8, 4),
+        ("T1", "T1: Elastic Delay",         C_NAVY,  "s",  1.8, 5),
+        ("T2", "T2: Wardrop Reroute",       C_AMBER, "^",  1.9, 6),
+        ("T3", "T3: CTM Road Congestion",   C_TEAL,  "D",  2.0, 7),
     ]
-    for ly, lbl, col, fmt, lw in styles:
-        ax1.plot(hrs, hists[ly], fmt, color=col, lw=lw, ms=5.2, label=lbl)
+    for ly, lbl, col, mk, lw, mev in styles:
+        h = hists[ly]
+        ax1.plot(hrs, h, color=col, lw=lw, label=lbl,
+                 marker=mk, ms=5.0, markevery=mev, zorder=3)
     ax1.annotate("Peak shift (+0.75 h)\nunder congestion", xy=(10.0, 4.0), xytext=(7.45, 3.35),
                  fontsize=7.4, fontweight="bold", color=C_TEAL,
                  bbox=dict(boxstyle="round,pad=0.22", fc="#f0fdfa", ec=C_TEAL, lw=0.8),
@@ -1192,16 +1198,20 @@ def render_multiday_30d():
     fig.subplots_adjust(wspace=0.33, left=0.07, right=0.92, top=0.84, bottom=0.15)
 
     for arm, lbl, col, ls in [
-        ("rule_health", "Rule (Static Base)", C_SLATE, ":"),
-        ("mpc_box", "MPC Constant-Box", C_AMBER, "--"),
-        ("mpc_health", "DP-MPC Health-Aware", C_NAVY, "-"),
+        ("rule_health", "Rule (Static Base)",         C_SLATE, ":"),
+        ("mpc_box",     "MPC — Constant-Box Flex",    C_AMBER, "--"),
+        ("mpc_health",  "DP-MPC — Health-Aware Flex", C_NAVY,  "-"),
     ]:
         sub = [r for r in rows if r["arm"] == arm]
         cum_cost = np.cumsum([-float(r["reward"]) for r in sub]) / 1000.0
         ax1.plot(days, cum_cost, color=col, ls=ls, lw=2.1, label=lbl)
+    ax1.text(0.98, 0.04,
+             "DP-MPC cheapest: exploits\nhealth envelope → lower aging\ncost + better price-arbitrage",
+             transform=ax1.transAxes, ha="right", va="bottom", fontsize=6.9,
+             bbox=dict(boxstyle="round,pad=0.22", fc="#eff6ff", ec=C_NAVY, lw=0.7))
     ax1.set_xlabel("Day of Month (30-Day Static Baseline)")
     ax1.set_ylabel("30-Day Cumulative Cost (×10³ CNY ↓)")
-    ax1.set_title("Static-Plant 30-Day Attribution (Health vs Box)")
+    ax1.set_title("(a) 30-Day Cumulative Cost — Health Envelope vs Constant-Box")
     ax1.legend(loc="upper left", fontsize=7.5)
     _clean_grid(ax1, "both")
     _panel_tag(ax1, "a", x=-0.12, y=1.06)
@@ -1332,13 +1342,13 @@ def render_g_heuristics(refit_heur: bool = False):
     fig.subplots_adjust(wspace=0.33, left=0.06, right=0.98, top=0.84, bottom=0.20)
 
     order = [
-        ("CEM", "CEM", C_SLATE),
-        ("SA", "SA", C_SLATE),
-        ("GA", "GA", C_NAVY),
+        ("CEM",                  "CEM",             C_SLATE),
+        ("SA",                   "SA",              C_SLATE),
+        ("GA",                   "GA",              C_NAVY),
         ("Memetic-PSODE (Imp-5)", "Memetic-\nPSODE", C_NAVY),
-        ("PSO", "PSO", C_NAVY),
-        ("DE", "DE", "#14b8a6"),
-        ("CMA-ES", "CMA-ES", C_TEAL),
+        ("PSO",                  "PSO",             C_NAVY),
+        ("DE",                   "DE",              "#14b8a6"),
+        ("CMA-ES",               "CMA-ES",          C_TEAL),
     ]
     ax = axes[0]
     xb = np.arange(len(order))
