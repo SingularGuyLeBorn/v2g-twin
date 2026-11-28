@@ -49,13 +49,21 @@ def main():
     print("unused citation keys", sorted(keys - cites))
 
     brace_errors = []
+    version_jargon = []
+    jargon_re = re.compile(r"\bV[1-5]\b|V1/|Imp-\d+")
     for path in tex:
         content = path.read_text(encoding="utf-8")
         if content.count("{") != content.count("}"):
             print("brace mismatch", path, content.count("{"), content.count("}"))
             brace_errors.append(str(path))
+        # Strip image paths so filenames alone don't trigger version-tag warnings
+        prose = re.sub(r"\\includegraphics(?:\[[^]]*\])?\{[^}]+\}", "", content)
+        for idx, line in enumerate(prose.splitlines(), 1):
+            if jargon_re.search(line):
+                version_jargon.append(f"{path}:{idx}: {line.strip()}")
+    print("version jargon hits", version_jargon)
 
-    if missing_inputs or missing_figs or missing_refs or missing_cites or brace_errors:
+    if missing_inputs or missing_figs or missing_refs or missing_cites or brace_errors or version_jargon:
         sys.exit(1)
 
 

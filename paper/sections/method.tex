@@ -86,7 +86,7 @@ with $C_{\mathrm{th}}=\SI{2e4}{J/K}$, $hA=\SI{15}{W/K}$,
 $R_{\mathrm{th}}=\SI{0.15}{\ohm}$, and ambient $T_a$ from the day profile.
 The power limit is one below \SI{40}{\celsius} and decreases linearly to zero
 at \SI{45}{\celsius}. Beyond the lumped baseline, the comprehensive dynamic
-electro-thermal--degradation--delay mode (\texttt{B5}, \texttt{Imp-29})
+electro-thermal--degradation--delay mode (\texttt{B5})
 upgrades three coupled electrochemical mechanisms: (i)~a two-state core--surface
 thermal network ($C_{\mathrm{core}}, C_{\mathrm{surf}}, R_{c\text{--}s}$,
 15~substeps per \SI{15}{\minute} step) coupled bi-directionally to
@@ -103,7 +103,7 @@ capacity fade during zero-current rest \cite{yang2018plating,waldmann2018plating
 together with BMS observation/actuation delays ($d_{\mathrm{obs}}, d_{\mathrm{act}}$)
 \cite{ko2019delay} compensated inside the delay-aware dynamic conformal departure
 horizon $\max(1, n - d_{\mathrm{act}})$, and (iv)~production-caused cell-to-cell
-stochastic degradation heterogeneity (\texttt{Imp-30}) \cite{baumhofer2014variation},
+stochastic degradation heterogeneity \cite{baumhofer2014variation},
 where each EV draws lognormal multipliers on cycling/calendar rate, latent
 plating susceptibility, internal impedance, and thermal sensitivity alongside
 step-level stochastic side-reaction process noise ($\mathrm{CV}_{\mathrm{proc}}$)
@@ -257,11 +257,10 @@ and warm-started \texttt{ShieldedWarmSAC} using running observation
 normalization and optional potential-based reward shaping (disabled during
 evaluation so all ledger comparisons remain strictly unshaped).
 
-\subsection{V3 extensions: online HI, Conformal robust tubes, Volt-VAR, HPO, and plateau escape}
+\subsection{Adaptive convergence tuning and multi-module physical/control extensions}
 \label{sec:v3_methods}
 
-To remove V2 modeling and optimization ceilings, we incorporate twelve targeted
-extensions (\texttt{Imp-8}--\texttt{Imp-19}) governed by two methodological controls:
+To remove fixed-budget optimization and simplified-plant bottlenecks, we incorporate two methodological controls across the twin, network, and controller modules:
 \begin{enumerate}
 \item \emph{Plateau-escape adaptive convergence (\texttt{Method-A}).} Instead of
 stopping at arbitrary fixed epochs or episodes, a two-stage validation monitor tracks
@@ -273,40 +272,41 @@ DRL, evolutionary, and \texttt{PG-Mamba} model searches multiple Latin-hypercube
 locally refined hyperparameter tuples exclusively on validation seeds/cells before
 blind refit evaluation on unseen test seeds.
 \end{enumerate}
-Architecturally, \texttt{Imp-8}--\texttt{Imp-10} add online partial-cycle ohmic and
+Within the battery and thermal module, online partial-cycle ohmic and
 incremental-capacity health indicator extraction, distribution-free Split Conformal
 SOH lower bounds, and a 60\,s-substepped two-node core--surface thermal model with
-C-rate/DOD stress factors. \texttt{Imp-11}--\texttt{Imp-15} introduce multi-bus
-inverter Volt-VAR reactive support, en-route traffic rerouting with endogenous net-load
-price rebound, a recursive robust reachable tube (\texttt{RobustTubeFlex}),
-two-stage scenario-tree CVaR-DRO MILP and per-EV global MILP, and a co-located
-fast-response BESS high-pass compensator for 4\,s AGC tracking. Finally,
-\texttt{Imp-16}--\texttt{Imp-19} introduce surrogate-assisted CVaR-regularized
-\texttt{SA-CMA-ES}, three-objective \texttt{NSGA-III} \cite{deb2014evolutionary},
-\texttt{Residual-MILP-PPO}, recurrent \texttt{GRU-IQN} \cite{dabney2018implicit},
-distributed consensus ADMM \cite{boyd2011distributed} with CTDE \texttt{MAPPO}
-across 20--200 EVs, and a temporally aligned Shenzhen TOU/ST-EVCDP benchmark.
+C-rate/DOD stress factors refine state estimation and derating. Within the grid and
+traffic coupling module, multi-bus inverter Volt-VAR reactive support, en-route
+traffic rerouting with endogenous net-load price rebound, a recursive robust
+reachable tube (\texttt{RobustTubeFlex}), two-stage scenario-tree CVaR-DRO MILP
+and per-EV global MILP, a co-located fast-response BESS high-pass compensator for
+4\,s AGC tracking, and a temporally aligned Shenzhen TOU/ST-EVCDP benchmark close
+key modeling gaps. Within the learning and optimization module, surrogate-assisted
+CVaR-regularized \texttt{SA-CMA-ES}, three-objective \texttt{NSGA-III}
+\cite{deb2014evolutionary}, \texttt{Residual-MILP-PPO}, recurrent \texttt{GRU-IQN}
+\cite{dabney2018implicit}, and distributed consensus ADMM \cite{boyd2011distributed}
+with CTDE \texttt{MAPPO} span 20--200 EVs.
 
-\subsection{V4 frontiers: guided offline-to-online RL, SOCP-OPF, continual TTA, async/GNN coordination, Stackelberg pricing, and two-stage markets}
+\subsection{Frontier adaptation, OPF, graph coordination, market clearing, and distillation algorithms}
 \label{sec:v4_methods}
 
-We further extend the benchmark with six frontier capabilities (\texttt{Imp-20}--\texttt{Imp-25}):
+Across the adaptation, network, coordination, and market modules, we further include:
 \begin{itemize}
-\item \emph{Offline-to-Online MILP-Guided RL (\texttt{Imp-20}, \texttt{Guided-TD3}).}
+\item \emph{Offline-to-Online MILP-Guided RL (\texttt{Guided-TD3}).}
 Offline rolling-MILP demonstrations warm-start Twin-Critic value functions via normalized Q-maximization plus behavioral-cloning regularization \cite{fujimoto2021minimalist}, followed by 50/50 mixed replay fine-tuning under decaying BC anchoring, Conformal-safe projection, and validation-monitored plateau-escape re-heating.
-\item \emph{Branch-Flow SOCP-OPF Embedding (\texttt{Imp-21}).}
+\item \emph{Branch-Flow SOCP-OPF Embedding.}
 To capture active/reactive branch losses and thermal limits ($v_i \ell_e = P_e^2 + Q_e^2$) \cite{farivar2013branch}, \texttt{SOCPRollingMILPPolicy} couples lookahead MILP economic dispatch with nonlinear DistFlow SOCP co-optimization over multi-bus active power and Volt-VAR reactive support, verified against exact forward--backward sweep AC power flow.
-\item \emph{Continual TTA with Adaptive Conformal Inference (\texttt{Imp-22}).}
+\item \emph{Continual TTA with Adaptive Conformal Inference.}
 Under non-stationary chemistry/protocol drift, \texttt{ContinualTTAMambaObserver} freezes shallow representations and updates only the terminal SSM block and prediction head with L2-SP elastic anchors, source replay, and monotonic regularization, paired with Adaptive Conformal Inference (ACI) \cite{gibbs2021adaptive} adjusting $\alpha_{t+1} = \alpha_t + \gamma(\alpha_{\text{target}} - \text{err}_t)$ over a sliding residual window.
-\item \emph{Asynchronous Gossip-ADMM & Topology-Aware GNN-MAPPO (\texttt{Imp-23}).}
+\item \emph{Asynchronous Gossip-ADMM \& Topology-Aware GNN-MAPPO.}
 Multi-station coordination relaxes synchronous broadcasting to stochastic neighbor Gossip-ADMM under packet drops and stale delays, while a two-layer graph encoder over the 33-bus normalized adjacency embeds tie-switch feeder reconfigurations directly into multi-agent actors and the centralized critic.
-\item \emph{Stackelberg Dynamic Pricing & DA--RT Two-Stage Settlement (\texttt{Imp-24}, \texttt{Imp-25}).}
+\item \emph{Stackelberg Dynamic Pricing \& DA--RT Two-Stage Settlement.}
 An aggregator leader optimizes retail TOU/PV incentives against \texttt{T3\_REROUTE} followers subject to stochastic early-unplugging shocks, while a two-stage Day-Ahead/Real-Time market engine tests Conformal risk-hedged reserve bids under asymmetric upward/downward imbalance and reserve-clawback penalties.
-\item \emph{Exact Physical Trajectory Ceiling, Dynamic Shielding & Causal AGC Inversion (\texttt{Imp-26}, \texttt{Imp-27}).}
-To eliminate finite-horizon MILP truncation bias in optimality-gap evaluation, \texttt{ExactTrajectoryCeilingSolver} refines the best feasible omniscient trajectory directly over the exact nonlinear \texttt{V2GEnv} physics via multi-pass coordinate search and exact AGC inversion. Guided by this diagnostic, \texttt{ReserveMax-MILP} (\texttt{Imp-26a}) gates surplus-energy regularization behind \texttt{GAP\_TOTAL} feasibility ($\le\SI{5.0}{kWh}$ with a \SI{10.0}{kWh} buffer) to prevent unrewarded high-SOC aging without delaying departure charging, while \texttt{Reserve-Guided-TD3} (\texttt{Imp-26b}) pairs these stronger demonstrations with target-Q soft-advantage gated BC refinement. Furthermore, a time-varying dynamic Conformal departure shield (\texttt{Imp-27a}, active only inside the final $n_{\text{steps}}\le 3$ horizon with \SI{0.08}{kWh} ramping margin) eliminates residual sub-kWh shortfalls without penalizing intraday arbitrage, and \texttt{CausalAGC-ReserveMax+DynShield} (\texttt{Imp-27b}) fits a strictly causal online AR(4) ridge predictor over past realized \texttt{ObsIndex.AGC} observations to analytically cancel post-gap cycling drift while keeping full bidirectional reserve.
-\item \emph{Ramp-Constrained Reserve Bidding & \SI{4}{\second} PJM Settlement (\texttt{Imp-32}).}
-Rather than bidding the full 15-minute power headroom $[b-\underline{P}, \overline{P}-b]$ blindly, \texttt{Imp-32a} enforces a sub-interval ramp-bandwidth ceiling $\overline{R}_{\mathrm{bw}} = \dot{R}_{\mathrm{fleet}} \tau_{\mathrm{reg}} + P_{\mathrm{BESS}}$ in both the MILP solver and \texttt{project\_action}, while \texttt{Imp-32b} replays \SI{4}{\second} PJM \texttt{RegD} waveforms inside \texttt{V2GEnv.step} to compute the composite PJM performance score $S_{\mathrm{perf}}\in[0,1]$ (accuracy, delay/saturation, and precision). Compliant intervals ($S_{\mathrm{perf}}\ge\num{0.75}$) earn $S_{\mathrm{perf}}$-weighted reserve payments whereas sub-threshold tracking forfeits reserve revenue and incurs explicit clawback penalties.
-\item \emph{Privileged On-Policy Distillation (\texttt{Imp-33}, \texttt{OPD}).}
+\item \emph{Exact Physical Trajectory Ceiling, Dynamic Shielding \& Causal AGC Inversion.}
+To eliminate finite-horizon MILP truncation bias in optimality-gap evaluation, \texttt{ExactTrajectoryCeilingSolver} refines the best feasible omniscient trajectory directly over the exact nonlinear \texttt{V2GEnv} physics via multi-pass coordinate search and exact AGC inversion. Guided by this diagnostic, \texttt{ReserveMax-MILP} gates surplus-energy regularization behind \texttt{GAP\_TOTAL} feasibility ($\le\SI{5.0}{kWh}$ with a \SI{10.0}{kWh} buffer) to prevent unrewarded high-SOC aging without delaying departure charging, while \texttt{Reserve-Guided-TD3} pairs these stronger demonstrations with target-Q soft-advantage gated BC refinement. Furthermore, a time-varying dynamic Conformal departure shield (active only inside the final $n_{\text{steps}}\le 3$ horizon with \SI{0.08}{kWh} ramping margin) eliminates residual sub-kWh shortfalls without penalizing intraday arbitrage, and \texttt{CausalAGC-ReserveMax+DynShield} fits a strictly causal online AR(4) ridge predictor over past realized \texttt{ObsIndex.AGC} observations to analytically cancel post-gap cycling drift while keeping full bidirectional reserve.
+\item \emph{Ramp-Constrained Reserve Bidding \& \SI{4}{\second} PJM Settlement.}
+Rather than bidding the full 15-minute power headroom $[b-\underline{P}, \overline{P}-b]$ blindly, ramp-constrained reserve bidding enforces a sub-interval ramp-bandwidth ceiling $\overline{R}_{\mathrm{bw}} = \dot{R}_{\mathrm{fleet}} \tau_{\mathrm{reg}} + P_{\mathrm{BESS}}$ in both the MILP solver and \texttt{project\_action}, while \SI{4}{\second} PJM \texttt{RegD} waveform replay inside \texttt{V2GEnv.step} computes the composite PJM performance score $S_{\mathrm{perf}}\in[0,1]$ (accuracy, delay/saturation, and precision). Compliant intervals ($S_{\mathrm{perf}}\ge\num{0.75}$) earn $S_{\mathrm{perf}}$-weighted reserve payments whereas sub-threshold tracking forfeits reserve revenue and incurs explicit clawback penalties.
+\item \emph{Privileged On-Policy Distillation (\texttt{OPD}).}
 A slow privileged teacher combining a 24-scenario stochastic tree DRO-MILP (\texttt{ScenarioTreeDROMILPPolicy}, $H=10$, $\approx\SI{2.5}{\milli\second}$/step) with zero-delay electrochemical states (\texttt{privileged\_observation()}) supervises a compact causal NumPy MLP student (\texttt{DetActor} augmented with $O(1)$ 4-lag AGC memory) directly on student-visited delayed/heterogeneous states, eliminating offline BC exposure bias and sparse-RL variance while compressing online edge inference below \SI{0.2}{\milli\second}.
 \end{itemize}
 

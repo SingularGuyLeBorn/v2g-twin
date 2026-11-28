@@ -129,7 +129,7 @@ AGC Reserve) with Net Daily Cost $\pm$ 1\,s.d.\ markers.}
 \subsection{Multi-day and seasonal degradation}
 
 Table~\ref{tab:multiday} carries SOH and cumulative damage across 30 days
-(visualized alongside V5 dynamics in Fig.~\ref{fig:multiday30d}a).
+(longitudinal trajectories shown alongside the full \texttt{B5} twin in Fig.~\ref{fig:multiday30d}a).
 On the scenario day, MPC with the health envelope loses \num{0.239} SOH
 points versus \num{0.328} for the box, and earns \num{2995} yuan more over
 the month. On the 30-day public window (June 2015 OPSD load and price,
@@ -393,10 +393,10 @@ upper bound (5 seeds).}
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/g3_rl_comparison.png}
-\caption{Cross-generation DRL progression on 5 test seeds: 500-episode \texttt{V2}
-DRL baselines, \texttt{V3} HPO-tuned actor--critics, \texttt{V4 Guided-TD3},
-and \texttt{V5 OPD} causal edge student benchmarked against \texttt{Oracle-MILP}
-and \texttt{Rolling-MILP}.}
+\caption{DRL algorithmic progression on 5 test seeds: fixed 500-episode
+DRL baselines, validation-tuned actor--critics, \texttt{Guided-TD3}
+(\texttt{TD3+BC}), and \texttt{Reserve-Guided-TD3} benchmarked against
+\texttt{Oracle-MILP} and \texttt{Rolling-MILP}.}
 \label{fig:rl}
 \end{figure}
 
@@ -429,9 +429,9 @@ Horizon & Comparison & Mean diff & \SI{95}{\percent} CI & $p_{t}$ & $p_{\mathrm{
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/multiday_30d.png}
-\caption{Thirty-day longitudinal validation: (a)~\texttt{V1/V2} static 30-day
+\caption{Thirty-day longitudinal validation: (a)~static-plant 30-day
 cumulative cost attribution (\texttt{Rule}, constant-box MPC, health-aware MPC);
-(b)~\texttt{V5} full \texttt{B5} dynamic-twin fleet mean SOH preservation,
+(b)~full \texttt{B5} dynamic-twin fleet mean SOH preservation,
 growing ohmic resistance $R_0$, and cumulative return (\texttt{Rule},
 \texttt{Rolling-MILP}, and \texttt{CausalAGC+DynShield}).}
 \label{fig:multiday30d}
@@ -445,7 +445,7 @@ Adding \texttt{B2+T1} shifts baseline \texttt{DP-MPC} from $-\num{378.27}$
 \texttt{B3+T2} (\texttt{S3}) recovers to $-\num{441.67}$ yuan/day, full
 coupling with \texttt{Rolling-MILP} (\texttt{S4}, $-\num{404.83}$) or
 \texttt{ShieldedWarmSAC} (\texttt{S5}, $-\num{404.87}$) restores over
-\num{55} yuan/day, and the V5 \texttt{CausalAGC+DynShield} stack (\texttt{S6})
+\num{55} yuan/day, and the causal \texttt{CausalAGC+DynShield} controller (\texttt{S6})
 further lifts full-coupling return to $-\num{397.50}\pm\num{48.89}$ yuan/day
 (Fig.~\ref{fig:staged}). In the $2\times 2$ factorial
 under \texttt{Rolling-MILP}, enabling the health envelope improves reward
@@ -458,13 +458,13 @@ leaving substantial net health gains intact.
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/pareto_and_stages.png}
-\caption{Staged integration trajectory (\texttt{S0}--\texttt{S6}, left) and
-zoomed economic--degradation Pareto frontier comparing \texttt{V1/V2 NSGA-II}
-against the \texttt{V5 CausalAGC+DynShield} multi-objective sweep (right).}
+\caption{Staged module integration trajectory (\texttt{S0}--\texttt{S6}, left) and
+zoomed economic--degradation Pareto frontier comparing \texttt{DP-MPC}/\texttt{Rolling-MILP}
+against the \texttt{CausalAGC+DynShield} multi-objective sweep (right).}
 \label{fig:staged}
 \end{figure}
 
-\subsection{V3 adaptive HPO, plateau-escape convergence, and Imp-8--Imp-19 results}
+\subsection{Adaptive HPO, plateau-escape convergence, and physical module validation}
 \label{sec:results_v3}
 
 Replacing fixed budgets and single default hyperparameters with \texttt{Method-A/B}
@@ -487,7 +487,7 @@ $-\num{317.71}$) and \texttt{NSGA-III} evolves a 21-point 3-objective Pareto fro
 
 \begin{table}[t]
 \centering
-\caption{V3 HPO-tuned and plateau-escape converged DRL results across 3 training
+\caption{HPO-tuned and plateau-escape converged DRL results across 3 training
 seeds evaluated on \texttt{test(0..4)} and unseen \texttt{test(10..14)}.}
 \label{tab:v3hpo}
 \begin{tabular}{lrrrrr}
@@ -496,8 +496,8 @@ Algorithm & HPO Val Mean$\pm$Std & Test(0..4) & Unseen(10..14) & Aging & Peak Ep
  & (yuan) & (yuan/day) & (yuan/day) & (yuan) & \\
 \midrule
 \texttt{TD3} (HPO) & $-274.75\pm49.18$ & $\mathbf{-250.49}\pm63.81$ & $\mathbf{-265.09}$ & 166.21 & 440--720 \\
-\texttt{GRU-IQN (Imp-17b)} & $-234.46\pm6.96$ & $-271.00\pm38.09$ & $-269.11$ & 164.48 & 320--640 \\
-\texttt{ShieldedWarmSAC (Imp-6)} & $-256.34\pm8.89$ & $-281.71\pm34.65$ & $-271.88$ & $\mathbf{158.04}$ & 360--440 \\
+\texttt{GRU-IQN} & $-234.46\pm6.96$ & $-271.00\pm38.09$ & $-269.11$ & 164.48 & 320--640 \\
+\texttt{ShieldedWarmSAC} & $-256.34\pm8.89$ & $-281.71\pm34.65$ & $-271.88$ & $\mathbf{158.04}$ & 360--440 \\
 \texttt{QR-DQN} (HPO) & $\mathbf{-235.04}\pm5.72$ & $-284.52\pm33.42$ & $-281.64$ & 171.72 & 200--360 \\
 \texttt{SAC-Full} (HPO) & $-313.58\pm43.79$ & $-294.65\pm43.06$ & $-283.89$ & 166.52 & 160--440 \\
 \texttt{Residual-MILP-PPO} & $-251.84\pm7.14$ & $-321.35\pm48.92$ & $-322.68$ & 196.04 & 160--320 \\
@@ -509,7 +509,7 @@ Algorithm & HPO Val Mean$\pm$Std & Test(0..4) & Unseen(10..14) & Aging & Peak Ep
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v3_hpo_rl.png}
-\caption{V3 HPO-tuned and plateau-escape converged DRL performance (left) and
+\caption{HPO-tuned and plateau-escape converged DRL performance (left) and
 multi-configuration validation sensitivity (right).}
 \label{fig:v3hporl}
 \end{figure}
@@ -517,25 +517,25 @@ multi-configuration validation sensitivity (right).}
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v3_convergence_ea.png}
-\caption{V3 evolutionary plateau-escape trajectories, HPO sensitivity, and
+\caption{Evolutionary plateau-escape trajectories, HPO sensitivity, and
 21-point 3-objective \texttt{NSGA-III} Pareto front.}
 \label{fig:v3ea}
 \end{figure}
 
-Figure~\ref{fig:v3mech} summarizes the remaining V3 physical, operational, and
-scaling breakthroughs:
+Figure~\ref{fig:v3mech} summarizes the physical, operational, and scaling
+module mechanisms:
 \begin{itemize}
-\item \textbf{Battery & Thermal (\texttt{Imp-8}--\texttt{Imp-10}):} Online partial-cycle
+\item \textbf{Online HI \& Thermal Coupling:} Online partial-cycle
 extraction yields ohmic/IC tracking (\num{13} high-current points, $R_0=\SI{0.0472}{\ohm}$),
 Split Conformal bounds calibrate $q_{\alpha}=0.0185$ SOH points, and two-node thermal
 dynamics capture a \SI{4.88}{\celsius} core--surface gradient ($T_{\mathrm{core}}=\SI{37.41}{\celsius}$ vs $T_{\mathrm{surf}}=\SI{32.53}{\celsius}$).
-\item \textbf{Grid, Traffic & Zero-Shortfall (\texttt{Imp-11}--\texttt{Imp-13}, \texttt{Imp-19}):}
+\item \textbf{Grid, Traffic \& Zero-Shortfall Shielding:}
 Inverter Volt-VAR support lifts heavy-load $v_{\min}$ from \num{0.94243} to \num{0.94483} p.u.;
 en-route rerouting lowers wait delay from \SI{11.26}{min} to \SI{8.11}{min};
 \texttt{RobustTubeFlex} eliminates all 30-day shortfalls (\num{0.7064} $\rightarrow$ \SI{0.0000}{kWh} scenario;
 \num{0.1274} $\rightarrow$ \SI{0.0000}{kWh} public); and the Shenzhen-aligned public case attains
 $-\num{352.56}$ yuan/day with zero shortfall under \texttt{Rolling-MILP}.
-\item \textbf{Breaking the 4\,s AGC Limit & Scaling (\texttt{Imp-15}, \texttt{Imp-18}):}
+\item \textbf{4\,s Hybrid-BESS AGC \& Feeder Scaling:}
 Co-locating a fast-response BESS buffer drops 4\,s AGC normalized RMS tracking error
 from \num{0.4296} (\SI{30.99}{\percent} saturation) to \num{0.0253} (\SI{0.31}{\percent}
 saturation). Feeder scaling up to \num{100} EVs maintains zero violations in \SI{5.6}{}--\SI{5.8}{\second}/day,
@@ -545,21 +545,21 @@ whereas \num{200} EVs saturate feeder hosting capacity (\SI{632.7}{kWh} shortfal
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v3_mechanisms.png}
-\caption{V3 physical mechanisms: 4\,s hybrid-BESS AGC tracking breakthrough (left),
+\caption{Physical and scaling mechanisms: 4\,s hybrid-BESS AGC tracking vs command waveform (left),
 30-day zero-shortfall robust tube (center), and 20--200 EV feeder scaling (right).}
 \label{fig:v3mech}
 \end{figure}
 
-\subsection{V4 frontiers: guided offline-to-online RL, SOCP-OPF, continual TTA, async/GNN coordination, and market equilibrium}
+\subsection{Online adaptation, SOCP-OPF, graph coordination, and market equilibrium}
 \label{sec:v4_results}
 
-Under the V4 extensions (\texttt{Imp-20}--\texttt{Imp-25}), \texttt{Guided-TD3}
-(\texttt{Imp-20}, Fig.~\ref{fig:v4guided}) warm-starts from \texttt{Rolling-MILP}
+Under the adaptation, OPF, coordination, and market modules, \texttt{Guided-TD3}
+(Fig.~\ref{fig:v4guided}) warm-starts from \texttt{Rolling-MILP}
 offline trajectories via \texttt{TD3+BC} and fine-tunes with Conformal-safe
 projection and plateau escape, achieving $-\num{263.67}\pm\num{44.17}$ yuan/day
 on \texttt{test(0..4)} and $-\num{249.48}\pm\num{15.45}$ yuan/day on unseen
 \texttt{test(10..14)} with \SI{0.0000}{kWh} departure shortfall---outperforming
-unseeded V3 \texttt{TD3} ($-\num{265.09}\pm\num{77.63}$) by \num{15.61} yuan/day
+unseeded \texttt{TD3} ($-\num{265.09}\pm\num{77.63}$) by \num{15.61} yuan/day
 while cutting unseen dispersion fivefold. Exporting the HPO-selected
 \texttt{PG-Mamba} ($d_{\text{model}}=96, L=2$, \num{157729} parameters) yields
 \SI{1.2864}{\percent}$\pm$\SI{0.1231}{\percent} blind-test MAPE across three
@@ -567,24 +567,24 @@ initialization seeds (\SI{1.1274}{\percent} for the exported checkpoint).
 
 Figure~\ref{fig:v4frontier} highlights five physical and market mechanisms:
 \begin{itemize}
-\item \textbf{Continual TTA + ACI (\texttt{Imp-22}):} When streaming 20 drifted
+\item \textbf{Continual TTA + ACI:} When streaming 20 drifted
 \emph{Nature 2024} cells (\texttt{XJTU RW/Sim\_satellite} and \texttt{TJU NCM/NCM\_NCA})
 from a 307-cell source model, static \texttt{Split Conformal} collapses to
 \SI{7.9231}{pt} MAE and \SI{1.58}{\percent} empirical coverage, whereas online
 \texttt{Continual-TTA + ACI} cuts MAE 5.6$\times$ to \SI{1.4108}{pt} and
 restores \SI{89.70}{\percent} empirical coverage (\SI{2.93}{pt} mean width).
-\item \textbf{SOCP-OPF (\texttt{Imp-21}):} Exact DistFlow SOCP achieves
+\item \textbf{SOCP-OPF:} Exact DistFlow SOCP achieves
 \SI{0.000000}{p.u.} maximum voltage discrepancy against forward--backward AC
 power flow (cone gap \num{1.64e-10}), quantifying \SI{46.46}{kW} closed-loop
 feeder losses ($-\num{362.06}\pm\num{56.56}$ vs $-\num{318.91}\pm\num{43.63}$ yuan/day
 for lossless \texttt{Rolling-MILP}).
-\item \textbf{Async Gossip-ADMM \& GNN-MAPPO (\texttt{Imp-23}):} Under \SI{35}{\percent}
+\item \textbf{Async Gossip-ADMM \& GNN-MAPPO:} Under \SI{35}{\percent}
 packet drop and 2-step stale delay, \texttt{Async-Gossip-ADMM} retains
 $-\num{373.69}$ yuan/day (within \num{0.17} yuan of synchronous ADMM); over
 15 multi-seed runs ($3\times5$), \texttt{GNN-MAPPO} sustains $-\num{417.83}\pm\num{29.02}$
 yuan/day after radial tie-switch reconfiguration (open 11--12, close 22--12;
 Fig.~\ref{fig:v4socpgnn}).
-\item \textbf{Stackelberg & DA--RT Market (\texttt{Imp-24}, \texttt{Imp-25}):}
+\item \textbf{Stackelberg \& DA--RT Market:}
 With \SI{12}{\percent} stochastic early-unplugging shocks, Stackelberg dynamic
 tariffs gain \num{46.47} yuan/day over flat TOU ($-\num{325.90}$ vs $-\num{372.37}$);
 under two-stage DA+RT clearing, Conformal reserve hedging ($\kappa=1.5$) halves
@@ -596,32 +596,32 @@ under two-stage DA+RT clearing, Conformal reserve hedging ($\kappa=1.5$) halves
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.82\linewidth]{figures/v4_guided_rl.png}
-\caption{V4 \texttt{Imp-20} \texttt{Guided-TD3} offline-to-online 5-seed return
-and dispersion compared against V3 MILP and DRL baselines.}
+\caption{\texttt{Guided-TD3} offline-to-online 5-seed return
+and dispersion compared against MILP and tuned DRL baselines.}
 \label{fig:v4guided}
 \end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v4_frontier.png}
-\caption{V4 frontier evaluations: \texttt{Imp-22} continual TTA + ACI under
-\emph{Nature 2024} drift (top-left), \texttt{Imp-23a} packet-drop Gossip-ADMM
-(top-right), \texttt{Imp-24} Stackelberg equilibrium (bottom-left), and
-\texttt{Imp-25} DA+RT Conformal hedging (bottom-right).}
+\caption{Adaptation, coordination, and market evaluations: continual TTA + ACI under
+\emph{Nature 2024} drift (top-left), packet-drop Gossip-ADMM
+(top-right), Stackelberg dynamic pricing equilibrium (bottom-left), and
+DA+RT Conformal hedging (bottom-right).}
 \label{fig:v4frontier}
 \end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v4_socp_and_gnn.png}
-\caption{V4 network physics and topology reconfiguration: (a)~\texttt{Imp-21
-SOCP-OPF} voltage discrepancy against exact AC power flow and closed-loop
-branch losses; (b)~\texttt{Imp-23b} 15-run multi-seed \texttt{CTDE-MAPPO} vs
+\caption{Network physics and topology reconfiguration: (a)~branch-flow
+\texttt{SOCP-OPF} voltage discrepancy against exact AC power flow and closed-loop
+branch losses; (b)~15-run multi-seed \texttt{CTDE-MAPPO} vs
 \texttt{GNN-MAPPO} return before and after radial tie-switch reconfiguration.}
 \label{fig:v4socpgnn}
 \end{figure}
 
-\subsection{V5 physical ceiling quantification, dynamic departure shield, and causal AGC gap closure}
+\subsection{Physical ceiling quantification, dynamic departure shield, and causal real-time deployment}
 \label{sec:v5_results}
 
 Direct multi-pass trajectory refinement over exact \texttt{V2GEnv} physics
@@ -632,19 +632,18 @@ omniscient physical ceiling at $-\num{207.39}\pm\num{17.51}$ yuan/day on
 $-\num{228.01}$) upper bound by \num{20.62} yuan/day and exposing an
 \SI{83.3}{CNY/day} optimality gap for causal \texttt{Rolling-MILP} ($H=8$,
 $-\num{290.73}$). As shown in Figure~\ref{fig:v5breakthrough}, addressing
-post-target overcharging in \texttt{ReserveMax-MILP} (\texttt{Imp-26a}) improves
+post-target overcharging in \texttt{ReserveMax-MILP} improves
 deterministic performance to $-\num{255.06}\pm\num{14.05}$ on \texttt{test(0..4)}
 and $-\num{257.77}\pm\num{10.75}$ on unseen \texttt{test(10..14)}, while pairing
-with the time-varying \texttt{Dynamic Conformal Departure Shield} (\texttt{Imp-27a},
-$w=3$, \SI{0.08}{kWh}) eliminates the static-tube loss ($-\num{301.20} \rightarrow -\num{256.81}\pm\num{15.70}$ on \texttt{test}; $-\num{257.67}\pm\num{10.95}$ unseen) at \SI{0.0000}{kWh} shortfall across all seeds.
-Layering causal AR(4) \texttt{AGC} extrapolation (\texttt{Imp-27b}, one-step prediction
+with the time-varying \texttt{Dynamic Conformal Departure Shield} ($w=3$, \SI{0.08}{kWh}) eliminates the static-tube loss ($-\num{301.20} \rightarrow -\num{256.81}\pm\num{15.70}$ on \texttt{test}; $-\num{257.67}\pm\num{10.95}$ unseen) at \SI{0.0000}{kWh} shortfall across all seeds.
+Layering causal AR(4) \texttt{AGC} extrapolation (one-step prediction
 MAE \num{0.0088}) yields \texttt{CausalAGC-ReserveMax+DynShield}, cutting unseen
 aging from \num{183.17} to \num{156.09} yuan/day (\SI{-14.8}{\percent}) and reaching
 $-\num{249.06}\pm\num{22.70}$ yuan/day on \texttt{test(0..4)} and
 $-\num{251.13}\pm\num{18.72}$ yuan/day on unseen \texttt{test(10..14)} with
 \SI{0.0000}{kWh} shortfall---halving the causal optimality gap to \SI{41.7}{CNY/day}
 while keeping variance $2.8\text{--}4.1\times$ tighter than \texttt{TD3}. Concurrently,
-\texttt{Reserve-Guided-TD3} (\texttt{Imp-26b}) attains $-\num{257.92}\pm\num{20.30}$
+\texttt{Reserve-Guided-TD3} attains $-\num{257.92}\pm\num{20.30}$
 on \texttt{test(0..4)} ($-\num{247.02}\pm\num{12.99}$ best seed) and
 $-\num{254.55}\pm\num{19.00}$ unseen (an ablation feeding raw 5-step AGC history directly
 to the actor, \texttt{Reserve-Guided-TD3-AGC}, degrades to $-\num{279.84}/-\num{286.61}$
@@ -654,7 +653,7 @@ compensation from convex optimization).
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v5_ceiling_breakthrough.png}
-\caption{V5/V5.1 \texttt{Imp-26}--\texttt{Imp-27} bottleneck diagnosis and causal breakthrough:
+\caption{Physical ceiling diagnosis and causal dispatch improvement:
 (a)~closure of the optimality gap to the true \texttt{ExactTrajectoryCeiling}
 upper bound on \texttt{test(0..4)} (causal gap halved from \num{83.3} to \SI{41.7}{CNY/day} at \SI{0.0000}{kWh} shortfall); (b)~unseen cost decomposition showing
 simultaneous grid-energy and battery-aging reduction alongside higher reserve
@@ -662,36 +661,36 @@ capture.}
 \label{fig:v5breakthrough}
 \end{figure}
 
-Table~\ref{tab:v5_summary} summarizes the complete V5/V5.1 optimality-gap progression across held-out \texttt{test(0..4)} and unseen \texttt{test(10..14)} evaluations.
+Table~\ref{tab:v5_summary} summarizes the optimality-gap progression across held-out \texttt{test(0..4)} and unseen \texttt{test(10..14)} evaluations.
 
 \begin{table}[t]
 \centering
-\caption{V5/V5.1 physical ceiling and causal breakthrough comparison (\texttt{Imp-26}--\texttt{Imp-27}).}
+\caption{Physical ceiling and causal dispatch progression comparison.}
 \label{tab:v5_summary}
 \begin{tabular}{lcccc}
 \toprule
 Method / Bound & Causal? & \texttt{test(0..4)} (CNY/d) & \texttt{test(10..14)} (CNY/d) & Shortfall (kWh) \\
 \midrule
-\texttt{TrueExactCeiling} (\texttt{Imp-26}) & No & $-\num{207.39}\pm\num{17.51}$ & $-\num{205.27}\pm\num{18.76}$ & \num{0.0000} \\
+\texttt{TrueExactCeiling} & No & $-\num{207.39}\pm\num{17.51}$ & $-\num{205.27}\pm\num{18.76}$ & \num{0.0000} \\
 \texttt{Oracle-MILP} ($H=8$) & No & $-\num{228.01}\pm\num{26.86}$ & $-\num{254.62}\pm\num{38.68}$ & \num{0.018} \\
 \midrule
-\textbf{\texttt{CausalAGC-ReserveMax+DynShield} (\texttt{Imp-27b})} & Yes & $\mathbf{-\num{249.06}\pm\num{22.70}}$ & $\mathbf{-\num{251.13}\pm\num{18.72}}$ & \textbf{\num{0.0000}} \\
-\texttt{TD3} (V3 HPO, 15 runs) & Yes & $-\num{250.49}\pm\num{63.81}$ & $-\num{265.09}\pm\num{77.63}$ & \num{0.0000} \\
-\texttt{ReserveMax-MILP+DynShield} (\texttt{Imp-27a}) & Yes & $-\num{256.81}\pm\num{15.70}$ & $-\num{257.67}\pm\num{10.95}$ & \num{0.0000} \\
-\texttt{Reserve-Guided-TD3} (\texttt{Imp-26b}, 15 runs) & Yes & $-\num{257.92}\pm\num{20.30}$ & $-\num{254.55}\pm\num{19.00}$ & \num{0.010}--\num{0.034} \\
+\textbf{\texttt{CausalAGC-ReserveMax+DynShield}} & Yes & $\mathbf{-\num{249.06}\pm\num{22.70}}$ & $\mathbf{-\num{251.13}\pm\num{18.72}}$ & \textbf{\num{0.0000}} \\
+\texttt{TD3} (HPO, 15 runs) & Yes & $-\num{250.49}\pm\num{63.81}$ & $-\num{265.09}\pm\num{77.63}$ & \num{0.0000} \\
+\texttt{ReserveMax-MILP+DynShield} & Yes & $-\num{256.81}\pm\num{15.70}$ & $-\num{257.67}\pm\num{10.95}$ & \num{0.0000} \\
+\texttt{Reserve-Guided-TD3} (15 runs) & Yes & $-\num{257.92}\pm\num{20.30}$ & $-\num{254.55}\pm\num{19.00}$ & \num{0.010}--\num{0.034} \\
 \texttt{Rolling-MILP} ($H=8$) & Yes & $-\num{290.73}\pm\num{6.08}$ & $-\num{295.13}\pm\num{12.80}$ & \num{0.0000} \\
 \texttt{ReserveMax-MILP} (StaticTube) & Yes & $-\num{301.20}\pm\num{53.47}$ & $-\num{271.92}\pm\num{13.74}$ & \num{0.0000} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Furthermore, replacing the synthetic sinusoidal AGC, scenario tariff, and occupancy profiles with real open-access feeds (\texttt{Imp-28}: real \SI{2}{\second} PJM \texttt{RegD} signal, PJM Real-Time clearing prices, and Shenzhen \texttt{UrbanEV} station retail tariffs and charging demand across 5 fleet seeds) confirms the transferability of the causal stack: under volatile mean-reverting PJM \texttt{RegD} ($\rho_1=-\num{0.219}$), \texttt{Rolling-MILP} ($H=8$) incurs \num{0.1148}--\SI{0.2384}{kWh} departure shortfalls ($-\num{189.24}\pm\num{38.35}$ on PJM RT; $-\num{326.24}\pm\num{20.89}$ on UrbanEV), whereas \texttt{CausalAGC-ReserveMax+DynShield} holds strict \SI{0.0000}{kWh} departure shortfall on both real-data benchmarks and improves PJM RT return by $+\num{33.35}$ yuan/day ($-\num{155.89}\pm\num{29.17}$). Replaying all \num{21600} real \SI{4}{\second} PJM \texttt{RegD} steps verifies that co-locating the \SI{75}{kW}/\SI{25}{kWh} hybrid BESS lowers tracking NRMSE from \num{0.5457} (\SI{24.36}{\percent} saturation) down to \num{0.0660} (\SI{0.86}{\percent} saturation).
+Furthermore, replacing the synthetic sinusoidal AGC, scenario tariff, and occupancy profiles with real open-access feeds (real \SI{2}{\second} PJM \texttt{RegD} signal, PJM Real-Time clearing prices, and Shenzhen \texttt{UrbanEV} station retail tariffs and charging demand across 5 fleet seeds) confirms the transferability of the causal stack: under volatile mean-reverting PJM \texttt{RegD} ($\rho_1=-\num{0.219}$), \texttt{Rolling-MILP} ($H=8$) incurs \num{0.1148}--\SI{0.2384}{kWh} departure shortfalls ($-\num{189.24}\pm\num{38.35}$ on PJM RT; $-\num{326.24}\pm\num{20.89}$ on UrbanEV), whereas \texttt{CausalAGC-ReserveMax+DynShield} holds strict \SI{0.0000}{kWh} departure shortfall on both real-data benchmarks and improves PJM RT return by $+\num{33.35}$ yuan/day ($-\num{155.89}\pm\num{29.17}$). Replaying all \num{21600} real \SI{4}{\second} PJM \texttt{RegD} steps verifies that co-locating the \SI{75}{kW}/\SI{25}{kWh} hybrid BESS lowers tracking NRMSE from \num{0.5457} (\SI{24.36}{\percent} saturation) down to \num{0.0660} (\SI{0.86}{\percent} saturation).
 
-Finally, Table~\ref{tab:v5_b5_ablation} and Figure~\ref{fig:v5b5twin} evaluate the comprehensive dynamic electro-thermal--degradation--delay battery twin (\texttt{B5}, \texttt{Imp-29}) across seven cumulative ablation regimes (\texttt{A0}--\texttt{A6}, 5~seeds) and a 30-day longitudinal degradation horizon. Enabling 2RC diffusion, OCV hysteresis, and aging/thermal-coupled resistance (\texttt{A1}) with a mismatched static 1RC EKF degrades SOC estimation by $6.7\times$ (MAE \num{0.02849} vs \num{0.00424} under \texttt{Dual-EKF}) and causes \SI{3.36}{kWh} and \SI{4.87}{kWh} departure shortfalls for unshielded \texttt{Rolling-MILP} and \texttt{ReserveMax}. Adding the latent lithium-plating pool (\texttt{A2}) exposes delayed rest-window capacity fade ($\num{0.001125}\%$ vs $\num{0.000018}\%$ during rest, $62.5\times$ higher), raising daily aging cost by $\approx\SI{20}{yuan/day}$. Under full \texttt{B5} physics paired with BMS observation/actuation delays ($d_{\mathrm{obs}}=1, d_{\mathrm{act}}=1$, \texttt{A4}--\texttt{A6}), \texttt{Dual-EKF} online resistance co-estimation reduces \SI{3}{\year} cold-cell $R_0$ tracking error from \SI{48.12}{\percent} (static 1RC) to \SI{13.49}{\percent} (\num{83.38} vs \SI{96.38}{\milli\ohm}), while delay-aware \texttt{CausalAGC+DynShield} preserves \SI{0.0000}{kWh} departure shortfall across aged cold XJTU stress (\texttt{A5}: $-\num{389.95}\pm\num{33.59}$) and real PJM \texttt{RegD}+UrbanEV (\texttt{A6}: $-\num{371.46}\pm\num{81.38}$ vs $-\num{940.14}$, \SI{5.55}{kWh} shortfall for \texttt{Rolling-MILP}). Across 30 consecutive \texttt{B5} days, \texttt{CausalAGC+DynShield} achieves both the highest cumulative return ($-\num{16180.9}$ vs $-\num{16415.9}$ MILP and $-\num{17771.3}$ Rule) and the lowest SOH fade (\num{0.6965}\% vs \num{0.7092}\% and \num{0.8008}\%), supporting bidirectional degradation-compensation accounting \cite{sagaria2025v2g}.
+Finally, Table~\ref{tab:v5_b5_ablation} and Figure~\ref{fig:v5b5twin} evaluate the comprehensive dynamic electro-thermal--degradation--delay battery twin (\texttt{B5}) across seven cumulative ablation regimes (\texttt{A0}--\texttt{A6}, 5~seeds) and a 30-day longitudinal degradation horizon. Enabling 2RC diffusion, OCV hysteresis, and aging/thermal-coupled resistance (\texttt{A1}) with a mismatched static 1RC EKF degrades SOC estimation by $6.7\times$ (MAE \num{0.02849} vs \num{0.00424} under \texttt{Dual-EKF}) and causes \SI{3.36}{kWh} and \SI{4.87}{kWh} departure shortfalls for unshielded \texttt{Rolling-MILP} and \texttt{ReserveMax}. Adding the latent lithium-plating pool (\texttt{A2}) exposes delayed rest-window capacity fade ($\num{0.001125}\%$ vs $\num{0.000018}\%$ during rest, $62.5\times$ higher), raising daily aging cost by $\approx\SI{20}{yuan/day}$. Under full \texttt{B5} physics paired with BMS observation/actuation delays ($d_{\mathrm{obs}}=1, d_{\mathrm{act}}=1$, \texttt{A4}--\texttt{A6}), \texttt{Dual-EKF} online resistance co-estimation reduces \SI{3}{\year} cold-cell $R_0$ tracking error from \SI{48.12}{\percent} (static 1RC) to \SI{13.49}{\percent} (\num{83.38} vs \SI{96.38}{\milli\ohm}), while delay-aware \texttt{CausalAGC+DynShield} preserves \SI{0.0000}{kWh} departure shortfall across aged cold XJTU stress (\texttt{A5}: $-\num{389.95}\pm\num{33.59}$) and real PJM \texttt{RegD}+UrbanEV (\texttt{A6}: $-\num{371.46}\pm\num{81.38}$ vs $-\num{940.14}$, \SI{5.55}{kWh} shortfall for \texttt{Rolling-MILP}). Across 30 consecutive \texttt{B5} days, \texttt{CausalAGC+DynShield} achieves both the highest cumulative return ($-\num{16180.9}$ vs $-\num{16415.9}$ MILP and $-\num{17771.3}$ Rule) and the lowest SOH fade (\num{0.6965}\% vs \num{0.7092}\% and \num{0.8008}\%), supporting bidirectional degradation-compensation accounting \cite{sagaria2025v2g}.
 
 \begin{table}[t]
 \centering
-\caption{Comprehensive \texttt{B5} (\texttt{Imp-29}) 5-seed cumulative physics--delay ablation and 30-day degradation.}
+\caption{Comprehensive \texttt{B5} 5-seed cumulative physics--delay ablation and 30-day degradation.}
 \label{tab:v5_b5_ablation}
 \begin{tabular}{lcccc}
 \toprule
@@ -713,42 +712,42 @@ Regime & \texttt{Rule} (R / sh) & \texttt{Rolling-MILP} (R / sh) & \texttt{Causa
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\linewidth]{figures/v5_b5_dynamic_twin.png}
-\caption{\texttt{B5} (\texttt{Imp-29}) dynamic electro-thermal--degradation--delay twin validation: (a)~cumulative departure shortfall across regimes \texttt{A0}--\texttt{A6}; (b)~\texttt{Dual-EKF} online $R_0(h,T_c)$ tracking and core--surface thermal differential under \SI{3}{\year} cold aging; (c)~latent lithium-plating pool buildup and rest-window delayed capacity-fade stripping.}
+\caption{Dynamic electro-thermal--degradation--delay (\texttt{B5}) twin validation: (a)~cumulative departure shortfall across regimes \texttt{A0}--\texttt{A6}; (b)~\texttt{Dual-EKF} online $R_0(h,T_c)$ tracking and core--surface thermal differential under \SI{3}{\year} cold aging; (c)~latent lithium-plating pool buildup and rest-window delayed capacity-fade stripping.}
 \label{fig:v5b5twin}
 \end{figure}
 
-Injecting cell-to-cell stochastic degradation heterogeneity and microscopic process noise (\texttt{Imp-30}, Figure~\ref{fig:v5imp30}) confirms that identical trajectories diverge once manufacturing dispersion is enabled ($N=25$ Monte Carlo runs: deterministic $\sigma=0$, \SI{12}{\percent} step noise $\sigma=\num{0.1972}\times 10^{-3}\%$, \SI{25}{\percent} cell+process dispersion $\sigma=\num{1.1779}\times 10^{-3}\%$). Without revealing per-cell latent multipliers to the scheduler, \texttt{CausalAGC+DynShield+ACI} with \texttt{Dual-EKF} improves 5-seed return under \SI{25}{\percent} heterogeneity from $-\num{522.73}\pm\num{26.37}$ (no \texttt{Dual-EKF}/ACI) to $-\num{477.28}\pm\num{50.59}$ (\SI{0.0000}{kWh} shortfall) and outperforms uncompensated \texttt{Rolling-MILP} by $+\num{399.84}$ yuan/day under \SI{40}{\percent} severe dispersion with real PJM \texttt{RegD} and Shenzhen \texttt{UrbanEV} feeds ($-\num{358.10}\pm\num{54.93}$, \num{0.0036}{kWh} shortfall vs $-\num{757.94}\pm\num{442.24}$, \num{3.9735}{kWh}); merit-order impedance pricing automatically reduces cycling throughput on the weakest \SI{25}{\percent} high-impedance EVs by \SI{4.81}{\percent}--\SI{9.54}{\percent}.
+Injecting cell-to-cell stochastic degradation heterogeneity and microscopic process noise (Figure~\ref{fig:v5imp30}) confirms that identical trajectories diverge once manufacturing dispersion is enabled ($N=25$ Monte Carlo runs: deterministic $\sigma=0$, \SI{12}{\percent} step noise $\sigma=\num{0.1972}\times 10^{-3}\%$, \SI{25}{\percent} cell+process dispersion $\sigma=\num{1.1779}\times 10^{-3}\%$). Without revealing per-cell latent multipliers to the scheduler, \texttt{CausalAGC+DynShield+ACI} with \texttt{Dual-EKF} improves 5-seed return under \SI{25}{\percent} heterogeneity from $-\num{522.73}\pm\num{26.37}$ (no \texttt{Dual-EKF}/ACI) to $-\num{477.28}\pm\num{50.59}$ (\SI{0.0000}{kWh} shortfall) and outperforms uncompensated \texttt{Rolling-MILP} by $+\num{399.84}$ yuan/day under \SI{40}{\percent} severe dispersion with real PJM \texttt{RegD} and Shenzhen \texttt{UrbanEV} feeds ($-\num{358.10}\pm\num{54.93}$, \num{0.0036}{kWh} shortfall vs $-\num{757.94}\pm\num{442.24}$, \num{3.9735}{kWh}); merit-order impedance pricing automatically reduces cycling throughput on the weakest \SI{25}{\percent} high-impedance EVs by \SI{4.81}{\percent}--\SI{9.54}{\percent}.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v5_imp30_cell_heterogeneity.png}
-\caption{\texttt{Imp-30} stochastic cell-to-cell degradation kinetics validation: (a)~identical-trajectory capacity-fade dispersion across deterministic, step process noise, and cell heterogeneity regimes; (b)~5-seed total cost and shortfall across \texttt{H0}--\texttt{H3}.}
+\caption{Stochastic cell-to-cell degradation kinetics validation: (a)~identical-trajectory capacity-fade dispersion across deterministic, step process noise, and cell heterogeneity regimes; (b)~5-seed total cost and shortfall across \texttt{H0}--\texttt{H3}.}
 \label{fig:v5imp30}
 \end{figure}
 
-To verify real-time deployability without artificial horizon truncation, Figure~\ref{fig:v5imp31} measures unconstrained single-step wall-clock latency (\texttt{Imp-31}). Aggregated \texttt{CausalAGC} solves in \SI{0.75}{\milli\second} mean (\SI{3.12}{\milli\second} max) at $H=10$, $N=20$, and scales as $O(H)$ to \SI{0.99}{\milli\second} mean (\SI{4.43}{\milli\second} max) at $N=200$; full-day $H=96$ averages \SI{2.43}{\milli\second} (\SI{17.34}{\milli\second} max), while 24-scenario \texttt{DRO-MILP} ($H=24$) averages \SI{6.03}{\milli\second} and 3-bus \texttt{SOCP-OPF} reaches \SI{41.11}{\milli\second} max. Enforcing a generous \SI{5000}{\milli\second} guard triggers zero fallbacks (\num{-223.25} unchanged); under tight edge deadlines (\SI{10}{\milli\second}, 41 timeouts on \texttt{DRO-MILP}), HiGHS \texttt{time\_limit} + \texttt{WallClockTimedPolicy} shifted-horizon warm-start fallback sustains \SI{0.0000}{kWh} shortfall and retains $-\num{427.58}$ yuan/day versus $-\num{433.00}$ (midpoint fallback) and $-\num{472.19}$ (static rule fallback).
+To verify real-time deployability without artificial horizon truncation, Figure~\ref{fig:v5imp31} measures unconstrained single-step wall-clock latency. Aggregated \texttt{CausalAGC} solves in \SI{0.75}{\milli\second} mean (\SI{3.12}{\milli\second} max) at $H=10$, $N=20$, and scales as $O(H)$ to \SI{0.99}{\milli\second} mean (\SI{4.43}{\milli\second} max) at $N=200$; full-day $H=96$ averages \SI{2.43}{\milli\second} (\SI{17.34}{\milli\second} max), while 24-scenario \texttt{DRO-MILP} ($H=24$) averages \SI{6.03}{\milli\second} and 3-bus \texttt{SOCP-OPF} reaches \SI{41.11}{\milli\second} max. Enforcing a generous \SI{5000}{\milli\second} guard triggers zero fallbacks (\num{-223.25} unchanged); under tight edge deadlines (\SI{10}{\milli\second}, 41 timeouts on \texttt{DRO-MILP}), HiGHS \texttt{time\_limit} + \texttt{WallClockTimedPolicy} shifted-horizon warm-start fallback sustains \SI{0.0000}{kWh} shortfall and retains $-\num{427.58}$ yuan/day versus $-\num{433.00}$ (midpoint fallback) and $-\num{472.19}$ (static rule fallback).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v5_imp31_wallclock_anytime.png}
-\caption{\texttt{Imp-31} unconstrained wall-clock runtime profile and anytime fallback: (a)~mean and maximum single-step solve latency without artificial limits; (b)~cost preservation on heavy 24-scenario \texttt{DRO-MILP} ($H=24$) under strict deadline budgets.}
+\caption{Unconstrained wall-clock runtime profile and anytime fallback: (a)~mean and maximum single-step solve latency without artificial limits; (b)~cost preservation on heavy 24-scenario \texttt{DRO-MILP} ($H=24$) under strict deadline budgets.}
 \label{fig:v5imp31}
 \end{figure}
 
-Closing the sub-second economic settlement loop over \SI{4}{\second} PJM \texttt{RegD} waveforms (\texttt{Imp-32}, Figure~\ref{fig:v5imp32}) quantifies the true cost of over-bidding slow EV ramps: when uncapped \texttt{CausalAGC-ReserveMax} bids \SI{86.02}{kW} without hybrid storage, \SI{4}{\second} tracking drops to composite score \num{0.3492} ($<\num{0.75}$), turning nominal reserve income into a net $-\num{34.95}$ yuan/day clawback penalty (\num{-9.62} yuan/day under \texttt{Rule}). Enforcing ramp-constrained bidding (\SI{60}{\second} window, \SI{6.44}{kW} bid) restores compliant tracking (\num{0.9090} score, \num{0.00} clawback) and recovers $+\num{9.20}$ yuan/day net reserve settlement, whereas co-locating a \SI{75}{kW}/\SI{25}{kWh} fast BESS unlocks \SI{77.29}{kW} reserve bids at \num{0.9934} PJM score and $+\num{147.41}$ yuan/day net settlement (cutting daily operating cost from \num{452.61} to \num{278.24} yuan/day at \SI{0.0000}{kWh} shortfall).
+Closing the sub-second economic settlement loop over \SI{4}{\second} PJM \texttt{RegD} waveforms (Figure~\ref{fig:v5imp32}) quantifies the true cost of over-bidding slow EV ramps: when uncapped \texttt{CausalAGC-ReserveMax} bids \SI{86.02}{kW} without hybrid storage, \SI{4}{\second} tracking drops to composite score \num{0.3492} ($<\num{0.75}$), turning nominal reserve income into a net $-\num{34.95}$ yuan/day clawback penalty (\num{-9.62} yuan/day under \texttt{Rule}). Enforcing ramp-constrained bidding (\SI{60}{\second} window, \SI{6.44}{kW} bid) restores compliant tracking (\num{0.9090} score, \num{0.00} clawback) and recovers $+\num{9.20}$ yuan/day net reserve settlement, whereas co-locating a \SI{75}{kW}/\SI{25}{kWh} fast BESS unlocks \SI{77.29}{kW} reserve bids at \num{0.9934} PJM score and $+\num{147.41}$ yuan/day net settlement (cutting daily operating cost from \num{452.61} to \num{278.24} yuan/day at \SI{0.0000}{kWh} shortfall).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v5_imp32_agc_settlement.png}
-\caption{\texttt{Imp-32} ramp-constrained reserve bidding and \SI{4}{\second} PJM performance settlement: (a)~net reserve revenue after PJM score scaling and clawback; (b)~pure-EV ramp-window sweep versus hybrid EV+BESS compliance.}
+\caption{Ramp-constrained reserve bidding and \SI{4}{\second} PJM performance settlement: (a)~net reserve revenue after PJM score scaling and clawback; (b)~pure-EV ramp-window sweep versus hybrid EV+BESS compliance.}
 \label{fig:v5imp32}
 \end{figure}
 
-Under full \texttt{B5} dynamics with \SI{25}{\percent} cell heterogeneity and dual telemetry/actuation delays ($d_{\mathrm{obs}}=2, d_{\mathrm{act}}=1$; Figure~\ref{fig:v5imp33}), LLM-style On-Policy Distillation (\texttt{Imp-33}, \texttt{OPD\_Edge\_Student}) trained from the zero-delay 24-scenario \texttt{Privileged\_Slow\_Teacher} achieves $-\num{565.75}\pm\num{41.75}$ (\texttt{seen}, \SI{0.0000}{kWh} shortfall) and $-\num{565.30}\pm\num{48.32}$ (\texttt{unseen}, \SI{0.2126}{kWh}), outperforming \texttt{Pure\_Offline\_BC} ($-\num{696.07}$ / $-\num{621.73}$, \num{1.40}/\SI{0.55}{kWh}), \texttt{Reserve\_Guided\_TD3} ($-\num{1446.06}$ / $-\num{1396.24}$), and unprivileged \texttt{CausalAGC} ($-\num{629.34}$ unseen, \SI{0.502}{kWh}) while compressing step latency $16.7\times$ relative to the slow teacher (\SI{0.1515}{\milli\second} mean, \SI{0.2493}{\milli\second} max vs \SI{2.5337}{\milli\second}). Under a tight \SI{0.5}{\milli\second} fast-loop deadline, \texttt{OPD\_Edge\_Student} incurs \num{0} timeouts and holds $-\num{565.30}$ yuan/day, whereas \texttt{CausalAGC} triggers \num{199} fallbacks ($-\num{1307.22}$) and the \texttt{DRO} teacher hits \num{398} timeouts.
+Under full \texttt{B5} dynamics with \SI{25}{\percent} cell heterogeneity and dual telemetry/actuation delays ($d_{\mathrm{obs}}=2, d_{\mathrm{act}}=1$; Figure~\ref{fig:v5imp33}), LLM-style On-Policy Distillation (\texttt{OPD\_Edge\_Student}) trained from the zero-delay 24-scenario \texttt{Privileged\_Slow\_Teacher} achieves $-\num{565.75}\pm\num{41.75}$ (\texttt{seen}, \SI{0.0000}{kWh} shortfall) and $-\num{565.30}\pm\num{48.32}$ (\texttt{unseen}, \SI{0.2126}{kWh}), outperforming \texttt{Pure\_Offline\_BC} ($-\num{696.07}$ / $-\num{621.73}$, \num{1.40}/\SI{0.55}{kWh}), \texttt{Reserve\_Guided\_TD3} ($-\num{1446.06}$ / $-\num{1396.24}$), and unprivileged \texttt{CausalAGC} ($-\num{629.34}$ unseen, \SI{0.502}{kWh}) while compressing step latency $16.7\times$ relative to the slow teacher (\SI{0.1515}{\milli\second} mean, \SI{0.2493}{\milli\second} max vs \SI{2.5337}{\milli\second}). Under a tight \SI{0.5}{\milli\second} fast-loop deadline, \texttt{OPD\_Edge\_Student} incurs \num{0} timeouts and holds $-\num{565.30}$ yuan/day, whereas \texttt{CausalAGC} triggers \num{199} fallbacks ($-\num{1307.22}$) and the \texttt{DRO} teacher hits \num{398} timeouts.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/v5_imp33_opd_distillation.png}
-\caption{\texttt{Imp-33} Privileged On-Policy Distillation (\texttt{OPD}) under delayed heterogeneous \texttt{B5} dynamics: (a)~\texttt{Seen} vs \texttt{Unseen} daily cost and departure shortfall; (b)~online inference latency versus unseen operating cost Pareto frontier.}
+\caption{Privileged On-Policy Distillation (\texttt{OPD}) under delayed heterogeneous \texttt{B5} dynamics: (a)~\texttt{Seen} vs \texttt{Unseen} daily cost and departure shortfall; (b)~online inference latency versus unseen operating cost Pareto frontier.}
 \label{fig:v5imp33}
 \end{figure}

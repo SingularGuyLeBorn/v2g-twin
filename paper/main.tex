@@ -59,8 +59,8 @@ tighter variance), alongside \texttt{GRU-IQN} ($-\num{271.00}$),
 open-source HiGHS \texttt{Rolling-MILP} ($-\num{290.73}$, zero shortfall),
 \texttt{SAC-Full} ($-\num{294.65}$), and zero-shot multi-seed \texttt{DE-Adaptive}
 ($-\num{302.68}$), with \texttt{NSGA-III} evolving 21 three-objective Pareto
-solutions. In V4 extensions, continual test-time adaptation with Adaptive
-Conformal Inference cuts non-stationary chemistry/protocol SOH error from
+solutions. For non-stationary online adaptation and network coordination, continual test-time adaptation with Adaptive
+Conformal Inference cuts chemistry/protocol drift SOH error from
 \num{7.92} to \num{1.41} points (\SI{89.7}{\percent} coverage), branch-flow
 \texttt{SOCP-OPF} matches AC power flow to \num{0.0000}\,p.u., asynchronous
 \texttt{Gossip-ADMM} and \texttt{GNN-MAPPO} sustain coordination under
@@ -76,18 +76,18 @@ gap-gated \texttt{ReserveMax-MILP} ($-\num{256.81}$ / $-\num{257.67}$ yuan/day,
 ($-\num{257.92}\pm\num{20.30}$ / $-\num{254.55}\pm\num{19.00}$ yuan/day), and
 causal AR(4) \texttt{AGC} inverse compensation ($-\num{249.06}\pm\num{22.70}$ /
 $-\num{251.13}\pm\num{18.72}$ yuan/day, \SI{0.0000}{kWh} shortfall) that cuts
-the causal optimality gap in half, and maintains \SI{0.0000}{kWh} shortfall under
+the causal optimality gap in half, maintaining \SI{0.0000}{kWh} shortfall under
 real \SI{2}{\second}/\SI{15}{\minute} PJM \texttt{RegD}, PJM Real-Time clearing
 prices, and Shenzhen \texttt{UrbanEV} feeds (EV+BESS \SI{4}{\second} RegD
-tracking NRMSE \num{0.5457} $\rightarrow$ \num{0.0660}), while extending the battery
+tracking NRMSE \num{0.5457} $\rightarrow$ \num{0.0660}). Extending the battery
 plant to a full dynamic 2RC--hysteresis--resistance, core--surface thermal,
 latent lithium-plating delay, and BMS observation/actuation latency twin
-paired with \texttt{Dual-EKF} resistance tracking (\texttt{Imp-29}) preserves
-\SI{0.0000}{kWh} shortfall across real-data stress and lowers 30-day SOH fade
-to \num{0.6965}\%, while remaining robust under \SI{25}{\percent}--\SI{40}{\percent}
-cell-to-cell stochastic degradation dispersion (\texttt{Imp-30}: blind weak-cell
+paired with \texttt{Dual-EKF} resistance tracking preserves
+\SI{0.0000}{kWh} shortfall across real-data stress, lowers 30-day SOH fade
+to \num{0.6965}\%, and remains robust under \SI{25}{\percent}--\SI{40}{\percent}
+cell-to-cell stochastic degradation dispersion (blind weak-cell
 throughput shielding \SI{4.81}{\percent}--\SI{9.54}{\percent} and $+\num{399.84}$
-yuan/day gain over \texttt{Rolling-MILP} under real PJM/UrbanEV stress), while ramp-constrained bidding with \SI{4}{\second} PJM performance settlement (\texttt{Imp-32}) averts $-\num{34.95}$ yuan/day clawbacks and Privileged On-Policy Distillation (\texttt{Imp-33}) compresses a \SI{2.53}{\milli\second} DRO teacher into a \SI{0.15}{\milli\second} causal student with zero \SI{0.5}{\milli\second}-deadline timeouts. Together, these results demonstrate an
+yuan/day gain over \texttt{Rolling-MILP} under real PJM/UrbanEV stress), while ramp-constrained bidding with \SI{4}{\second} PJM performance settlement averts $-\num{34.95}$ yuan/day clawbacks and Privileged On-Policy Distillation compresses a \SI{2.53}{\milli\second} DRO teacher into a \SI{0.15}{\milli\second} causal student with zero \SI{0.5}{\milli\second}-deadline timeouts. Together, these results demonstrate an
 end-to-end, risk-calibrated, and experimentally grounded digital-twin V2G
 framework.
 \end{abstract}

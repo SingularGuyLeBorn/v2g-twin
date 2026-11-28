@@ -94,7 +94,7 @@ def _read_swan_curves(glob_pattern: str, prefix: str):
 
 
 # ---------------------------------------------------------------------------
-# 1. V4 Guided-TD3 (Imp-20) — 零标签/图例重叠版
+# 1. Guided-TD3 Offline-to-Online Evaluation
 # ---------------------------------------------------------------------------
 def render_v4_guided_rl():
     rep = json.loads((RES_DIR / "v4_guided_rl" / "report.json").read_text(encoding="utf-8"))
@@ -107,11 +107,11 @@ def render_v4_guided_rl():
         ("Rolling-MILP", 290.729, 6.081, C_SLATE),
         ("ShieldedWarmSAC", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
          v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY),
-        ("GRU-IQN (Imp-17b)", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
+        ("GRU-IQN", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
          v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY),
-        ("TD3 (V3 HPO)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
+        ("TD3 (Val-Tuned)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
          v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_CORAL),
-        ("Guided-TD3 (Imp-20)", abs(rep["unseen_10_14_agg"]["mean"]),
+        ("Guided-TD3", abs(rep["unseen_10_14_agg"]["mean"]),
          rep["unseen_10_14_agg"]["std"], C_TEAL),
     ]
     y_pos = np.arange(len(items))
@@ -141,8 +141,8 @@ def render_v4_guided_rl():
     g_pts = [abs(v) for x in rep["per_train_seed_test"] for v in x["per_seed"]]
 
     for xi, pts, sm, col, lbl, mean_y_off in [
-        (0.0, td3_pts, td3_seed_means, C_CORAL, "TD3 (V3 HPO)", 324.0),
-        (1.0, g_pts, g_seed_means, C_TEAL, "Guided-TD3 (Imp-20)", 316.0),
+        (0.0, td3_pts, td3_seed_means, C_CORAL, "TD3 (Val-Tuned)", 324.0),
+        (1.0, g_pts, g_seed_means, C_TEAL, "Guided-TD3", 316.0),
     ]:
         rng = np.random.RandomState(42)
         jx = xi + rng.uniform(-0.09, 0.09, size=len(pts))
@@ -155,7 +155,7 @@ def render_v4_guided_rl():
                  bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.85))
 
     ax2.axhline(290.729, ls=":", color=C_SLATE, lw=1.3, label="Rolling-MILP (290.7)")
-    ax2.set_xticks([0.0, 1.0]); ax2.set_xticklabels(["TD3 (V3 HPO)", "Guided-TD3 (Imp-20)"])
+    ax2.set_xticks([0.0, 1.0]); ax2.set_xticklabels(["TD3 (Val-Tuned)", "Guided-TD3"])
     ax2.set_xlim(-0.50, 1.48); ax2.set_ylim(175, 440)
     ax2.set_ylabel("Test(0–4) Net Operating Cost (CNY/day ↓)")
     ax2.set_title("Eval Dispersion & Train-Seed Means (◆)")
@@ -191,7 +191,7 @@ def render_v4_frontier():
     for xi, m, c in zip(x, maes, covs):
         ax.text(xi - w / 2, m + 0.25, f"{m:.2f} pt", ha="center", va="bottom", fontsize=8.0, fontweight="bold")
         ax2.text(xi + w / 2, c + 2.5, f"{c:.1f}%", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color="#0f172a")
-    ax.set_xticks(x); ax.set_xticklabels(["Static Mamba\n(Split Conformal)", "Continual-TTA + ACI\n(Imp-22)"])
+    ax.set_xticks(x); ax.set_xticklabels(["Static Mamba\n(Split Conformal)", "Continual-TTA\n+ ACI"])
     ax.set_ylim(0, 11.6); ax2.set_ylim(0, 126)
     ax.set_ylabel("OOD Stream MAE (SOH %-pt ↓)")
     ax2.set_ylabel("Conformal Coverage (% ↑)", color=C_NAVY)
@@ -237,7 +237,7 @@ def render_v4_frontier():
                 arrowprops=dict(arrowstyle="->", color=C_AMBER, lw=1.8))
     ax.text(0.5, 0.5 * (c_flat + c_eq) + 42, f"-{i24['gain_yuan_per_day']:.1f} CNY/d (-12.5%)",
             ha="center", va="bottom", fontsize=8.2, fontweight="bold", color=C_AMBER)
-    ax.set_xticks([0, 1]); ax.set_xticklabels(["Flat TOU Baseline\n(12% Early Unplug)", "Stackelberg Equilibrium\n(Imp-24 Dynamic Tariff)"])
+    ax.set_xticks([0, 1]); ax.set_xticklabels(["Flat TOU Baseline\n(12% Early Unplug)", "Stackelberg Equilibrium\n(Dynamic Tariff)"])
     ax.set_xlim(-0.55, 1.55); ax.set_ylim(0, 465)
     ax.set_ylabel("Aggregator Daily Objective Cost (CNY/day ↓)")
     ax.set_title("Stackelberg Pricing Under Unplug Shocks")
@@ -304,7 +304,7 @@ def render_v3_hpo_rl():
     ax1.set_yticks(y_pos); ax1.set_yticklabels(clean_lbls)
     ax1.set_xlim(180, 515); ax1.set_ylim(-0.6, 7.15)
     ax1.set_xlabel("Unshaped Test(0–4) Net Cost (CNY/day, lower is better ↓)")
-    ax1.set_title("V3 HPO + Plateau-Escape DRL Ranking")
+    ax1.set_title("Validation-Tuned & Plateau-Escape DRL Ranking")
     _clean_grid(ax1, "x")
     _panel_tag(ax1, "a", x=-0.38, y=1.05)
 
@@ -360,7 +360,7 @@ def render_v3_ea(refit_ea: bool = False):
     fig.subplots_adjust(wspace=0.34, left=0.06, right=0.95, top=0.85, bottom=0.16)
 
     ax = axes[0]
-    ax.plot([-v for v in cma_curve], color=C_TEAL, lw=2.1, label="SA-CMA-ES (Imp-16a)")
+    ax.plot([-v for v in cma_curve], color=C_TEAL, lw=2.1, label="SA-CMA-ES")
     ax.plot([-v for v in de_curve], color=C_NAVY, lw=1.9, ls="--", label="DE-Adaptive")
     ax.set_xlabel("Evolution Iteration"); ax.set_ylabel("Train CVaR-Reg Net Cost (CNY/d ↓)")
     ax.set_title("Plateau-Escape Convergence")
@@ -432,7 +432,7 @@ def render_v3_mechanisms():
     ax.set_ylim(y_lo - 0.36 * span, y_hi + 0.24 * span)
     ax.set_xlabel("Elapsed Time (seconds, 4s resolution)")
     ax.set_ylabel("Fleet + BESS Power (kW)")
-    ax.set_title("Imp-15: 4s AGC Tracking Waveform")
+    ax.set_title("4s AGC Waveform Tracking (EV vs Hybrid BESS)")
     ax.legend(loc="lower left", fontsize=7.0, ncol=1)
     ax.text(0.98, 0.96,
             f"EV Only NRMSE = {ev_tr['normalized_rms']:.3f}\n"
@@ -450,14 +450,14 @@ def render_v3_mechanisms():
     tub_s = [t13["scenario_30d_robust_tube"]["shortfall_sum_kwh"], t13["public_30d_robust_tube"]["shortfall_sum_kwh"]]
     xb = np.arange(2); w = 0.34
     ax.bar(xb - w / 2, std_s, width=w, color=C_AMBER, alpha=0.88, label="Standard Projection")
-    ax.bar(xb + w / 2, tub_s, width=w, color=C_TEAL, label="RobustTubeFlex (Imp-13)")
+    ax.bar(xb + w / 2, tub_s, width=w, color=C_TEAL, label="RobustTubeFlex")
     for xi, sv in zip(xb, std_s):
         ax.text(xi - w / 2, sv + 0.02, f"{sv:.4f}", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color=C_AMBER)
         ax.text(xi + w / 2, 0.03, "0.0000 ✓", ha="center", va="bottom", fontsize=8.2, fontweight="bold", color=C_TEAL)
     ax.set_xticks(xb); ax.set_xticklabels(cats)
     ax.set_ylim(0, 0.88)
     ax.set_ylabel("30-Day Cumulative Shortfall (kWh ↓)")
-    ax.set_title("Imp-13: Zero-Shortfall Robust Tube")
+    ax.set_title("30-Day Zero-Shortfall Robust Tube")
     ax.legend(loc="upper right")
     _clean_grid(ax, "y")
     _panel_tag(ax, "b", x=-0.16, y=1.06)
@@ -477,7 +477,7 @@ def render_v3_mechanisms():
     ax.set_ylim(-35, 960)
     ax.set_xlabel("Fleet Size (EVs on IEEE 33-Bus)")
     ax.set_ylabel("Departure Shortfall (kWh ↓)")
-    ax.set_title("Imp-18: 20→200 EV Feeder Saturation")
+    ax.set_title("20→200 EV Feeder Scaling & Saturation")
     ax.legend(loc="upper left", fontsize=7.4)
     _clean_grid(ax, "both")
     _panel_tag(ax, "c", x=-0.16, y=1.06)
@@ -500,10 +500,10 @@ def render_b2_mamba():
     fig.subplots_adjust(wspace=0.28, left=0.07, right=0.97, top=0.83, bottom=0.22)
 
     models = [
-        ("PG-Mamba\n(V3 HPO)", v3m["test_mape_pct"], C_TEAL),
-        ("PG-Mamba\n(Imp-1)", pg["PG-Mamba (Imp-1)"]["mape_pct"], "#14b8a6"),
+        ("PG-Mamba\n(Val-Tuned)", v3m["test_mape_pct"], C_TEAL),
+        ("PG-Mamba\n(Default)", pg["PG-Mamba (Imp-1)"]["mape_pct"], "#14b8a6"),
         ("Mamba-Pure", rep["models"]["Mamba-Pure"]["mape_pct"], C_SLATE),
-        ("PINN-Mamba\n(B2 Base)", rep["models"]["PINN-Mamba"]["mape_pct"], C_NAVY),
+        ("PINN-Mamba", rep["models"]["PINN-Mamba"]["mape_pct"], C_NAVY),
         ("Transformer", rep["models"]["Transformer"]["mape_pct"], C_AMBER),
         ("MLP-Seq", rep["models"]["MLP-Seq"]["mape_pct"], "#6366f1"),
         ("CNN-1D", rep["models"]["CNN-1D"]["mape_pct"], C_CORAL),
@@ -578,7 +578,7 @@ def render_g_solvers():
                 fontsize=7.8, fontweight="bold" if "Rolling" in name else "normal")
 
     ax.set_xticks(xb)
-    ax.set_xticklabels(["Rule", "TwoStage\nStoch", "DP-MPC", "Std-MILP", "Rolling-MILP\n(Imp-4)", "Oracle-MILP\n(Upper Bound)"], fontsize=8.2)
+    ax.set_xticklabels(["Rule", "TwoStage\nStoch", "DP-MPC", "Std-MILP", "Rolling-MILP", "Oracle-MILP\n(Upper Bound)"], fontsize=8.2)
     ax.set_ylim(0, 560)
     ax.set_ylabel("5-Seed Daily Net Cost (CNY/day, lower is better ↓)")
     ax.set_title("Classical Control & Open-Source HiGHS MILP Solvers (5 Seeds)")
@@ -589,7 +589,7 @@ def render_g_solvers():
 
 
 # ---------------------------------------------------------------------------
-# 8. Fix G3 RL Comparison (No legend numbers, cropped y >= 220, full V2->V5 DRL progression)
+# 8. DRL Algorithmic Progression (Fixed-Budget vs Val-Tuned vs MILP-Guided)
 # ---------------------------------------------------------------------------
 def render_g3_rl():
     rep = json.loads((RES_DIR / "g3_rl" / "report.json").read_text(encoding="utf-8"))
@@ -607,16 +607,16 @@ def render_g3_rl():
         ("ShieldedSAC\n(500ep)", abs(rep["ShieldedWarmSAC (Imp-6)"]["reward_mean"]), rep["ShieldedWarmSAC (Imp-6)"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("TD3\n(500ep)", abs(rep["TD3"]["reward_mean"]), rep["TD3"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
         ("QR-DQN\n(500ep)", abs(rep["QR-DQN"]["reward_mean"]), rep["QR-DQN"]["reward_std"], C_SLATE, "Fixed 500-Ep"),
-        ("ShieldedSAC\n(V3 HPO)", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "V3 HPO + Escape"),
-        ("GRU-IQN\n(V3 HPO)", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "V3 HPO + Escape"),
-        ("TD3\n(V3 HPO)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
-         v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_NAVY, "V3 HPO + Escape"),
-        ("Reserve-TD3\n(V5)", abs(v5_rl["reserve_guided_td3_unseen_10_14_agg"]["mean"]),
-         v5_rl["reserve_guided_td3_unseen_10_14_agg"]["std"], C_TEAL, "V4/V5 MILP-Guided"),
-        ("Guided-TD3\n(V4)", abs(v4_rl["unseen_10_14_agg"]["mean"]),
-         v4_rl["unseen_10_14_agg"]["std"], C_TEAL, "V4/V5 MILP-Guided"),
+        ("ShieldedSAC\n(Val-Tuned)", abs(v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["ShieldedWarmSAC (Imp-6)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
+        ("GRU-IQN\n(Val-Tuned)", abs(v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["GRU-IQN (Imp-17b)"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
+        ("TD3\n(Val-Tuned)", abs(v3_rl["TD3"]["unseen_test_10_14"]["reward_mean"]),
+         v3_rl["TD3"]["unseen_test_10_14"]["reward_std"], C_NAVY, "Val-Tuned + Escape"),
+        ("Reserve-TD3\n(Soft-Gated)", abs(v5_rl["reserve_guided_td3_unseen_10_14_agg"]["mean"]),
+         v5_rl["reserve_guided_td3_unseen_10_14_agg"]["std"], C_TEAL, "MILP-Guided TD3"),
+        ("Guided-TD3\n(TD3+BC)", abs(v4_rl["unseen_10_14_agg"]["mean"]),
+         v4_rl["unseen_10_14_agg"]["std"], C_TEAL, "MILP-Guided TD3"),
     ]
     xb = np.arange(len(bars))
     seen_grp = set()
@@ -636,7 +636,7 @@ def render_g3_rl():
     ax1.set_xticklabels([b[0] for b in bars], rotation=24, ha="right", fontsize=7.2)
     ax1.set_ylim(210, 448)
     ax1.set_ylabel("Daily Net Operating Cost (CNY/day ↓)")
-    ax1.set_title("DRL Progression Across Generations (V2 → V5)")
+    ax1.set_title("DRL Algorithmic Progression (Unseen Cost Comparison)")
     ax1.legend(loc="upper right", fontsize=6.9, ncol=2)
     _clean_grid(ax1, "y")
     _panel_tag(ax1, "a", x=-0.10, y=1.06)
@@ -732,8 +732,8 @@ def render_pareto_and_stages():
     fig.subplots_adjust(wspace=0.28, left=0.25, right=0.97, top=0.86, bottom=0.15)
 
     stages = rep["staged_merge"]
-    items = [(k, abs(stages[k]["reward_mean"]), stages[k]["reward_std"]) for k in stages]
-    items.append(("S6: B2+B3+T3+CausalAGC(V5)", abs(v5p["s6_mean_reward"]), v5p["s6_std_reward"]))
+    items = [(k.replace("(Imp-4)", "").replace("(Imp-6)", ""), abs(stages[k]["reward_mean"]), stages[k]["reward_std"]) for k in stages]
+    items.append(("S6: B2+B3+T3+CausalAGC+DynShield", abs(v5p["s6_mean_reward"]), v5p["s6_std_reward"]))
 
     yp = np.arange(len(items))
     for i, (nm, m, sd) in enumerate(items):
@@ -744,22 +744,22 @@ def render_pareto_and_stages():
     ax1.set_yticks(yp); ax1.set_yticklabels([it[0] for it in items], fontsize=7.6)
     ax1.set_xlim(220, 520)
     ax1.set_xlabel("5-Seed Daily Net Cost (CNY/day ↓)")
-    ax1.set_title("Staged Integration Progression (S0 → S6)")
+    ax1.set_title("Staged Module Integration Progression (S0 → S6)")
     _clean_grid(ax1, "x")
     _panel_tag(ax1, "a", x=-0.42, y=1.06)
 
     pf = rep["pareto_frontier"]
-    for pname, col, fmt in [("DP-MPC", C_NAVY, "o-"), ("Rolling-MILP (Imp-4)", C_AMBER, "^--")]:
+    for pname, disp_lbl, col, fmt in [("DP-MPC", "DP-MPC", C_NAVY, "o-"), ("Rolling-MILP (Imp-4)", "Rolling-MILP", C_AMBER, "^--")]:
         if pname not in pf:
             continue
         pts = sorted(pf[pname], key=lambda r: (r["soh_loss_pct"], r["net_op_cost"]))
         xs = [r["soh_loss_pct"] * 100.0 for r in pts]
         ys = [r["net_op_cost"] for r in pts]
-        ax2.plot(xs, ys, fmt, color=col, lw=2.0, ms=6.6, label=pname)
+        ax2.plot(xs, ys, fmt, color=col, lw=2.0, ms=6.6, label=disp_lbl)
     v5_pts = sorted(v5p["causal_agc_pareto"], key=lambda r: (r["soh_loss_pct"], r["net_op_cost"]))
     ax2.plot([r["soh_loss_pct"] * 100.0 for r in v5_pts],
              [r["net_op_cost"] for r in v5_pts],
-             "D-", color=C_TEAL, lw=2.2, ms=6.8, label="CausalAGC+DynShield (V5)")
+             "D-", color=C_TEAL, lw=2.2, ms=6.8, label="CausalAGC+DynShield")
     rule_pt = pf["Rule"][0]
     ax2.text(0.98, 0.96,
              f"Rule (outside right):\nSOH loss = {rule_pt['soh_loss_pct']*100:.2f}×1e-2 %, Cost = {rule_pt['net_op_cost']:.1f}",
@@ -804,13 +804,13 @@ def render_v5_breakthrough():
     items = [
         ("ReserveMax-MILP (StaticTube)", abs(st_t["mean_reward"]), st_t["std_reward"], C_SLATE, "Causal"),
         ("Rolling-MILP (H=8)", abs(r8_t["mean_reward"]), r8_t["std_reward"], C_SLATE, "Causal"),
-        ("Guided-TD3 (Imp-20)", 263.665, 44.172, C_NAVY, "Causal"),
-        ("Reserve-Guided-TD3 (Imp-26b)", abs(rl_t["mean"]), rl_t["std"], C_NAVY, "Causal"),
-        ("ReserveMax+DynShield (Imp-27a)", abs(dy_t["mean_reward"]), dy_t["std_reward"], C_TEAL, "Causal"),
-        ("TD3 (V3 HPO)", 250.490, 63.806, C_CORAL, "Causal"),
-        ("CausalAGC+DynShield (Imp-27b)", abs(ag_t["mean_reward"]), ag_t["std_reward"], C_TEAL, "Causal"),
+        ("Guided-TD3", 263.665, 44.172, C_NAVY, "Causal"),
+        ("Reserve-Guided-TD3", abs(rl_t["mean"]), rl_t["std"], C_NAVY, "Causal"),
+        ("ReserveMax+DynShield", abs(dy_t["mean_reward"]), dy_t["std_reward"], C_TEAL, "Causal"),
+        ("TD3 (Val-Tuned)", 250.490, 63.806, C_CORAL, "Causal"),
+        ("CausalAGC+DynShield", abs(ag_t["mean_reward"]), ag_t["std_reward"], C_TEAL, "Causal"),
         ("Oracle-MILP (H=8, Upper)", 228.010, 26.860, C_AMBER, "Omniscient"),
-        ("TrueExactCeiling (Imp-26)", abs(ceil_t["mean_reward"]), ceil_t["std_reward"], "#0f172a", "Omniscient"),
+        ("TrueExactCeiling", abs(ceil_t["mean_reward"]), ceil_t["std_reward"], "#0f172a", "Omniscient"),
     ]
     yp = np.arange(len(items))
     ceil_val = abs(ceil_t["mean_reward"])
@@ -1190,7 +1190,7 @@ def render_multiday_30d():
         ax1.plot(days, cum_cost, color=col, ls=ls, lw=2.1, label=lbl)
     ax1.set_xlabel("Day of Month (30-Day Static Baseline)")
     ax1.set_ylabel("30-Day Cumulative Cost (×10³ CNY ↓)")
-    ax1.set_title("V1/V2 Static 30-Day Attribution (Health vs Box)")
+    ax1.set_title("Static-Plant 30-Day Attribution (Health vs Box)")
     ax1.legend(loc="upper left", fontsize=7.5)
     _clean_grid(ax1, "both")
     _panel_tag(ax1, "a", x=-0.12, y=1.06)
@@ -1200,23 +1200,23 @@ def render_multiday_30d():
     for k, lbl, col, ls in [
         ("Rule", "Rule (B5)", C_SLATE, ":"),
         ("Rolling-MILP", "Rolling-MILP (B5)", C_AMBER, "--"),
-        ("CausalAGC+DynShield", "CausalAGC+DynShield (V5)", C_TEAL, "-"),
+        ("CausalAGC+DynShield", "CausalAGC+DynShield (B5)", C_TEAL, "-"),
     ]:
         soh_pct = v5_30[k]["soh_curve_pct"]
         ax2.plot(days, soh_pct, color=col, ls=ls, lw=2.2, label=lbl)
     r0_c = v5_30["CausalAGC+DynShield"]["r0_curve_mohm"]
-    ax2_r.plot(days, r0_c, color=C_CORAL, ls="-.", lw=1.4, alpha=0.82, label="V5 Fleet Mean R₀ (mΩ, right)")
+    ax2_r.plot(days, r0_c, color=C_CORAL, ls="-.", lw=1.4, alpha=0.82, label="CausalAGC Mean R₀ (mΩ, right)")
     ax2.set_ylim(94.10, 95.06)
     ax2_r.set_ylim(49.0, 58.0)
     ax2.set_xlabel("Day of Month (30-Day Full B5 Dynamic Twin)")
     ax2.set_ylabel("Fleet Mean SOH (%, higher is better ↑)")
     ax2_r.set_ylabel("Growing Ohmic Resistance R₀ (mΩ)", color=C_CORAL)
-    ax2.set_title("V5 Full B5 30-Day SOH Preservation & Cumulative Return")
+    ax2.set_title("Full B5 Dynamic Twin: 30-Day SOH Preservation & Return")
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax2_r.get_legend_handles_labels()
     ax2.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=7.0)
     ax2.text(0.98, 0.67,
-             "30d Return & SOH Loss:\nRule: -17,771 (0.801%)\nRolling-MILP: -16,416 (0.709%)\nCausalAGC V5: -16,181 (0.697%)",
+             "30d Return & SOH Loss:\nRule: -17,771 (0.801%)\nRolling-MILP: -16,416 (0.709%)\nCausalAGC+Dyn: -16,181 (0.697%)",
              transform=ax2.transAxes, ha="right", va="top", fontsize=6.9,
              bbox=dict(boxstyle="round,pad=0.25", fc="white", ec=C_TEAL, lw=0.8, alpha=0.92))
     _clean_grid(ax2, "both")
@@ -1241,7 +1241,7 @@ def render_v4_socp_gnn():
     cl = v4f["imp21_socp_opf"]["closed_loop_5seed"]
     ax1_r = ax1.twinx()
     ax1_r.spines["top"].set_visible(False)
-    labels_a = ["LinDistFlow\n(Lossless MILP)", "DistFlow SOCP-OPF\n(Imp-21 Exact Losses)"]
+    labels_a = ["LinDistFlow\n(Lossless MILP)", "DistFlow SOCP-OPF\n(Exact Branch Losses)"]
     errs_milli = [socp["lin_vs_ac_max_err_pu"] * 1000.0, socp["socp_vs_ac_max_err_pu"] * 1000.0]
     losses_kw = [0.0, cl["mean_end_p_loss_kw"]]
     xb = np.arange(2); w = 0.34
@@ -1257,13 +1257,13 @@ def render_v4_socp_gnn():
     ax1.set_ylim(0, 3.6); ax1_r.set_ylim(0, 62.0)
     ax1.set_ylabel("AC Sweep Voltage Discrepancy (×10⁻³ p.u. ↓)", color=C_CORAL)
     ax1_r.set_ylabel("Closed-Loop Feeder Losses Modeled (kW)", color=C_NAVY)
-    ax1.set_title("Imp-21: Branch-Flow SOCP-OPF vs AC Power Flow")
+    ax1.set_title("Branch-Flow SOCP-OPF vs Exact AC Power Flow")
     h1, l1 = ax1.get_legend_handles_labels(); h2, l2 = ax1_r.get_legend_handles_labels()
     ax1.legend(h1 + h2, l1 + l2, loc="upper left", fontsize=7.2)
     _clean_grid(ax1, "y")
     _panel_tag(ax1, "a", x=-0.12, y=1.06)
 
-    # Panel b: Imp-23b Multi-Zone Coordination & Feeder Tie-Switch Reconfiguration (15 runs)
+    # Panel b: Multi-Zone Coordination & Feeder Tie-Switch Reconfiguration (15 runs)
     m15 = v4m["imp23b_15runs"]
     items_b = [
         ("CTDE-MAPPO\n(Nominal Radial)", abs(m15["ctde_mappo_mean"]), m15["ctde_mappo_std"], C_NAVY),
@@ -1283,7 +1283,7 @@ def render_v4_socp_gnn():
     ax2.set_xticks(xb2); ax2.set_xticklabels([it[0] for it in items_b], fontsize=8.0)
     ax2.set_ylim(310, 520)
     ax2.set_ylabel("15-Run Daily Net Operating Cost (CNY/day ↓)")
-    ax2.set_title("Imp-23b: Topology-Aware GNN-MAPPO (3 Stations)")
+    ax2.set_title("Topology-Aware GNN-MAPPO (3 Stations)")
     _clean_grid(ax2, "y")
     _panel_tag(ax2, "b", x=-0.12, y=1.06)
 
