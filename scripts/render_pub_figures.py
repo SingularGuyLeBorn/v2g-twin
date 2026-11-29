@@ -31,6 +31,7 @@ from scripts.figures import (  # noqa: E402
     render_solvers,
     render_traffic,
     render_transfer,
+    render_training_curves,
 )
 from scripts.figures.common import RES_DIR, _apply_pub_style  # noqa: E402
 
@@ -51,6 +52,7 @@ def main():
     render_guided_rl()
     render_frontier()
     render_hpo_rl()
+    render_training_curves()
     render_mechanisms()
     render_mamba_seq()
     render_solvers()

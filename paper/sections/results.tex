@@ -523,6 +523,29 @@ multi-configuration validation sensitivity (right).}
 \label{fig:convergence_ea}
 \end{figure}
 
+Figure~\ref{fig:training_curves} contrasts the \emph{training-process} dynamics
+across algorithm families. Among DRL families (panel~a), \texttt{TD3} and
+\texttt{GRU-IQN} climb fastest and stabilize near $-\num{250}$ to $-\num{270}$
+yuan/day, whereas \texttt{PPO} plateaus early at $\approx-\num{400}$ and
+\texttt{QR-DQN} exhibits late-stage instability; shaded bands (3 seeds) show
+\texttt{ShieldedWarmSAC} has the tightest inter-seed spread. Evolutionary
+searches (panel~b) improve monotonically by construction: covariance adaptation
+(\texttt{CMA-ES}, \texttt{SA-CMA-ES}) overtakes population-based \texttt{PSO}/\texttt{GA}/\texttt{DE}
+within $\approx$200 evaluations, while \texttt{SA} escapes its initial basin only after
+a long plateau. Mathematical-programming solvers have no iterative training
+curve and are instead compared on solution quality and wall-clock cost
+(Fig.~\ref{fig:solvers}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/training_curves.png}
+\caption{Training-process comparison across algorithm families.
+(a) DRL episode-reward curves (mean $\pm$ std over 3 seeds);
+(b) evolutionary best-so-far reward vs fitness evaluations (log scale);
+(c) \texttt{NSGA-III} 3-objective Pareto front (color: voltage deviation).}
+\label{fig:training_curves}
+\end{figure}
+
 Figure~\ref{fig:mechanisms} summarizes the physical, operational, and scaling
 module mechanisms:
 \begin{itemize}
