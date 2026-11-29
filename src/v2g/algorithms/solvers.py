@@ -66,6 +66,7 @@ class _SolverTimingMixin:
     """记录每步真实的墙钟求解耗时、incumbent 次数、移位热启动计划与安全退避次数。"""
 
     def _init_timing(self, time_limit_s: Optional[float] = None):
+        """初始化墙钟计时统计（次数/总和/峰值/超时计数）。"""
         self.time_limit_s = float(time_limit_s) if time_limit_s is not None else None
         self.solve_times_ms: List[float] = []
         self.incumbent_count: int = 0
@@ -74,6 +75,7 @@ class _SolverTimingMixin:
         self.last_plan_k: int = -1
 
     def reset_timing(self) -> None:
+        """清零计时统计。"""
         self.solve_times_ms.clear()
         self.incumbent_count = 0
         self.fallback_count = 0
@@ -81,6 +83,7 @@ class _SolverTimingMixin:
         self.last_plan_k = -1
 
     def timing_summary(self) -> Dict[str, float]:
+        """返回 {mean_ms, max_ms, n_calls, n_timeouts} 汇总。"""
         arr = np.asarray(self.solve_times_ms, dtype=float) if self.solve_times_ms else np.zeros(1, dtype=float)
         return {
             "steps_measured": int(len(self.solve_times_ms)),
@@ -176,6 +179,7 @@ def _solve_rolling_milp(
     rows_a, rows_l, rows_u = [], [], []
 
     def add_row(entries, l_val, u_val):
+        """向约束矩阵追加一行线性约束（稀疏三元组累积）。"""
         row = np.zeros(n_vars, dtype=float)
         for col, coef in entries:
             row[col] = coef
@@ -250,6 +254,7 @@ class StandardMILPPolicy:
     def __init__(self, day, horizon: int = 8, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None,
                  max_reserve_bw_kw: Optional[float] = None):
+        """全天 96 步一次性 MILP 的参数：时域、场景数、求解时间上限。"""
         self.day = day
         self.horizon = int(horizon)
         self.params = params or BatteryParams()
@@ -259,6 +264,7 @@ class StandardMILPPolicy:
         )
 
     def act(self, obs) -> Action:
+        """首步求解全天 MILP 并缓存计划，后续步直接读缓存（开环基线）。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -351,6 +357,7 @@ class RollingMILPPolicy(_SolverTimingMixin):
     def __init__(self, day, horizon: int = 12, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None, time_limit_s: Optional[float] = None,
                  max_reserve_bw_kw: Optional[float] = None):
+        """滚动 MILP 参数：时域 horizon、求解限时与热启动开关。"""
         self.day = day
         self.horizon = int(horizon)
         self.params = params or BatteryParams()
@@ -359,12 +366,14 @@ class RollingMILPPolicy(_SolverTimingMixin):
         self._init_timing(time_limit_s=time_limit_s)
 
     def _step_from_obs(self, obs) -> int:
+        """从观测时间编码反解当前步号。"""
         sin_t = float(obs[ObsIndex.TIME_SIN])
         cos_t = float(obs[ObsIndex.TIME_COS])
         angle = math.atan2(sin_t, cos_t) % (2.0 * math.pi)
         return int(round(angle * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
 
     def act(self, obs) -> Action:
+        """每步以最新观测重建并求解 horizon 步 MILP，只执行第一个动作。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -419,6 +428,7 @@ class OracleMILPPolicy:
 
     def __init__(self, day, fleet=None, grid=None, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None):
+        """全知 MILP：可见未来真实 AGC/电价的理论上界基线。"""
         self.day = day
         self.fleet = fleet
         self.grid = grid
@@ -426,6 +436,7 @@ class OracleMILPPolicy:
         self.aging = aging or AgingParams()
 
     def act(self, obs) -> Action:
+        """用未来真值求解（非因果，仅作对照上界，不得用于在线）。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -545,6 +556,7 @@ class ExactPerEVOracleMILP:
 
     def __init__(self, day, fleet, grid=None, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None):
+        """逐车精确 MILP 的规模与限时参数。"""
         self.day = day
         self.fleet = list(fleet)
         self.grid = grid
@@ -553,6 +565,7 @@ class ExactPerEVOracleMILP:
         self._plan = self._solve_global()
 
     def _solve_global(self):
+        """对全部在站车辆建联合 MILP 并求解。"""
         T = STEPS_PER_DAY
         eta_c, eta_d = self.params.eta_c, self.params.eta_d
         c_deg_mid = self.aging.v_loss_yuan_per_pct * self.aging.k_mid
@@ -653,6 +666,7 @@ class ExactPerEVOracleMILP:
         return plan
 
     def act(self, obs) -> Action:
+        """逐车精确求解并直接返回每车功率（绕过聚合近似）。"""
         sin_t, cos_t = float(obs[ObsIndex.TIME_SIN]), float(obs[ObsIndex.TIME_COS])
         k = int(round((math.atan2(sin_t, cos_t) % (2.0 * math.pi)) * STEPS_PER_DAY / (2.0 * math.pi))) % STEPS_PER_DAY
         return self._plan[k]
@@ -673,6 +687,7 @@ class ScenarioTreeDROMILPPolicy(_SolverTimingMixin):
                  seed: int = 0, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None,
                  time_limit_s: Optional[float] = None):
+        """分布鲁棒 MILP：场景树规模、Wasserstein 半径与限时。"""
         self.day = day
         self.horizon = int(horizon)
         self.n_scenarios = int(n_scenarios)
@@ -686,6 +701,7 @@ class ScenarioTreeDROMILPPolicy(_SolverTimingMixin):
         self.agc_scen = np.clip(self.day.agc[None, :] + rng.normal(0.0, 0.18, size=(self.n_scenarios, STEPS_PER_DAY)), -1.0, 1.0)
 
     def act(self, obs) -> Action:
+        """对场景树求分布鲁棒 MILP，取第一阶段动作执行。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -828,6 +844,7 @@ class SOCPRollingMILPPolicy(RollingMILPPolicy):
     def __init__(self, day, grid=None, zone_buses=(6, 18, 30), horizon: int = 12,
                  q_max_kvar: float = 40.0, params: Optional[BatteryParams] = None,
                  aging: Optional[AgingParams] = None, time_limit_s: Optional[float] = None):
+        """SOCP-OPF 耦合滚动 MILP 的参数。"""
         super().__init__(day=day, horizon=horizon, params=params, aging=aging, time_limit_s=time_limit_s)
         self.grid = grid
         self.zone_indices = [int(b) - 1 for b in zone_buses]
@@ -835,6 +852,7 @@ class SOCPRollingMILPPolicy(RollingMILPPolicy):
         self.last_socp = None
 
     def act(self, obs) -> Action:
+        """MILP 出功率计划后用 SOCP 校验/修正无功与电压。"""
         nom = super().act(obs)
         if self.grid is None:
             return nom
@@ -891,6 +909,7 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
         time_limit_s: Optional[float] = None,
         max_reserve_bw_kw: Optional[float] = None,
     ):
+        """备用最大化 MILP：缺口门控过充抑制与缓冲参数。"""
         super().__init__(day=day, horizon=horizon, params=params, aging=aging,
                          time_limit_s=time_limit_s, max_reserve_bw_kw=max_reserve_bw_kw)
         self.overcharge_penalty = float(overcharge_penalty)
@@ -899,6 +918,7 @@ class ReserveMaxMILPPolicy(RollingMILPPolicy):
         self.hi_soc_weight = float(hi_soc_weight)
 
     def act(self, obs) -> Action:
+        """在零缺口约束下最大化备用申报收益的滚动 MILP。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -953,14 +973,17 @@ class CausalAGCPredictor:
     """纯因果在线 AR(p) 岭回归 AGC 单步外推预测器（严禁窥视当步或未来真值）。"""
 
     def __init__(self, order: int = 4, ridge: float = 1e-2):
+        """因果 AR(4) 岭回归预测器：只用历史实测 AGC，严禁未来信息。"""
         self.order = max(1, int(order))
         self.ridge = float(ridge)
         self.hist = []
 
     def reset(self) -> None:
+        """清空历史窗口（新 episode 调用）。"""
         self.hist.clear()
 
     def observe(self, agc_prev: float) -> None:
+        """登记一步实测 AGC 并按需在线更新岭回归系数。"""
         self.hist.append(float(agc_prev))
 
     def recent_window(self, size: int = 4) -> np.ndarray:
@@ -972,6 +995,7 @@ class CausalAGCPredictor:
         return out
 
     def predict_one(self) -> float:
+        """外推下一步 AGC 期望（样本不足时返回 0 先验）。"""
         n = len(self.hist)
         if n <= 1:
             return 0.0
@@ -1012,6 +1036,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
         time_limit_s: Optional[float] = None,
         max_reserve_bw_kw: Optional[float] = None,
     ):
+        """因果 AGC 反演 + 备用最大化 + 动态护盾的组合策略参数。"""
         super().__init__(
             day=day,
             horizon=horizon,
@@ -1030,6 +1055,7 @@ class CausalAGCReserveMaxMILPPolicy(ReserveMaxMILPPolicy):
         self._last_k = 999
 
     def act(self, obs) -> Action:
+        """先外推 AGC，再把期望净功率解析并入 MILP 目标求解。"""
         k = self._step_from_obs(obs)
         if k <= self._last_k:
             self.agc_pred.reset()
@@ -1089,12 +1115,14 @@ class ExactTrajectoryCeilingSolver:
     """
 
     def __init__(self, n_ev: int = 20, n_passes: int = 2, n_grid: int = 7, step_stride: int = 1):
+        """物理天花板求解器：真实 env 上的坐标精化轮数与种子。"""
         self.n_ev = int(n_ev)
         self.n_passes = int(n_passes)
         self.n_grid = int(n_grid)
         self.step_stride = max(1, int(step_stride))
 
     def solve(self, seed: int) -> dict:
+        """从多个起点在真实环境轨迹上做由后向前坐标精化，逼近全知上限。"""
         from ..problem.env import V2GEnv
         from ..problem.rollout import run_episode
 
@@ -1119,6 +1147,7 @@ class ExactTrajectoryCeilingSolver:
         ev_shared = V2GEnv(seed=seed, n_ev=self.n_ev)
 
         def _eval_from(snap_env, start_idx: int, acts):
+            """从第 k 步起回放候选动作序列并返回真实累计收益。"""
             ev_loc = snap_env
             done = False
             idx = start_idx
@@ -1191,6 +1220,7 @@ class ExactTrajectoryCeilingSolver:
         }
 
     def evaluate_seeds(self, seeds, max_workers: int = 1) -> dict:
+        """多种子评估并返回均值/标准差。"""
         seed_list = [int(s) for s in seeds]
         if max_workers > 1 and len(seed_list) > 1:
             from concurrent.futures import ProcessPoolExecutor
@@ -1230,6 +1260,7 @@ class WallClockTimedPolicy:
         fallback_mode: str = "shifted",
         sync_inner_limit: bool = True,
     ):
+        """墙钟限时包装器：内层策略 + 截止毫秒 + 超时回退策略。"""
         self.inner = inner_policy
         self.deadline_ms = float(deadline_ms) if deadline_ms is not None else None
         self.fallback_mode = str(fallback_mode)
@@ -1244,6 +1275,7 @@ class WallClockTimedPolicy:
 
     def act(self, obs) -> Action:
         # 先保存上一拍残留的多步规划，避免本步超时写坏 last_plan 之前先取好移位备用解
+        """计时调用内层策略；超时则切换移位热启动/回退动作，保证硬实时。"""
         prev_plan = list(getattr(self.inner, "last_plan", []))
         prev_k = int(getattr(self.inner, "last_plan_k", -1))
 
@@ -1275,6 +1307,7 @@ class WallClockTimedPolicy:
         return act
 
     def budget_summary(self) -> Dict[str, float]:
+        """返回超时次数、命中率等预算统计。"""
         arr = np.asarray(self.step_wall_ms, dtype=float) if self.step_wall_ms else np.zeros(1, dtype=float)
         inner_inc = int(getattr(self.inner, "incumbent_count", 0))
         inner_fb = int(getattr(self.inner, "fallback_count", 0))

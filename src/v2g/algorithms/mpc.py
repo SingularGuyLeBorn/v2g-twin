@@ -32,12 +32,14 @@ class MPCPolicy:
         self.terminal_penalty = 100.0
 
     def _step_from_obs(self, obs) -> int:
+        """从观测的 sin/cos 时间编码反解当前步号（策略不直接读环境时钟）。"""
         sin_t = float(obs[ObsIndex.TIME_SIN])
         cos_t = float(obs[ObsIndex.TIME_COS])
         angle = math.atan2(sin_t, cos_t) % (2.0 * math.pi)
         return int(round(angle * 96.0 / (2.0 * math.pi))) % 96
 
     def _forecast(self, k: int, price_buy, price_sell):
+        """取未来 horizon 步的公开电价；越过日末用最后值平推。"""
         idx = min(k + self.horizon, 96)
         n = idx - k
         buy = np.full(self.horizon, price_buy[-1])
@@ -77,6 +79,8 @@ class MPCPolicy:
         power = np.linspace(lo, hi, self.n_power)
         buy, sell = self._forecast(k, self.day.price_buy, self.day.price_sell)
 
+        # 后向值迭代：V_H(E) = 终端缺口罚；V_j(E) = min_p [ 当步成本 + V_{j+1}(E+p·dt) ]
+        # 当步成本 = 购/售电费用 + 边际老化价 × 吞吐
         value = self.terminal_penalty * np.maximum(0.0, e_target - grid)
         choices = np.zeros((self.horizon, self.n_energy), dtype=int)
         for j in range(self.horizon - 1, -1, -1):
@@ -92,6 +96,7 @@ class MPCPolicy:
             choices[j] = np.argmin(total, axis=1)
             value = np.min(total, axis=1)
 
+        # 前向回放 DP 决策链，取第一步功率作为本步动作（MPC 滚动含义所在）
         energy = e_now
         first = float(lo)
         for j in range(self.horizon):

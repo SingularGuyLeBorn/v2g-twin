@@ -23,8 +23,10 @@ _DISCRETE_U = np.array([
 
 
 class QRDQNNet(nn.Module):
+    """分位数 Q 网络：每个离散动作输出 N 个回报分位数。"""
     def __init__(self, obs_dim: int = OBS_DIM, n_act: int = len(_DISCRETE_U),
                  n_quant: int = 16, hidden: int = 128):
+        """MLP + 分位数输出头。"""
         super().__init__()
         self.n_act = n_act
         self.n_quant = n_quant
@@ -35,6 +37,7 @@ class QRDQNNet(nn.Module):
         )
 
     def forward(self, obs):
+        """返回 (B, n_actions, N) 分位数张量。"""
         return self.net(obs).view(-1, self.n_act, self.n_quant)
 
 
@@ -42,6 +45,7 @@ def train_qrdqn(env: V2GEnv, episodes: int = 500, seed: int = 0,
                 device: str = "cuda", lr: float = 3e-4, batch: int = 256,
                 gamma: float = 0.99, update_every: int = 2,
                 reward_scale: float = 0.05) -> Tuple[ActorPolicyWrapper, List[float]]:
+    """QR-DQN 训练循环：离散功率-备用模板网格上的分位数回归。"""
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
@@ -111,6 +115,7 @@ def train_qrdqn(env: V2GEnv, episodes: int = 500, seed: int = 0,
         rewards_hist.append(ep_true_rew)
 
     def _act(raw_obs):
+        """贪心选分位数均值最大的模板并映射为连续动作。"""
         ot = torch.as_tensor(norm.normalize(raw_obs), dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():
             a_idx = int(qnet(ot).mean(dim=-1).argmax(dim=-1).item())

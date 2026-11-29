@@ -68,6 +68,7 @@ def summary_row(env: V2GEnv, policy_name: str, seed: int, n_ev: int,
              v_loss_mult: float, price_mult: float,
              train_s: float, runtime_s: float,
              soh_bias: float = 0.0, soh_noise: float = 0.0) -> dict:
+    """从环境账本汇总一行标准统计（收益/成本/缺口/电压等）。"""
     final_soh = [state.h for state in env.states]
     max_voltage_violation = max(
         max(0.0, env.grid.v_min - h["v_min"], h["v_max"] - env.grid.v_max)

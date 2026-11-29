@@ -16,7 +16,9 @@ from ..sac import ReplayBuffer, SACAgent
 from .common import ActorPolicyWrapper, RunningObsNorm, _to_action_continuous
 
 class DetActor(nn.Module):
+    """确定性 actor：tanh 输出 [-1,1]³。"""
     def __init__(self, obs_dim: int = OBS_DIM, act_dim: int = 3, hidden: int = 128):
+        """三层 MLP。"""
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(obs_dim, hidden), nn.ReLU(),
@@ -25,11 +27,14 @@ class DetActor(nn.Module):
         )
 
     def forward(self, obs):
+        """前向得确定性动作。"""
         return self.net(obs)
 
 
 class DetCritic(nn.Module):
+    """Q(s,a) 网络（TD3 用双份取最小抑制过估计）。"""
     def __init__(self, obs_dim: int = OBS_DIM, act_dim: int = 3, hidden: int = 128):
+        """拼接 (s,a) 的 MLP。"""
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(obs_dim + act_dim, hidden), nn.ReLU(),
@@ -38,6 +43,7 @@ class DetCritic(nn.Module):
         )
 
     def forward(self, obs, act):
+        """返回标量 Q 值。"""
         return self.net(torch.cat([obs, act], dim=-1)).squeeze(-1)
 
 
@@ -45,6 +51,7 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
                   device: str = "cuda", lr: float = 3e-4, batch: int = 256,
                   gamma: float = 0.99, tau: float = 0.005, update_every: int = 2,
                   reward_scale: float = 0.05) -> Tuple[ActorPolicyWrapper, List[float]]:
+    """TD3/DDPG 共用训练循环（is_td3 切换双 critic/延迟更新/目标平滑）。"""
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
@@ -126,6 +133,7 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
     name = "td3" if is_td3 else "ddpg"
 
     def _act(raw_obs):
+        """带探索噪声的动作（训练 rollout 用）。"""
         ot = torch.as_tensor(norm.normalize(raw_obs), dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():
             u = actor(ot).cpu().numpy().ravel()
@@ -135,10 +143,12 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
 
 
 def train_td3(env: V2GEnv, episodes: int = 500, seed: int = 0, device: str = "cuda"):
+    """TD3 入口：双 critic + 延迟 actor 更新 + 目标策略平滑。"""
     return _train_det_ac(env, is_td3=True, episodes=episodes, seed=seed, device=device)
 
 
 def train_ddpg(env: V2GEnv, episodes: int = 500, seed: int = 0, device: str = "cuda"):
+    """DDPG 入口：单 critic 的确定性策略梯度。"""
     return _train_det_ac(env, is_td3=False, episodes=episodes, seed=seed, device=device)
 
 

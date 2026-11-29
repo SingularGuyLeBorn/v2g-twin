@@ -21,25 +21,25 @@ from ..core.model import DT_H, STEPS_PER_DAY
 class DARTSchedule:
     """日前申报调度计划。"""
 
-    p_da_kw: np.ndarray
-    r_up_kw: np.ndarray
-    r_dn_kw: np.ndarray
-    risk_buffer_kw: float
+    p_da_kw: np.ndarray      # 日前申报的 96 步能量基线（kW）
+    r_up_kw: np.ndarray      # 日前申报的向上备用容量（kW）
+    r_dn_kw: np.ndarray      # 日前申报的向下备用容量（kW）
+    risk_buffer_kw: float    # Conformal 不确定度折算的风险缓冲（kW）
 
 
 @dataclass
 class DARTSettlement:
     """两级市场清算报告。"""
 
-    da_energy_cost: float
-    da_reserve_revenue: float
-    rt_imbalance_cost: float
-    reserve_clawback: float
-    aging_cost: float
-    departure_penalty: float
-    net_profit_yuan: float
-    mean_abs_imbalance_kw: float
-    imbalance_kwh: float
+    da_energy_cost: float        # 日前能量市场结算（元）
+    da_reserve_revenue: float    # 日前备用容量收入（元）
+    rt_imbalance_cost: float     # 实时偏差考核费用（元，超抽高罚/少发折价）
+    reserve_clawback: float      # 备用交付不足违约倒扣（元）
+    aging_cost: float            # 电池老化折旧（元）
+    departure_penalty: float     # 离站缺口罚款（元）
+    net_profit_yuan: float       # 净利润（元）
+    mean_abs_imbalance_kw: float # 平均绝对偏差功率（kW）
+    imbalance_kwh: float         # 累计偏差电量（kWh）
 
 
 class TwoStageElectricityMarket:
@@ -47,9 +47,9 @@ class TwoStageElectricityMarket:
 
     def __init__(
         self,
-        up_imbalance_mult: float = 1.65,
-        dn_imbalance_mult: float = 0.55,
-        reserve_clawback_mult: float = 1.50,
+        up_imbalance_mult: float = 1.65,     # 实时超抽惩罚倍率（相对日前价）
+        dn_imbalance_mult: float = 0.55,     # 少发折价系数（偏差电量的折价回收）
+        reserve_clawback_mult: float = 1.50, # 备用违约倒扣倍率
     ):
         self.up_imbalance_mult = float(up_imbalance_mult)
         self.dn_imbalance_mult = float(dn_imbalance_mult)

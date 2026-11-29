@@ -7,7 +7,11 @@ from ..core.model import Action
 
 
 def action_bounds(obs):
-    """读取环境给出的唯一控制区间；无车时返回 ``None``。"""
+    """读取环境给出的唯一控制区间；无车时返回 ``None``。
+
+    所有策略共用的第一原则：动作只在观测给出的 [LO, HI] 内取，
+    区间由环境的柔性包络 + 电网可行域交集算出（观测值除以过 100 kW）。
+    """
     if obs[ObsIndex.N_PRESENT] <= 0.0:
         return None
     lo = obs[ObsIndex.LO] * 100.0
@@ -84,6 +88,7 @@ class CEMPolicy:
         if hi <= lo:
             return Action(lo, 0.0, 0.0)
 
+        # tanh 输出 [-1,1]³：raw[0] 线性映射到功率区间，raw[1]/raw[2] 是备用比例
         raw = np.tanh(self.W @ np.asarray(obs, dtype=float) + self.b)
         base = lo + 0.5 * (raw[0] + 1.0) * (hi - lo)
         up = max(0.0, float(raw[1])) * (base - lo)

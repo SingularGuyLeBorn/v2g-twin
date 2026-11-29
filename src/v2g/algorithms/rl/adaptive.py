@@ -342,6 +342,7 @@ def train_rl_adaptive(
     d_buf = np.zeros(cap, dtype=np.float32)
     pos, size, eps, step_cnt = 0, 0, 0.80, 0
     def _det(ro):
+        """各算法通用的验证确定性动作闭包。"""
         ot = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():
             return _to_action_continuous(_DISCRETE_U[int(q_net(ot).mean(dim=-1).argmax(dim=-1).item())], ro)

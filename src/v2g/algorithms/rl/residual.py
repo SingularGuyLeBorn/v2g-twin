@@ -40,7 +40,9 @@ def train_residual_milp_ppo(
     base_pol = RollingMILPPolicy(env.day, horizon=6)
 
     class _ResActorCritic(nn.Module):
+        """残差 actor-critic：在 MILP 基线动作上学小幅度修正。"""
         def __init__(self):
+            """特征维度 = 观测 + MILP 基线动作。"""
             super().__init__()
             self.pi = nn.Sequential(
                 nn.Linear(OBS_DIM + 3, hidden_dim), nn.Tanh(),
@@ -69,6 +71,7 @@ def train_residual_milp_ppo(
     batch_s, batch_a, batch_lp, batch_adv, batch_ret = [], [], [], [], []
 
     def _feat(raw_obs, b_act: Action) -> np.ndarray:
+        """拼接观测与 MILP 基线动作作为残差策略输入。"""
         n_obs = norm.normalize(raw_obs)
         bounds = action_bounds(raw_obs)
         if bounds is None or bounds[1] <= bounds[0] + 1e-9:
@@ -83,6 +86,7 @@ def train_residual_milp_ppo(
         return np.concatenate([n_obs, b_feat]).astype(np.float32)
 
     def _det_act(raw_obs):
+        """确定性执行：MILP 基线 + 缩放残差。"""
         b_act = base_pol.act(raw_obs)
         ft = torch.as_tensor(_feat(raw_obs, b_act), dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():

@@ -16,7 +16,9 @@ from ..sac import ReplayBuffer, SACAgent
 from .common import ActorPolicyWrapper, RunningObsNorm, _to_action_continuous
 
 class PPOActorCritic(nn.Module):
+    """PPO 共享主干 + 独立 actor/critic 头。"""
     def __init__(self, obs_dim: int = OBS_DIM, act_dim: int = 3, hidden: int = 128):
+        """建共享 MLP 与两个输出头。"""
         super().__init__()
         self.pi_net = nn.Sequential(
             nn.Linear(obs_dim, hidden), nn.Tanh(),
@@ -31,12 +33,14 @@ class PPOActorCritic(nn.Module):
         )
 
     def get_dist(self, obs):
+        """返回当前观测下的动作高斯分布（采样/算 log-prob 用）。"""
         h = self.pi_net(obs)
         mean = torch.tanh(self.mu(h))
         std = torch.exp(torch.clamp(self.log_std, -3.0, 0.5))
         return torch.distributions.Normal(mean, std)
 
     def value(self, obs):
+        """状态价值 V(s)。"""
         return self.v_net(obs).squeeze(-1)
 
 
@@ -44,6 +48,7 @@ def train_ppo(env: V2GEnv, episodes: int = 500, seed: int = 0,
               device: str = "cuda", lr: float = 3e-4, gamma: float = 0.99,
               lam_gae: float = 0.95, clip_eps: float = 0.2,
               reward_scale: float = 0.02) -> Tuple[ActorPolicyWrapper, List[float]]:
+    """PPO 训练主循环：采样 → GAE → clipped surrogate 多轮更新。"""
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
@@ -114,6 +119,7 @@ def train_ppo(env: V2GEnv, episodes: int = 500, seed: int = 0,
             buf_s.clear(); buf_a.clear(); buf_lp.clear(); buf_ret.clear(); buf_adv.clear()
 
     def _act(raw_obs):
+        """采样动作并记录 log-prob（rollout 用）。"""
         ot = torch.as_tensor(norm.normalize(raw_obs), dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():
             u = torch.tanh(net.mu(net.pi_net(ot))).cpu().numpy().ravel()

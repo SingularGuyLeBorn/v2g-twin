@@ -29,6 +29,7 @@ class DistributedADMMPolicy:
 
     def __init__(self, day, zone_buses: Tuple[int, ...] = (6, 18, 30),
                  rho: float = 0.08, n_iters: int = 12, params: Optional[BatteryParams] = None):
+        """每区一个本地 DP 规划器 + 共识对偶变量初始化。"""
         self.day = day
         self.zone_buses = tuple(int(b) for b in zone_buses)
         self.rho = float(rho)
@@ -40,6 +41,7 @@ class DistributedADMMPolicy:
         self.lam = np.zeros(n_z, dtype=float)
 
     def act(self, obs) -> Action:
+        """各区在本地盒内按共识对偶变量调整功率，迭代 n_iters 轮后输出。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -144,6 +146,7 @@ class AsyncGossipADMMPolicy(DistributedADMMPolicy):
         seed: int = 0,
         params: Optional[BatteryParams] = None,
     ):
+        """在同步 ADMM 基础上加丢包率/陈旧延迟参数。"""
         super().__init__(day=day, zone_buses=zone_buses, rho=rho, n_iters=n_iters, params=params)
         self.drop_prob = float(np.clip(drop_prob, 0.0, 0.95))
         self.max_delay = max(0, int(max_delay))
@@ -153,6 +156,7 @@ class AsyncGossipADMMPolicy(DistributedADMMPolicy):
         self.msg_delivered = 0
 
     def act(self, obs) -> Action:
+        """ gossip 一轮：邻站交换对偶估计（按丢包概率随机缺席），本地再解 DP。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)

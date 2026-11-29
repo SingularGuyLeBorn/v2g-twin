@@ -27,6 +27,7 @@ class LinearControlPolicy:
     """与 CEM 同结构的线性控制策略：``raw = tanh(W @ obs + b)``。"""
 
     def __init__(self, name: str = "heuristic", obs_dim: int = OBS_DIM):
+        """初始化零向量参数；维数与观测一致。"""
         self.name = name
         self.obs_dim = int(obs_dim)
         self.n_param = 3 * self.obs_dim + 3
@@ -34,6 +35,7 @@ class LinearControlPolicy:
         self.b = np.zeros(3, dtype=float)
 
     def set_vector(self, vec: np.ndarray) -> None:
+        """把扁平参数向量写回 W/b（进化算法每代调用）。"""
         v = np.asarray(vec, dtype=float).ravel()
         if v.size != self.n_param:
             raise ValueError(f"参数维度不匹配: 期望 {self.n_param}, 实际 {v.size}")
@@ -41,9 +43,11 @@ class LinearControlPolicy:
         self.b = v[3 * self.obs_dim:]
 
     def get_vector(self) -> np.ndarray:
+        """导出扁平参数向量（交叉/变异的操作对象）。"""
         return np.concatenate([self.W.ravel(), self.b])
 
     def act(self, obs) -> Action:
+        """执行：tanh(W·obs+b) → 功率区间映射 + 备用比例。"""
         bounds = action_bounds(obs)
         if bounds is None:
             return Action(0.0, 0.0, 0.0)
@@ -81,6 +85,7 @@ def health_prior_vector(obs_dim: int = OBS_DIM) -> np.ndarray:
 
 def evaluate_vector(env: V2GEnv, policy: LinearControlPolicy, vec: np.ndarray,
                     seed: int) -> float:
+    """在给定种子下评估一个参数向量的日收益（进化适应度）。"""
     policy.set_vector(vec)
     obs = env.reset(seed=seed)
     total = 0.0
@@ -440,6 +445,7 @@ def _fast_nondominated_sort(objs: np.ndarray) -> List[List[int]]:
 
 
 def _crowding_distance(objs: np.ndarray, front: List[int]) -> Dict[int, float]:
+    """NSGA-II 拥挤度：目标空间相邻点距离和，维持 Pareto 前沿多样性。"""
     dist = {i: 0.0 for i in front}
     if len(front) <= 2:
         for i in front:
@@ -472,6 +478,7 @@ def train_nsga2_pareto(env: V2GEnv, seed: int = 0, pop_size: int = 32,
         pop[i] = rng.uniform(-1.5, 1.5, size=dim)
 
     def _eval_pop(arr):
+        """批量评估种群中每个个体的双目标（成本、老化）。"""
         objs, rews = [], []
         for v in arr:
             op, sl, rw = _evaluate_multiobj(env, policy, v, seed)
@@ -735,6 +742,7 @@ def train_nsga3_3obj(env: V2GEnv, seed: int = 0, pop_size: int = 36,
     ref_dirs = ref_dirs / ref_norms
 
     def _eval_3obj(arr):
+        """批量评估三目标（净成本、SOH 损失、电压偏移）。"""
         objs, rews = [], []
         for v in arr:
             policy.set_vector(v)

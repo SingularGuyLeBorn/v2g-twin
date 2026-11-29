@@ -17,6 +17,7 @@ from .algorithms.cem import train_cem  # noqa: E402
 
 
 def parse_args():
+    """CLI 参数解析（策略、种子、数据档位、输出目录）。"""
     parser = argparse.ArgumentParser(description="v2g-twin 最小闭环")
     parser.add_argument("--policy", choices=["rule", "cem"], default="rule")
     parser.add_argument("--seed", type=int, default=0)
@@ -31,6 +32,7 @@ def parse_args():
 
 
 def write_outputs(env, policy_name, runtime_s, out_dir: Path, train_s=0.0):
+    """把 summary/timeseries 写成 JSON 与 CSV。"""
     out_dir.mkdir(parents=True, exist_ok=True)
 
     final_soh = [s.h for s in env.states]
@@ -97,6 +99,7 @@ def write_outputs(env, policy_name, runtime_s, out_dir: Path, train_s=0.0):
 
 
 def main():
+    """命令行入口：建环境 → 跑一天 → 打印并落盘结果。"""
     args = parse_args()
     zones = tuple(int(x) for x in args.zones.split(",") if x.strip())
     env = V2GEnv(

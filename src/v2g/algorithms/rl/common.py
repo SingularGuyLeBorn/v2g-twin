@@ -17,12 +17,14 @@ class RunningObsNorm:
     """在线 Welford 观测均值/方差归一化器；评估阶段冻结统计量。"""
 
     def __init__(self, dim: int = OBS_DIM, clip: float = 5.0):
+        """初始化计数与一二阶矩累积量。"""
         self.mean = np.zeros(dim, dtype=np.float64)
         self.m2 = np.ones(dim, dtype=np.float64)
         self.count = 1.0
         self.clip = float(clip)
 
     def update(self, x: np.ndarray) -> None:
+        """用新观测递推更新均值/方差。"""
         arr = np.asarray(x, dtype=np.float64)
         self.count += 1.0
         delta = arr - self.mean
@@ -30,12 +32,14 @@ class RunningObsNorm:
         self.m2 += delta * (arr - self.mean)
 
     def normalize(self, x: np.ndarray) -> np.ndarray:
+        """按当前统计量标准化观测。"""
         std = np.sqrt(np.maximum(self.m2 / max(1.0, self.count), 1e-4))
         z = (np.asarray(x, dtype=np.float64) - self.mean) / std
         return np.clip(z, -self.clip, self.clip).astype(np.float32)
 
 
 def _to_action_continuous(u: np.ndarray, raw_obs) -> Action:
+    """[-1,1]³ 连续输出 → 环境控制区间内的 Action（base/up/dn）。"""
     bounds = action_bounds(raw_obs)
     if bounds is None:
         return Action(0.0, 0.0, 0.0)
@@ -63,14 +67,17 @@ def _action_to_u(action: Action, raw_obs) -> np.ndarray:
 
 
 class ActorPolicyWrapper:
+    """把任意推理函数包装成环境策略接口（name + act）。"""
     act_with_topology: Optional[Callable] = None  # GNN-MAPPO 拓扑感知入口（可选）
     """统一执行端包装器，兼容 ``run_episode``；动作计算基于原始观测边界，网络输入可经归一化。"""
 
     def __init__(self, name: str, act_fn):
+        """登记策略名与推理函数。"""
         self.name = name
         self._act_fn = act_fn
 
     def act(self, obs) -> Action:
+        """调用推理函数返回 Action。"""
         return self._act_fn(obs)
 
 
@@ -110,6 +117,7 @@ def _residual_to_action(base_act: Action, delta_u: np.ndarray, raw_obs, scale: f
 
 
 def _eval_rl_val(env: V2GEnv, act_fn, val_seeds=(100, 101)) -> float:
+    """在验证种子集上跑确定性策略，返回平均收益（HPO 打分用）。"""
     tot = 0.0
     for vs in val_seeds:
         o = env.reset(seed=int(vs))

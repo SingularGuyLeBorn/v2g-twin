@@ -20,20 +20,29 @@ import numpy as np
 
 @dataclass(frozen=True)
 class PlateauEscapeConfig:
-    min_steps: int = 80
-    max_steps: int = 2000
-    eval_every: int = 40
-    patience_1: int = 3
-    patience_2: int = 3
-    min_delta: float = 1.5
-    max_escapes: int = 2
-    ema_alpha: float = 0.55
-    maximize: bool = True
+    """平台期逃逸收敛监控的配置。
+
+    两阶段判定：连续 ``patience_1`` 个评估窗无显著改进（> ``min_delta``）判入
+    平台期，触发一次"逃逸"（学习率/探索扰动重启）；逃逸 ``max_escapes`` 次后
+    再无改进即收敛停机。用 EMA 平滑分数防抖。
+    """
+
+    min_steps: int = 80        # 至少训练这么多步才允许判定收敛
+    max_steps: int = 2000      # 步数硬上限
+    eval_every: int = 40       # 每隔多少步在验证集上打分一次
+    patience_1: int = 3        # 第一阶段：连续几个窗口无改进判入平台期
+    patience_2: int = 3        # 第二阶段：逃逸后连续几个窗口无改进判收敛
+    min_delta: float = 1.5     # 显著改进的最小幅度
+    max_escapes: int = 2       # 最多逃逸次数
+    ema_alpha: float = 0.55    # 分数 EMA 平滑系数
+    maximize: bool = True      # True=分数越大越好（收益），False=越小越好（误差）
 
 
 @dataclass
 class ConvergenceDecision:
-    action: str  # "continue" | "escape" | "stop"
+    """一次验证评估后的收敛裁决。"""
+
+    action: str  # "continue" 继续训练 | "escape" 触发逃逸扰动 | "stop" 收敛停机
     is_best: bool
     score: float
     ema_score: float

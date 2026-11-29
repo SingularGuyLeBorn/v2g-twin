@@ -80,6 +80,7 @@ def train_ctde_mappo(
         opt.zero_grad(); loss.backward(); opt.step()
 
     def _det_act(raw_obs):
+        """CTDE 执行：各智能体只用局部观测的确定性动作。"""
         no = norm.normalize(raw_obs)
         us = []
         with torch.no_grad():

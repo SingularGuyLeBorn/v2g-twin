@@ -130,6 +130,7 @@ def train_guided_td3_iql(
     pos, on_size, step_cnt = 0, 0, 0
 
     def _det(ro):
+        """验证用确定性动作。"""
         ot = torch.as_tensor(norm.normalize(ro), dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():
             return _to_action_continuous(np.clip(actor(ot).cpu().numpy().ravel(), -1.0, 1.0), ro)
@@ -256,11 +257,14 @@ def train_reserve_guided_td3(
     norm = RunningObsNorm(OBS_DIM)
 
     class _CausalAugment:
+        """因果特征增广：拼接 AGC 历史统计，不泄漏未来。"""
         def __init__(self):
+            """记忆窗口长度初始化。"""
             self.pred = CausalAGCPredictor(order=4, ridge=1e-2)
             self.last_k = 999
 
         def encode(self, raw_obs, norm_obs: np.ndarray) -> np.ndarray:
+            """编码当前观测 + AGC 记忆为增广特征。"""
             if not use_agc_memory:
                 return norm_obs
             ang = math.atan2(float(raw_obs[ObsIndex.TIME_SIN]), float(raw_obs[ObsIndex.TIME_COS])) % (2.0 * math.pi)
@@ -352,6 +356,7 @@ def train_reserve_guided_td3(
     pos, on_size, step_cnt = 0, 0, 0
 
     def _det(ro):
+        """验证用确定性动作（含增广特征）。"""
         feat = aug_eval.encode(ro, norm.normalize(ro))
         ot = torch.as_tensor(feat, dtype=torch.float32, device=dev).unsqueeze(0)
         with torch.no_grad():

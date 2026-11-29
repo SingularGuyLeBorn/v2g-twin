@@ -92,10 +92,12 @@ def train_opd_student(
         """O(1) 零矩阵求逆的 4 步实测 AGC 因果滞后窗口，确保边端推理 ~0.04 ms。"""
 
         def __init__(self):
+            """延迟感知特征的记忆窗初始化。"""
             self.hist = [0.0, 0.0, 0.0, 0.0]
             self.last_k = 999
 
         def encode(self, raw_obs, norm_obs: np.ndarray) -> np.ndarray:
+            """编码含观测/执行延迟的历史增广特征。"""
             if not use_agc_memory:
                 return norm_obs
             ang = math.atan2(float(raw_obs[ObsIndex.TIME_SIN]), float(raw_obs[ObsIndex.TIME_COS])) % (2.0 * math.pi)
@@ -113,6 +115,7 @@ def train_opd_student(
     aug_warm = _CausalLagAugment()
 
     def _teacher_target_u(ro_student, ro_priv):
+        """查询特权慢老师（零延迟 + DRO 求解）的目标动作。"""
         obs_t = ro_priv if (use_privileged_teacher and ro_priv is not None) else ro_student
         t_act = teacher.act(obs_t)
         bounds = action_bounds(ro_student)
@@ -138,6 +141,7 @@ def train_opd_student(
     buf_pos, buf_size = 0, 0
 
     def _push_sample(feat, u_tgt, w_val):
+        """把 (学生状态, 老师动作) 存入蒸馏缓冲。"""
         nonlocal buf_pos, buf_size
         buf_s[buf_pos] = feat
         buf_u[buf_pos] = u_tgt
@@ -169,6 +173,7 @@ def train_opd_student(
         _push_sample(aug_warm.encode(ro, norm.normalize(ro)), u_tgt, w_step)
 
     def _fit_steps(n_steps: int, step_sched: bool = True):
+        """对学生网络做 n 步监督回归（行为克隆损失）。"""
         if buf_size < 16:
             return
         bs = min(batch_size, buf_size)
@@ -193,6 +198,7 @@ def train_opd_student(
     eval_last_k = 999
 
     def _sync_np():
+        """把 torch 学生权重同步为 NumPy 推理参数（边缘部署形态）。"""
         sd = actor.state_dict()
         np_weights["w0"] = sd["net.0.weight"].detach().cpu().numpy().T.copy()
         np_weights["b0"] = sd["net.0.bias"].detach().cpu().numpy().copy()
@@ -207,6 +213,7 @@ def train_opd_student(
     _sync_np()
 
     def _det(ro):
+        """蒸馏后学生的 NumPy 确定性推理。"""
         nonlocal eval_last_k
         ro_f = np.asarray(ro, dtype=np.float32)
         z = (ro_f - np_weights["mean"]) * np_weights["inv_std"]

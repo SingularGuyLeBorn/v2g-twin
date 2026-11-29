@@ -18,6 +18,7 @@ from .ppo import PPOActorCritic
 
 def train_hrl(env: V2GEnv, episodes: int = 500, seed: int = 0,
               device: str = "cuda", update_every: int = 2) -> Tuple[ActorPolicyWrapper, List[float]]:
+    """两层 HRL：高层每小时定能量目标，低层 15 分钟执行 PPO。"""
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
@@ -96,6 +97,7 @@ def train_hrl(env: V2GEnv, episodes: int = 500, seed: int = 0,
     state = {"k": 0, "goal": np.zeros(2, dtype=np.float32)}
 
     def _act(raw_obs):
+        """组合高层目标与低层执行输出最终动作。"""
         n_obs = norm.normalize(raw_obs)
         if state["k"] % 4 == 0:
             ot = torch.as_tensor(n_obs, dtype=torch.float32, device=dev).unsqueeze(0)

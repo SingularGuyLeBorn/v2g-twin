@@ -11,6 +11,7 @@ from .policy import CEMPolicy
 
 
 def evaluate(env: V2GEnv, policy: CEMPolicy, seed: int) -> float:
+    """在固定种子下跑一整天，返回累计真实收益（CEM 的适应度）。"""
     """跑一整天的累计奖励；同种子下各候选共享同一批场景。"""
     obs = env.reset(seed=seed)
     total = 0.0

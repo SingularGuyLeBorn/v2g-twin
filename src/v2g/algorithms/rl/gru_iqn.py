@@ -20,6 +20,7 @@ class _GRUIQNNet(nn.Module):
     """4 步 GRU 历史编码 + 余弦连续分位数映射（IQN） over 27 物理模板。"""
 
     def __init__(self, obs_dim: int, n_actions: int, hidden_dim: int = 128, n_cos: int = 32):
+        """GRU 编码历史序列 + 隐式分位数头（cos 基函数嵌入 τ）。"""
         super().__init__()
         self.n_cos = int(n_cos)
         self.gru = nn.GRU(obs_dim, hidden_dim, batch_first=True)
@@ -33,6 +34,7 @@ class _GRUIQNNet(nn.Module):
 
     def forward(self, seq_x: torch.Tensor, taus: torch.Tensor) -> torch.Tensor:
         # seq_x: (B, L, D), taus: (B, N_q)
+        """序列编码后与分位数嵌入逐元素相乘，输出各动作分位数。"""
         _, h = self.gru(seq_x)  # (1, B, H)
         state_emb = h.squeeze(0).unsqueeze(1)  # (B, 1, H)
         cos_feat = torch.cos(taus.unsqueeze(-1) * self.pis.view(1, 1, -1))
@@ -83,6 +85,7 @@ def train_gru_iqn(
     taus_eval = torch.linspace(0.05, 0.50, n_quant, device=dev).unsqueeze(0)
 
     def _greedy_act(hist_buf, raw_obs):
+        """分位数均值贪心动作。"""
         seq = torch.as_tensor(np.asarray(hist_buf)[None, ...], dtype=torch.float32, device=dev)
         with torch.no_grad():
             q_vals = q_net(seq, taus_eval).mean(dim=1).squeeze(0)
@@ -90,10 +93,13 @@ def train_gru_iqn(
         return _to_action_continuous(_DISCRETE_U[a_idx], raw_obs)
 
     class _SeqPolicyWrap:
+        """带观测历史窗口的策略包装器（IQN 需要序列输入）。"""
         name = "gru_iqn"
         def __init__(self):
+            """维护滚动观测窗。"""
             self.hist = np.zeros((seq_len, OBS_DIM), dtype=np.float32)
         def act(self, raw_obs):
+            """入窗 → 序列前向 → 贪心动作。"""
             n_o = norm.normalize(raw_obs)
             self.hist = np.roll(self.hist, -1, axis=0)
             self.hist[-1] = n_o
@@ -102,6 +108,7 @@ def train_gru_iqn(
     eval_wrap = _SeqPolicyWrap()
 
     def _eval_val_seq():
+        """序列策略的验证集打分。"""
         tot = 0.0
         for vs in val_seeds:
             eval_wrap.hist.fill(0.0)

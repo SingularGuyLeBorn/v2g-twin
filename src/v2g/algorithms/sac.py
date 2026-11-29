@@ -27,6 +27,7 @@ class ReplayBuffer:
 
     def __init__(self, obs_dim: int, act_dim: int, capacity: int = 200000,
                  seed: int = 0):
+        """预分配环形数组；容量满后覆盖最旧样本。"""
         self.obs = np.zeros((capacity, obs_dim), dtype=np.float32)
         self.act = np.zeros((capacity, act_dim), dtype=np.float32)
         self.rew = np.zeros(capacity, dtype=np.float32)
@@ -39,6 +40,7 @@ class ReplayBuffer:
         self.rng = np.random.RandomState(seed)
 
     def add(self, obs, act, reward, next_obs, done, cost):
+        """存入一步转移；cost 为当步老化成本（供拉格朗日对偶更新）。"""
         i = self.pos
         self.obs[i] = obs
         self.act[i] = act
@@ -50,6 +52,7 @@ class ReplayBuffer:
         self.size = min(self.size + 1, self.capacity)
 
     def sample(self, batch: int):
+        """均匀随机采一批转移，返回 torch 张量。"""
         idx = self.rng.randint(0, self.size, size=batch)
         return (
             torch.as_tensor(self.obs[idx]),
@@ -61,14 +64,16 @@ class ReplayBuffer:
         )
 
     def __len__(self):
+        """当前样本数。"""
         return self.size
 
 
 class QuantileCritic(nn.Module):
-    """``(s, a) -> N 个回报分位数``。"""
+    """分位数 Q 网络：``(s, a) -> N 个回报分位数``，支撑 CVaR 风险决策。"""
 
     def __init__(self, obs_dim: int, act_dim: int, n_quantiles: int = 8,
                  hidden: int = 128):
+        """两层 MLP，输出层宽度 = 分位数个数。"""
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(obs_dim + act_dim, hidden),
@@ -79,6 +84,7 @@ class QuantileCritic(nn.Module):
         )
 
     def forward(self, obs, act):
+        """拼接 (obs, act) 后前向，返回 (B, N) 分位数。"""
         return self.net(torch.cat([obs, act], dim=-1))
 
 
@@ -87,6 +93,7 @@ class GaussianPolicy(nn.Module):
 
     def __init__(self, obs_dim: int, act_dim: int = 3, hidden: int = 128,
                  log_std_min: float = -5.0, log_std_max: float = 2.0):
+        """输出均值与对数标准差的tanh压缩高斯策略。"""
         super().__init__()
         self.act_dim = int(act_dim)
         self.log_std_min = float(log_std_min)
@@ -101,6 +108,7 @@ class GaussianPolicy(nn.Module):
         self.log_std = nn.Linear(hidden, act_dim)
 
     def forward(self, obs):
+        """返回 (均值, 对数标准差)。"""
         h = self.net(obs)
         mean = self.mean(h)
         log_std = torch.clamp(
@@ -109,6 +117,7 @@ class GaussianPolicy(nn.Module):
         return mean, log_std
 
     def sample(self, obs):
+        """重参数化采样并返回 tanh 修正后的 log-prob。"""
         mean, log_std = self.forward(obs)
         std = log_std.exp()
         eps = torch.randn_like(mean)
@@ -121,10 +130,12 @@ class GaussianPolicy(nn.Module):
         return u, logp, mean
 
     def mean_action(self, obs):
+        """确定性动作（评估用）。"""
         return torch.tanh(self.forward(obs)[0])
 
 
 def _quantile_huber(pred, target, taus):
+    """分位数 Huber 损失（QR-DQN/SAC 标准形式）：非对称加权 pinball 损失。"""
     """pred/target: (B, N)；返回分位数 Huber 损失。"""
     diff = target.unsqueeze(1) - pred.unsqueeze(2)
     abs_diff = diff.abs()
@@ -147,6 +158,7 @@ class SACAgent:
                  risk_weight: float = 0.0, cvar_fraction: float = 0.25,
                  reward_scale: float = 0.05, seed: int = 0,
                  fixed_alpha: Optional[float] = None, device: str = "cpu"):
+        """建 actor、双分位数 critic、目标网络与对偶变量。"""
         self.obs_dim = int(obs_dim)
         self.act_dim = int(act_dim)
         self.gamma = float(gamma)
@@ -183,11 +195,13 @@ class SACAgent:
 
     @property
     def alpha(self):
+        """温度系数：固定值或按目标熵自动调节的对数 α 的指数。"""
         if self.fixed_alpha is not None:
             return self.fixed_alpha
         return float(self.log_alpha.exp().item())
 
     def act(self, obs, deterministic: bool = False) -> np.ndarray:
+        """单步推理：确定性取均值，否则采样；输出 [-1,1]³。"""
         obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device).unsqueeze(0)
         with torch.no_grad():
             if deterministic:
@@ -210,6 +224,7 @@ class SACAgent:
         return Action(base, up, dn)
 
     def update(self, batch, lam: float = 0.0) -> dict:
+        """一次梯度更新：分位数 critic → actor → 温度 → 目标网络软更新。"""
         obs, act, rew, next_obs, done, cost = [x.to(self.device) for x in batch]
         r_aug = (rew - lam * cost) * self.reward_scale
 
@@ -263,12 +278,14 @@ class SACAgent:
         }
 
     def update_lambda(self, aging_cost: float, budget: float,
+
                       lr: float = 0.02) -> float:
         """对偶上升：老化成本超预算时提高乘子。"""
         self.lam = max(0.0, self.lam + lr * (aging_cost - budget) / 100.0)
         return self.lam
 
     def save(self, path):
+        """保存全部网络与优化器状态到 npz/pt。"""
         torch.save({
             "policy": self.policy.state_dict(),
             "critic1": self.critic1.state_dict(),
@@ -282,6 +299,7 @@ class SACAgent:
         }, path)
 
     def load(self, path):
+        """从磁盘恢复训练状态。"""
         data = torch.load(path, map_location=self.device, weights_only=True)
         self.policy.load_state_dict(data["policy"])
         self.critic1.load_state_dict(data["critic1"])
@@ -298,9 +316,11 @@ class SACPolicy:
     name = "sac"
 
     def __init__(self, agent: SACAgent):
+        """把训练好的 agent 包成环境可用的策略接口。"""
         self.agent = agent
 
     def act(self, obs) -> Action:
+        """确定性推理并映射为 Action（经安全层投影前）。"""
         return self.agent.to_action(self.agent.act(obs, deterministic=True), obs)
 
 

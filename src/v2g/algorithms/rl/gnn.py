@@ -19,6 +19,7 @@ class StationGNNEncoder(nn.Module):
     """IEEE 33 节点配电网双层图消息传递编码器，支持拓扑开关重构感知。"""
 
     def __init__(self, node_feat_dim: int = 4, hidden: int = 32):
+        """两层图卷积：邻接矩阵聚合各节点观测嵌入。"""
         super().__init__()
         self.lin_in = nn.Linear(node_feat_dim, hidden)
         self.lin_mp1 = nn.Linear(hidden, hidden)
@@ -26,6 +27,7 @@ class StationGNNEncoder(nn.Module):
 
     def forward(self, node_feats: torch.Tensor, adj_norm: torch.Tensor) -> torch.Tensor:
         # node_feats: (B, N_bus, F), adj_norm: (B, N_bus, N_bus) or (N_bus, N_bus)
+        """返回每个节点的拓扑感知嵌入。"""
         h = F.silu(self.lin_in(node_feats))
         if adj_norm.dim() == 2:
             a_h1 = torch.matmul(adj_norm.unsqueeze(0), h)
@@ -80,6 +82,7 @@ def train_gnn_mappo(
     rewards_hist = []
 
     def _node_tensor(raw_obs, adj_t):
+        """把观测与车队统计组织成图节点特征张量。"""
         nf = base_node.copy()
         nf[:, 0] *= max(0.3, float(raw_obs[ObsIndex.AGG_HI]))
         nf[zone_idx, 3] = float(raw_obs[ObsIndex.GAP_TOTAL])
@@ -132,6 +135,7 @@ def train_gnn_mappo(
         opt.step()
 
     def _act_gnn(raw_obs, use_reconf: bool = False) -> Action:
+        """GNN 嵌入 + 各智能体 actor 的联合确定性动作。"""
         adj_t = adj_list[1 if use_reconf else 0]
         no = norm.normalize(raw_obs)
         ot = torch.as_tensor(no, dtype=torch.float32, device=dev).unsqueeze(0)

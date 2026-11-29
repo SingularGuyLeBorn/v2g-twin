@@ -18,10 +18,12 @@ from .policy import action_bounds
 
 @dataclass
 class Scenario:
-    price_buy: np.ndarray
-    price_sell: np.ndarray
-    agc: np.ndarray
-    weight: float
+    """一条不确定场景：扰动后的日曲线 + 发生概率权重。"""
+
+    price_buy: np.ndarray   # 场景购电价序列（96 步）
+    price_sell: np.ndarray  # 场景售电价序列
+    agc: np.ndarray         # 场景 AGC 信号序列
+    weight: float           # 场景概率（所有场景权重和为 1）
 
 
 def make_scenarios(day: DayProfile, n: int = 5, seed: int = 0,
@@ -36,6 +38,7 @@ def make_scenarios(day: DayProfile, n: int = 5, seed: int = 0,
         weight=0.2,
     )]
     for _ in range(n):
+        # 电价扰动：小时级对数正态乘性块（块内 4 步同因子，模拟日内价格粘滞）
         block = np.repeat(rng.lognormal(0.0, price_sigma, size=24), 4)
         scenarios.append(Scenario(
             price_buy=day.price_buy * block,
@@ -69,6 +72,7 @@ class StochasticPlanner:
         self.terminal_penalty = 100.0
 
     def _step_from_obs(self, obs) -> int:
+        """从观测时间编码反解当前步号（与 MPC 同一约定）。"""
         angle = math.atan2(
             float(obs[ObsIndex.TIME_SIN]), float(obs[ObsIndex.TIME_COS])
         ) % (2.0 * math.pi)

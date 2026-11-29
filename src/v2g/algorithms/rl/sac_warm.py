@@ -50,6 +50,7 @@ def train_sac_full(env: V2GEnv, episodes: int = 500, seed: int = 0,
         rewards_hist.append(ep_true_rew)
 
     def _act(raw_obs):
+        """SAC 采样动作映射（训练 rollout 用）。"""
         return _to_action_continuous(agent.act(norm.normalize(raw_obs), deterministic=True), raw_obs)
 
     return ActorPolicyWrapper("sac_full", _act), rewards_hist
@@ -92,6 +93,7 @@ def train_shielded_warm_sac(
     step_total = 0
 
     def _eval_val():
+        """验证集打分（护盾内确定性策略）。"""
         tot = 0.0
         for vs in range(5):
             o = env.reset(seed=vs)
@@ -131,6 +133,7 @@ def train_shielded_warm_sac(
     agent.policy.load_state_dict({k: v.to(agent.device) for k, v in best_state.items()})
 
     def _act(raw_obs):
+        """护盾内动作：MPC 预热先验 + SAC 残差修正。"""
         return _shielded_to_action(agent.act(norm.normalize(raw_obs), deterministic=True), raw_obs)
 
     return ActorPolicyWrapper("shielded_warm_sac", _act), rewards_hist
