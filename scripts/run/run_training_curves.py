@@ -106,7 +106,8 @@ def main():
                 env = V2GEnv(seed=seed, n_ev=20, reward_shaping=False)
                 env.reset(seed=seed)
                 t0 = time.perf_counter()
-                pol, curve = fn(env, seed)
+                res = fn(env, seed)
+                pol, curve = res[0], res[1]  # 兼容 2/3 元组返回（自适应版带 summary）
                 dt = time.perf_counter() - t0
                 # 进化策略的 ckpt 就是最优线性权重向量（KB 级）
                 vec = pol.get_vector() if hasattr(pol, "get_vector") else None
