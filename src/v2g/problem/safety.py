@@ -28,12 +28,15 @@ def project_action(base_kw, up_kw, dn_kw, lo_kw, hi_kw,
         d0 = min(d0, max(0.0, float(max_dn_kw)))
 
     def evaluate(b):
+        """给定 base=b，备用取其可行上限内的最大值，返回 (距离², b, u, d)。"""
         b = min(max(b, lo), hi)
         u = min(u0, max(0.0, b - lo))
         d = min(d0, max(0.0, hi - b))
         cost = (b - b0) ** 2 + (u - u0) ** 2 + (d - d0) ** 2
         return cost, b, u, d
 
+    # 精确解必在以下候选点之一：区间端点、无约束投影点、
+    # 备用饱和分段点（base = lo+u0 与 base = hi-d0）及其与 b0 的中点。
     candidates = (
         lo,
         hi,

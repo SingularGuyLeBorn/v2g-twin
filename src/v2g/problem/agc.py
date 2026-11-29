@@ -40,6 +40,8 @@ def pjm_performance_score(command: np.ndarray, actual: np.ndarray,
         return {"perf_score": 1.0, "acc_score": 1.0, "delay_score": 1.0, "prec_score": 1.0, "nrmse": 0.0, "sat_frac": 0.0}
     std_c = float(np.std(cmd))
     std_a = float(np.std(act))
+    # PJM 三分量：Accuracy=指令/响应相关系数，Delay=非饱和时间占比，
+    # Precision=1-RMS/量程；三者均值即复合绩效分（≥0.75 才有备用资格）。
     if std_c > 1e-7 and std_a > 1e-7:
         corr = float(np.corrcoef(cmd, act)[0, 1])
         acc = float(np.clip(corr, 0.0, 1.0)) if np.isfinite(corr) else 0.0
@@ -85,6 +87,8 @@ def step_4s_agc_replay(
     b_cap = float(bess_kwh)
 
     for i, target in enumerate(cmd):
+        # EV 群以斜坡限速跟踪目标；BESS 存在时 EV 目标附加 SOC 回中偏置，
+        # 使 BESS 荷电状态始终回归 50%，保住双向吞吐能力
         if use_bess:
             soc_restore = 5.0 * (b_e - 0.5 * b_cap)
             ev_ref = float(target) + soc_restore

@@ -46,7 +46,7 @@ from ..battery.twin import (
     voltage_power_limit,
 )
 
-OBS_DIM = 22
+OBS_DIM = 22  # 观测向量维度；策略只允许读这 22 维，保证所有算法信息口径一致
 
 
 class DispatchConflict(RuntimeError):
@@ -54,30 +54,34 @@ class DispatchConflict(RuntimeError):
 
 
 class ObsIndex:
-    """观测向量的下标约定，策略和环境共用这一份定义。"""
+    """观测向量的下标约定，策略和环境共用这一份定义。
 
-    TIME_SIN = 0
-    TIME_COS = 1
-    PRICE = 2
-    LOAD = 3
-    PV = 4
-    TEMP = 5
-    N_PRESENT = 6
-    MEAN_SOC = 7
-    MEAN_GAP = 8
-    MAX_GAP = 9
-    AGG_LO = 10
-    AGG_HI = 11
-    GRID_LO = 12
-    GRID_HI = 13
-    AGC = 14
-    MARGINAL_PRICE = 15
-    LO = 16
-    HI = 17
-    E_NOW = 18
-    E_TARGET = 19
-    CAP = 20
-    GAP_TOTAL = 21
+    分四组：时间/外生曲线（0-5）、车队状态（6-9）、可行域（10-13, 16-17）、
+    市场与能量（14-15, 18-21）。所有连续量都做了归一化，量纲见各项注释。
+    """
+
+    TIME_SIN = 0        # 日内时刻 sin 编码
+    TIME_COS = 1        # 日内时刻 cos 编码
+    PRICE = 2           # 购电价，(p-0.35)/0.70 裁剪到 [0,1]
+    LOAD = 3            # 基础负荷倍率，(m-0.40)/0.20 裁剪
+    PV = 4              # 光伏出力 / 80 kW
+    TEMP = 5            # 气温，(T-20)/15
+    N_PRESENT = 6       # 在站车辆比例
+    MEAN_SOC = 7        # 在站车辆平均 SOC（估计值）
+    MEAN_GAP = 8        # 平均离站能量缺口 / 10 kWh
+    MAX_GAP = 9         # 最大单车缺口 / 10 kWh
+    AGG_LO = 10         # 车群聚合功率下界 / 100 kW
+    AGG_HI = 11         # 车群聚合功率上界 / 100 kW
+    GRID_LO = 12        # 电网可行区间下界 / 100 kW
+    GRID_HI = 13        # 电网可行区间上界 / 100 kW
+    AGC = 14            # 上一时刻 AGC 信号（-1..1；刻意滞后一步防信息泄漏）
+    MARGINAL_PRICE = 15 # 当前边际老化价 / 0.20
+    LO = 16             # 控制区间下界 / 100 kW（车群 ∩ 电网）
+    HI = 17             # 控制区间上界 / 100 kW
+    E_NOW = 18          # 在站总储能 / 500 kWh
+    E_TARGET = 19       # 在站总目标储能 / 500 kWh
+    CAP = 20            # 在站总可用容量 / 1000 kWh
+    GAP_TOTAL = 21      # 总离站缺口 / 500 kWh
 
 
 def activate_reserve(base_kw, up_kw, dn_kw, agc):
@@ -170,7 +174,25 @@ def load_days(data_dir=None, filename: str = "days_public_30d.csv"):
 
 
 class V2GEnv:
-    """Gym 风格的 24 h 闭环环境。"""
+    """Gym 风格的 24 h 闭环环境（96 步 × 15 min）。
+
+    构造参数按子系统分组（全部有安全默认值，默认即最小闭环）：
+
+    - 车队/数据：``seed, n_ev, data_dir, public, zone_buses, traffic_layer``
+    - SOH 观测：``soh_observer, soh_sessions, conformal_margin, adaptive_conformal``
+    - 电池物理档位：``thermal, two_node_thermal, nonlinear_aging, dynamic_ecm,
+      latent_aging, dual_ekf, calendar_aging, dynamic_battery_twin``（B5 总开关
+      会一次打开全部动态物理）；``cell_heterogeneity, aging_cv, aging_proc_cv``
+      注入电芯个体离散度
+    - 柔性包络：``health_envelope, aging_price("binned"/"linear"), robust_tube,
+      tube_margin_kwh, dynamic_tube, tube_window_steps``
+    - 电网/市场：``volt_var, endogenous_price, aligned_public``
+    - 延迟与 BMS：``obs_delay_steps, act_delay_steps``
+    - AGC 结算：``ramp_constrained_reserve, reg_window_s, agc_perf_settlement,
+      agc_4s_signal, bess_power_kw, bess_kwh, perf_threshold, clawback_mult``
+    - 训练辅助：``reward_shaping``（PBRS 势能塑形，只影响训练奖励，
+      绝不污染账本与评测口径）
+    """
 
     def __init__(self, seed: int = 0, n_ev: int = 20, data_dir=None,
                  soh_observer: Optional[SohObserver] = None, soh_sessions=None,
@@ -214,6 +236,7 @@ class V2GEnv:
         self.soh_sessions = soh_sessions
         self.health_envelope = bool(health_envelope)
         self.dynamic_battery_twin = bool(dynamic_battery_twin)
+        # B5 总开关：一次启用全部动态物理（热/非线性老化/动态 ECM/析锂/Dual-EKF）
         if self.dynamic_battery_twin:
             thermal = True
             two_node_thermal = True
@@ -342,7 +365,11 @@ class V2GEnv:
         self._grid_interval_cache = {}
 
     def reset(self, seed=None, soh=None, damage_pct=None):
-        """重置一天；``soh``/``damage_pct`` 用于跨日保留老化状态。"""
+        """重置一天；``soh``/``damage_pct`` 用于跨日保留老化状态（30 天闭环用）。
+
+        返回初始 22 维观测。每辆车：初始化真实状态与 EKF 估计状态、
+        注入电芯个体离散倍率（若开启）、由观测器给出到站 SOH 初估。
+        """
         if seed is not None:
             self.seed = int(seed)
         self.rng = np.random.RandomState(self.seed)
@@ -366,6 +393,7 @@ class V2GEnv:
                 state.h = float(soh[i])
                 if damage_pct is not None:
                     state.damage_pct = float(damage_pct[i])
+            # 电芯个体离散度注入：对数正态倍率（均值 1 无偏），对调度侧隐蔽
             if self.cell_heterogeneity:
                 sig_k = self.aging_cv
                 sig_r = 0.60 * sig_k
@@ -737,6 +765,7 @@ class V2GEnv:
         k = self.k
         boxes, agg, grid_lo, grid_hi, lo, hi = self._prepare(k)
 
+        # --- 安全层第一刀：离站缺口未清时禁止净放电 ---
         gap_total = sum(max(0.0, b.gap_kwh) for b in boxes if b.feasible)
         if gap_total > 0.1 and hi >= 0.0:
             # 还有离站缺口时不主动放电；否则后期爬坡来不及补回。
@@ -754,6 +783,7 @@ class V2GEnv:
                 max_dn_kw=bw_cap,
             )
 
+        # --- 备用激活：AGC 信号在 [0,1] 比例上调用已申报的备用容量 ---
         agc = float(self.day.agc[k])
         p_requested, up_used, dn_used = activate_reserve(base, up, dn, agc)
 
@@ -807,6 +837,7 @@ class V2GEnv:
                 latent_aging=self.latent_aging,
             )
             self.states[i] = new_state
+            # --- 车端估计链：EKF/Dual-EKF → SOH 推进 → 在线观测器钩子 ---
             # EKF 只用步首 SOH 快照；步末真值不进入估计器。
             if self.dual_ekf:
                 t_est = new_state.t_core_c if self.two_node_thermal else new_state.temp_c
@@ -865,7 +896,8 @@ class V2GEnv:
             self.day.reserve_price[k] * (up + dn) * DT_H
         )
 
-        # ：可选 4 s AGC 重放绩效清算
+        # --- 可选：4 s PJM RegD 实测波形重放 + 绩效得分经济清算 ---
+        # 绩效分 < 阈值时备用收入被倒扣（clawback），防止盲目虚报备用。
         perf_score = 1.0
         reserve_clawback = 0.0
         if self.agc_perf_settlement and (up + dn) > 1e-6:
@@ -921,6 +953,7 @@ class V2GEnv:
         )
         violation_penalty = 1e5 * violation
 
+        # --- 离站考核：在 dep_step 前一步结算能量缺口，100 元/kWh 重罚 ---
         departure_penalty = 0.0
         shortfall_kwh = 0.0
         for i, ev in enumerate(self.fleet):
@@ -933,6 +966,8 @@ class V2GEnv:
                 shortfall_kwh += short
                 departure_penalty += 100.0 * short
 
+        # 单步真实收益 = -(购电 + 老化 + 越限罚款 + 离站罚款 - 备用收入)
+        # 这是唯一进入账本的经济口径，所有算法横向对比都基于它。
         reward = -(
             energy_cost
             + aging_cost
