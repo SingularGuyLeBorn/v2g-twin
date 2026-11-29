@@ -19,16 +19,20 @@ class InfeasibleError(RuntimeError):
 
 @dataclass
 class FlexBox:
-    """一辆车在当前步的可行功率盒与老化价格。"""
+    """一辆车在当前步的可行功率盒与老化价格。
 
-    index: int
-    bus: int
-    lo_kw: float
-    hi_kw: float
-    c_deg: float
-    e_now_kwh: float
-    gap_kwh: float
-    feasible: bool = True
+    这是翻译层的核心产物：调度器只需在 [lo_kw, hi_kw] 内取值，
+    就必然不违反爬坡、SOC 边界与离站目标（在本步信息下）。
+    """
+
+    index: int        # 车队内编号
+    bus: int          # 挂接馈线节点
+    lo_kw: float      # 本步功率下界（负值 = 允许放电）
+    hi_kw: float      # 本步功率上界
+    c_deg: float      # 当前边际老化价格（元/kWh，高荷电/高温更贵）
+    e_now_kwh: float  # 当前储能（kWh）
+    gap_kwh: float    # 距离站目标的能量缺口（kWh，调度优先级依据）
+    feasible: bool = True  # False 表示已确定无法达标（调度应放弃该车并告警）
 
 
 def is_present(ev: EVSpec, k: int) -> bool:
@@ -88,7 +92,7 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
       时扣减执行滞后步数以保证到达离站瞬间前足额交付；
     - ``p_chg_max_kw / p_dis_max_kw``：由动态内阻与端电压上下限推导的非对称充/放限幅。
     """
-    n_steps = ev.dep_step - k
+    n_steps = ev.dep_step - k   # 含本步在内的剩余可充步数
     if n_steps <= 0:
         raise InfeasibleError("车辆已离站")
 
@@ -121,7 +125,8 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
             eff_steps = n_ctrl_rem
         if tube_scale > 0.0:
             delay_mult = 1.0 + 0.50 * float(delay_k)
-            # ：兼顾 Conformal 下界差异、EKF/延迟状态误差及最后步斜坡余量
+            # 缓冲构成：基础管裕度 + Conformal 容量下界差异（折算 25% 额定能量），
+            # 兼顾 EKF 量测/延迟状态误差及最后一步的斜坡余量
             e_req_cand = min(
                 e_max,
                 e_target + tube_scale * delay_mult * (max(0.0, float(tube_margin_kwh)) + max(0.0, float(soh_margin)) * ev.e_nom_kwh * 0.25),
@@ -144,19 +149,23 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
                 eff_steps = n_steps
                 e_req = e_target
 
+    # 达标下界：本步至少充多少，后续按最大爬坡才能补上缺口
     min_p = _min_charge_power(
         e_now, e_req, eff_steps, p_chg_cap,
         ev.ramp_kw_per_step, params.eta_c, params.eta_d,
     )
 
+    # 三类约束取交：达标下界 ∩ 爬坡窗口 ∩ 非对称充放限幅
     lo = max(min_p, p_prev - ev.ramp_kw_per_step, -p_dis_cap)
     hi = min(p_chg_cap, p_prev + ev.ramp_kw_per_step)
 
+    # SOC 上限：本步最多充到 e_max（折算回交流侧功率）
     if e_now >= e_max:
         hi = 0.0
     else:
         hi = min(hi, (e_max - e_now) / (params.eta_c * DT_H))
 
+    # SOC 下限：本步最多放到 e_min
     if e_now > e_min:
         lo = max(lo, -(e_now - e_min) * params.eta_d / DT_H)
     else:

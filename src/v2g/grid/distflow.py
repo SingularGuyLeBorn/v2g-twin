@@ -17,23 +17,27 @@ from ..core.paths import DATA_DIR
 
 @dataclass(frozen=True)
 class Branch:
-    from_bus: int
-    to_bus: int
-    r_pu: float
-    x_pu: float
-    rate_mva: float
+    """一条馈线支路（标幺值参数 + 热稳定容量）。"""
+
+    from_bus: int    # 父节点（靠电源侧，1..33）
+    to_bus: int      # 子节点（靠负荷侧）
+    r_pu: float      # 电阻（标幺值）
+    x_pu: float      # 电抗（标幺值）
+    rate_mva: float  # 热稳定容量上限（MVA）
 
 
 @dataclass
 class GridResult:
-    v_pu: np.ndarray
-    p_branch_kw: np.ndarray
-    q_branch_kvar: np.ndarray
-    s_branch_mva: np.ndarray
-    feasible: bool
-    v_min: float
-    v_max: float
-    max_loading: float
+    """一次潮流计算的结果快照。"""
+
+    v_pu: np.ndarray          # 各节点电压幅值（标幺值）
+    p_branch_kw: np.ndarray   # 各支路有功潮流（kW，父→子为正）
+    q_branch_kvar: np.ndarray # 各支路无功潮流（kvar）
+    s_branch_mva: np.ndarray  # 各支路视在功率（MVA）
+    feasible: bool            # 电压与热约束是否全部满足
+    v_min: float              # 最低节点电压（标幺）
+    v_max: float              # 最高节点电压（标幺）
+    max_loading: float        # 最大支路负载率（s / rate）
 
 
 @dataclass
@@ -102,7 +106,11 @@ class Case33:
         self.branch_order = order
         self.reverse_order = list(reversed(order))
 
-        # ：预计算支路-子树关联矩阵，用于向量化 SOCP-OPF 与图邻接矩阵
+        # 预计算三个稀疏结构矩阵，把"沿树累加"的循环代数化，
+        # 供 LinDistFlow / SOCP-OPF 全向量化复用：
+        #   m_sub[e, j] = 1  若节点 j 在支路 e 的子树内（支路潮流 = 子树净注入和）
+        #   e_sub[e, e2] = 1 若支路 e2 在支路 e 下游（网损沿路径累积）
+        #   d_path[j, e] = 1 若支路 e 在根到节点 j 的路径上（电压沿路径跌落）
         nb = len(self.branches)
         self._from_idx = np.array([b.from_bus - 1 for b in self.branches], dtype=int)
         self._to_idx = np.array([b.to_bus - 1 for b in self.branches], dtype=int)
@@ -181,6 +189,7 @@ class Case33:
 
         q_inj = dict(q_by_bus or {})
         p_branch, q_branch, v_sq = _run_once(q_inj)
+        # Volt-VAR 下垂：先按无功为零前推一遍电压，再按欠/过压产生无功支撑并重算
         if volt_var:
             v_pre = np.sqrt(np.clip(v_sq, 0.0, None))
             for idx in (p_by_bus.keys() if p_by_bus else self.zone_indices):
@@ -360,6 +369,10 @@ class Case33:
                 q_bus[z] += q_z[i]
             p_lin = self._m_sub @ p_bus
             q_lin = self._m_sub @ q_bus
+            # DistFlow 方程的不动点迭代（6 步收敛）：
+            #   支路潮流 P,Q = 线性子树和 + 下游网损 r·ℓ, x·ℓ
+            #   电压 v² = 1 - 2(rP+xQ) 路径和 + |z|²ℓ 路径和
+            #   电流平方 ℓ = (P²+Q²)/v_from —— 即二阶锥 v·ℓ ≥ P²+Q² 收紧后的等式
             ell = np.zeros(len(r), dtype=float)
             for _ in range(6):
                 P = p_lin + self._e_sub @ (r * ell)
@@ -373,6 +386,7 @@ class Case33:
             return p_z, q_z, ell, P, Q, v_sq
 
         def _obj(vec):
+            # 目标 = 网损 + EV 计划跟踪偏差 + 电压偏移 + 无功正则（权重经量纲调平）
             p_z, q_z, ell, _, _, v_sq = _exact_distflow(vec)
             p_loss = float(np.sum(r * ell)) * scale_kw
             track_err = float(np.sum(((p_z - p_ref) * scale_kw) ** 2)) * 0.08 if optimize_p else 0.0

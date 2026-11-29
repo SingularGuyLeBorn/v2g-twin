@@ -13,12 +13,12 @@ from .flex import FlexBox
 
 @dataclass
 class Aggregated:
-    """一个聚合区的柔性汇总。"""
+    """一个聚合区的柔性汇总：站级可行功率区间 + 车辆分摊顺序。"""
 
-    lo_kw: float
-    hi_kw: float
-    boxes: List[FlexBox]
-    order: List[int]  # 按 c_deg 从低到高排序的下标
+    lo_kw: float          # 站级功率下界（各可行车下界之和）
+    hi_kw: float          # 站级功率上界
+    boxes: List[FlexBox]  # 参与聚合的可行车辆盒
+    order: List[int]      # 按边际老化价 c_deg 从低到高的下标（ Merit-order 分摊顺序）
 
 
 def aggregate(boxes: List[FlexBox]) -> Aggregated:
@@ -42,6 +42,7 @@ def allocate(total_kw: float, agg: Aggregated) -> List[float]:
     if not agg.boxes:
         return []
     target = min(max(total_kw, agg.lo_kw), agg.hi_kw)
+    # 起点取每车"最接近零"的可行点（盒子可能整体为负/为正，不能简单取 0）
     p = [min(max(0.0, b.lo_kw), b.hi_kw) for b in agg.boxes]
     base = sum(p)
     remaining = target - base
@@ -68,6 +69,7 @@ def allocate(total_kw: float, agg: Aggregated) -> List[float]:
             add = min(remaining, max(0.0, head))
             p[i] += add
             remaining -= add
+        # 兜底：正向优先序未分完时反向再扫一遍（处理浮点边界残留）
         if remaining > 1e-9:
             for i in reversed(priority):
                 head = agg.boxes[i].hi_kw - p[i]
@@ -97,14 +99,22 @@ def allocate(total_kw: float, agg: Aggregated) -> List[float]:
 
 
 def headroom(agg: Aggregated, p: List[float]):
-    """给定基础功率，返回 ``(up_kw, dn_kw)`` 备用空间。"""
+    """给定基础功率，返回 ``(up_kw, dn_kw)`` 备用空间。
+
+    向上备用 = 各车减功率余量之和（电网缺电时车队少取电）；
+    向下备用 = 各车增功率余量之和（电网消纳过剩时车队多取电）。
+    """
     up = sum(max(0.0, p[i] - b.lo_kw) for i, b in enumerate(agg.boxes))
     dn = sum(max(0.0, b.hi_kw - p[i]) for i, b in enumerate(agg.boxes))
     return up, dn
 
 
 def marginal_price(agg: Aggregated, p: List[float]) -> float:
-    """下一 kW 充电对应的边际老化价，元/kWh。"""
+    """下一 kW 充电对应的边际老化价（元/kWh）。
+
+    即 merit-order 队列里第一个还有充电余量的车的 c_deg——
+    站级报价的定价基础。
+    """
     for i in agg.order:
         b = agg.boxes[i]
         if b.hi_kw - p[i] > 1e-9:

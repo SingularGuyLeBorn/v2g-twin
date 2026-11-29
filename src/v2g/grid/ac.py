@@ -11,10 +11,12 @@ import numpy as np
 
 @dataclass
 class ACResult:
-    v_pu: np.ndarray
-    iterations: int
-    converged: bool
-    max_voltage_error: float
+    """AC 前推回代结果。"""
+
+    v_pu: np.ndarray          # 各节点复电压幅值（标幺值）
+    iterations: int           # 实际迭代次数
+    converged: bool           # 是否收敛到 tol
+    max_voltage_error: float  # 末次迭代的最大电压修正量（收敛判据）
 
 
 def solve_ac(case, p_zone_kw=0.0, load_mult=1.0, pv_kw=0.0,

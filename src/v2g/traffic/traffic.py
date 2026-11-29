@@ -61,7 +61,11 @@ def _arrival_hist(fleet: Sequence[EVSpec]) -> List[int]:
 
 
 def _queue_wait_minutes(flow: float, capacity: float) -> Tuple[float, float]:
-    """光滑 BPR + M/M/c 凸近似排队等待（分钟）与排队长度（辆）。"""
+    """光滑 BPR + M/M/c 凸近似排队等待（分钟）与排队长度（辆）。
+
+    低负载时等待近似为零；ρ→1 时按 BPR 四次方急剧恶化，ρ≥0.85 再叠加
+    二次惩罚项模拟接近饱和时的非线性恶化。返回 (等待分钟, 队列长度)。
+    """
     cap = max(1.0, float(capacity))
     rho = max(0.0, float(flow) / cap)
     base_service_min = 6.0
@@ -203,12 +207,14 @@ def _solve_wardrop_msa(n_ev: int, buses: Tuple[int, ...],
     e_avg = 14.0
 
     for it in range(1, n_iter + 1):
+        # 广义出行成本 = 行驶时间 + 1.6×排队等待 + 2.0×充电费用（时间价值折算）
         costs = {}
         for b in buses:
             w_min, _ = _queue_wait_minutes(flows[b], capacities[b])
             p_yuan = bus_prices.get(b, 0.65)
             costs[b] = base_travel_min[b] + 1.6 * w_min + 2.0 * p_yuan * e_avg
         best_b = min(buses, key=lambda b: costs[b])
+        # MSA 步长 1/(it+1)：保证收敛到 Wardrop 均衡（所有被使用站点成本相等）
         alpha = 1.0 / (it + 1.0)
         for b in buses:
             target = float(n_ev) if b == best_b else 0.0
@@ -320,6 +326,7 @@ def _simulate_ctm_corridor(demand_per_step: np.ndarray, n_cells: int = 6,
 
         dens_acc = 0.0
         for _ in range(substeps):
+            # CTM 核心：元胞 c 的发送流受自由流速度限制，接收流受拥堵回传波 w 限制
             send = np.minimum(max_send_per_sub, vf_dt_dx * n_veh)
             recv = np.minimum(max_send_per_sub, w_dt_dx * np.maximum(0.0, n_jam - n_veh))
             flows = np.zeros(n_cells + 1, dtype=float)
@@ -332,6 +339,7 @@ def _simulate_ctm_corridor(demand_per_step: np.ndarray, n_cells: int = 6,
 
         mean_rho = dens_acc / substeps
         dens_steps[k] = mean_rho
+        # 速度-密度线性关系（Greenshields）：密度越接近阻塞密度速度越低
         eff_speed = max(8.0, v_f_kmh * (1.0 - min(0.82, mean_rho / rho_jam)))
         tt_steps[k] = (n_cells * cell_len_km / eff_speed) * 60.0
 
