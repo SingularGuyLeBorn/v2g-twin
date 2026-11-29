@@ -21,6 +21,7 @@ from v2g.experiments import sweep_sensitivity  # noqa: E402
 
 
 def parse_args():
+    """解析扫描参数。"""
     parser = argparse.ArgumentParser(description="老化/电价敏感性")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-ev", type=int, default=20)
@@ -29,6 +30,7 @@ def parse_args():
 
 
 def main():
+    """入口：老化/电价敏感性扫描。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

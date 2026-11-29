@@ -37,6 +37,7 @@ from v2g.algorithms.rl import (  # noqa: E402
 
 
 def main():
+    """入口：RL 家族基线对比（固定预算）。"""
     p = argparse.ArgumentParser(description="G3: Converged Multi-Seed DRL Suite on GPU")
     p.add_argument("--episodes", type=int, default=500)
     p.add_argument("--train-seeds", default="0,1,2")

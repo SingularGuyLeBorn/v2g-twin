@@ -12,6 +12,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 class TestAgingCalibration(unittest.TestCase):
     def test_processed_csv(self):
+        """验证：processed csv。"""
         with open(DATA_DIR / "battery_aging_xjtu.csv",
                   newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
@@ -26,6 +27,7 @@ class TestAgingCalibration(unittest.TestCase):
             self.assertGreater(float(row["loss_pct"]), -5.0)
 
     def test_fit_matches_aging_params(self):
+        """验证：fit matches aging params。"""
         with open(DATA_DIR / "aging_fit.json", encoding="utf-8") as f:
             fit = json.load(f)
         self.assertIn("XJTU", fit["dataset"])

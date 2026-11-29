@@ -37,6 +37,7 @@ SEEDS = list(range(5))
 
 
 def _load_pjm_4s():
+    """加载真实 PJM RegD 4 秒波形切片。"""
     path = REPO_ROOT / "data" / "pjm_regd_4s.csv"
     return np.loadtxt(path, comments="#", skiprows=1)
 
@@ -44,6 +45,7 @@ def _load_pjm_4s():
 def _eval_regime(name: str, pjm_4s: np.ndarray, ramp_constrained: bool,
                  reg_window_s: float, bess_power_kw: float, bess_kwh: float,
                  use_rule: bool = False):
+    """在一种申报机制下评估绩效分与备用净结算。"""
     rews, res_revs, clawbacks, perfs, up_dns, shortfalls = [], [], [], [], [], []
     for s in SEEDS:
         env = V2GEnv(
@@ -91,6 +93,7 @@ def _eval_regime(name: str, pjm_4s: np.ndarray, ramp_constrained: bool,
 
 
 def main():
+    """入口：斜坡限报 vs 盲目虚报 vs 混储 BESS 的经济清算对比。"""
     if "--plot-only" in sys.argv:
         report = json.loads((OUT_DIR / "report.json").read_text(encoding="utf-8"))
         _plot(report)
@@ -145,6 +148,7 @@ def main():
 
 
 def _plot(report: dict):
+    """绘制申报机制对比与绩效清算图。"""
     regs = report["regimes"]
     sweep = report["pure_ev_window_sweep"]
 

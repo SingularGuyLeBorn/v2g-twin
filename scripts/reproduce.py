@@ -19,6 +19,7 @@ PY = sys.executable
 
 
 def run(label, args):
+    """执行一条复现命令并打印耗时。"""
     print("\n===", label, "===")
     t0 = time.perf_counter()
     subprocess.run([PY] + args, cwd=REPO_ROOT, check=True)
@@ -26,6 +27,7 @@ def run(label, args):
 
 
 def main():
+    """一键复现入口：快速路径或 --all 全量实验。"""
     parser = argparse.ArgumentParser(description="v2g-twin 一键复现")
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args()

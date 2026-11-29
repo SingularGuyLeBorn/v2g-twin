@@ -45,6 +45,7 @@ from v2g.traffic import endogenous_price_rebound, generate_traffic_fleet  # noqa
 
 
 def main():
+    """入口：机制消融（柔性盒/电网/交通/4s AGC/扩展性）。"""
     t0 = time.perf_counter()
 
     # 1. + + 在线 HI + Conformal + 双节点电热/非线性老化
@@ -74,6 +75,7 @@ def main():
     pub_days = load_days()
     # 对比普通 env vs robust_tube=True 在 Rolling-MILP 下的 30 天场景与公开窗口缺口
     def _run_30d_tube(public_days_arg=None, robust=False):
+        """静态/动态鲁棒管的 30 天对照。"""
         env = V2GEnv(seed=0, n_ev=20, robust_tube=robust, tube_margin_kwh=0.35 if robust else 0.0)
         soh, dmg, rews, shorts = None, None, [], []
         for d in range(30):

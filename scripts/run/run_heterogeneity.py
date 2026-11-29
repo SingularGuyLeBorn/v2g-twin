@@ -40,6 +40,7 @@ SEEDS = list(range(5))
 
 
 def mc_same_trajectory_check(n_mc: int = 25):
+    """蒙特卡洛验证：同一轨迹在离散度注入下的 SOH 方差。"""
     params = BatteryParams()
     aging = AgingParams()
     ev = EVSpec(
@@ -50,6 +51,7 @@ def mc_same_trajectory_check(n_mc: int = 25):
     cmds = [7.0, 7.0, 6.0, -4.0, 5.0, 7.0, 0.0, 0.0, -3.0, 7.0, 5.0, 0.0]
 
     def _run_batch(proc_cv: float, cell_cv: float):
+        """对一批电芯跑同一轨迹并记录 SOH 轨迹。"""
         totals = []
         rng_k = np.random.RandomState(2026)
         for s in range(n_mc):
@@ -85,6 +87,7 @@ def mc_same_trajectory_check(n_mc: int = 25):
 
 
 def _make_env(regime: str, seed: int, shielded: bool, real_suite):
+    """按离散度档位构造环境。"""
     base = dict(seed=seed, n_ev=20, volt_var=True)
     if shielded:
         base.update(
@@ -138,6 +141,7 @@ def _make_env(regime: str, seed: int, shielded: bool, real_suite):
 
 
 def main():
+    """入口：电芯个体离散度 + 盲 Dual-EKF/ACI 保护基准。"""
     if "--plot-only" in sys.argv:
         report = json.loads((OUT_DIR / "report.json").read_text(encoding="utf-8"))
         _plot(report)
@@ -230,6 +234,7 @@ def main():
 
 
 def _plot(report: dict):
+    """绘制离散度方差与盲测保护效果图。"""
     mc = report["mc_same_trajectory"]
     summary = report["regimes"]
     regimes = list(summary.keys())

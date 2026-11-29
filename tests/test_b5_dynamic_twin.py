@@ -28,6 +28,7 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
         )
 
     def test_2rc_hysteresis_and_aged_resistance_coupling(self):
+        """验证：2rc hysteresis and aged resistance coupling。"""
         r0_fresh, rp1_fresh, rp2_fresh = effective_resistances(1.0, 25.0, self.params)
         r0_aged, rp1_aged, rp2_aged = effective_resistances(0.85, 10.0, self.params)
         self.assertGreater(r0_aged, r0_fresh)
@@ -56,6 +57,7 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
         self.assertLess(abs(st_rest.v_rc2), v_rc2_before)
 
     def test_latent_plating_delay_continues_fading_during_rest(self):
+        """验证：latent plating delay continues fading during rest。"""
         rng = np.random.RandomState(11)
         st = EVState(z=0.72, v_rc=0.0, h=0.92, temp_c=10.0, t_core_c=10.0, sei_rel=1.15)
         for _ in range(4):
@@ -81,6 +83,7 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
         self.assertGreater(st_rest.sei_rel, st.sei_rel)
 
     def test_dual_ekf_tracks_elevated_internal_resistance(self):
+        """验证：dual ekf tracks elevated internal resistance。"""
         rng = np.random.RandomState(23)
         st, twin = initial_states(self.ev, rng, temp_c=20.0, params=self.params)
         # 人为制造 2 倍以上真实内阻失配，验证 Dual-EKF 能否通过电流激励在线追上真实 R0
@@ -103,6 +106,7 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
         self.assertLess(abs(twin.z_hat - st.z), 0.025)
 
     def test_voltage_power_limit_derates_aged_cold_cell(self):
+        """验证：voltage power limit derates aged cold cell。"""
         p_chg_fresh, p_dis_fresh = voltage_power_limit(0.88, 0.05, 0.0, 0.0, 7.0, self.params)
         p_chg_aged, p_dis_aged = voltage_power_limit(0.88, 0.22, -4.0, 2.5, 7.0, self.params)
         self.assertLessEqual(p_chg_aged, p_chg_fresh)
@@ -111,6 +115,7 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
         self.assertGreaterEqual(p_dis_aged, 0.0)
 
     def test_full_b5_env_with_delays_and_shielded_causal_controller(self):
+        """验证：full b5 env with delays and shielded causal controller。"""
         env = V2GEnv(
             seed=0,
             n_ev=10,
@@ -145,6 +150,7 @@ class TestB5DynamicBatteryTwin(unittest.TestCase):
 
     def test_stochastic_step_aging_and_cell_heterogeneity_with_aci(self):
         # 1) 同一轨迹在开启 aging_noise_cv > 0 后不再产生确定性同一损耗，而是呈现微观退化方差
+        """验证：stochastic step aging and cell heterogeneity with aci。"""
         ev = self.ev
         finals = []
         for s in range(8):

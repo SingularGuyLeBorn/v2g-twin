@@ -32,6 +32,7 @@ T_REF = 298.15
 
 
 def load_data():
+    """读取 Stanford 日历老化数据集。"""
     meta = {}
     with open(MAP_CSV, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
@@ -84,6 +85,7 @@ def load_data():
 
 
 def model(p, t, temp_c, soc):
+    """Arrhenius + 幂律日历老化正模型。"""
     A25, Ea, alpha, beta = p
     tk = temp_c + 273.15
     return (A25 * np.exp(-Ea / R_GAS * (1.0 / tk - 1.0 / T_REF))
@@ -92,12 +94,14 @@ def model(p, t, temp_c, soc):
 
 
 def fit_group(rows):
+    """对一组电芯做非线性最小二乘拟合。"""
     t = np.concatenate([r["days"] for r in rows])
     temp = np.concatenate([np.full(len(r["days"]), r["temp_c"]) for r in rows])
     soc = np.concatenate([np.full(len(r["days"]), r["soc"]) for r in rows])
     y = np.concatenate([r["loss_pct"] for r in rows])
 
     def residual(p):
+        """拟合残差（对数空间）。"""
         return model(p, t, temp, soc) - y
 
     p0 = [0.5, 2.0e4, 0.5, 0.5]
@@ -126,6 +130,7 @@ def fit_group(rows):
 
 
 def main():
+    """按化学体系分组拟合并导出 calendar_aging_fit.json。"""
     rows = load_data()
     print("usable cells:", len(rows), "points:", sum(len(r["days"]) for r in rows))
     if not rows:

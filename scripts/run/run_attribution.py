@@ -28,6 +28,7 @@ from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
+    """解析回合数与输出目录。"""
     parser = argparse.ArgumentParser(description="健康包络 × MPC/SAC 2×2 归因")
     parser.add_argument("--seeds", default="0,1,2,3,4")
     parser.add_argument("--n-ev", type=int, default=20)
@@ -37,6 +38,7 @@ def parse_args():
 
 
 def evaluate(policy_name, make_policy, seeds, health, aging, n_ev):
+    """在一种（包络×定价）组合下跑多种子评估。"""
     rows = []
     for seed in seeds:
         env = V2GEnv(
@@ -54,6 +56,7 @@ def evaluate(policy_name, make_policy, seeds, health, aging, n_ev):
 
 
 def arm_stats(name, rows):
+    """汇总某一实验臂的均值/置信区间。"""
     rewards = [r["reward"] for r in rows]
     return {
         "arm": name,
@@ -75,6 +78,7 @@ def arm_stats(name, rows):
 
 
 def main():
+    """2×2 归因实验：健康包络与分箱定价的独立贡献分解。"""
     args = parse_args()
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     out = Path(args.out)

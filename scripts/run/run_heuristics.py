@@ -38,12 +38,14 @@ from v2g.algorithms.cem import train_cem  # noqa: E402
 
 
 def run_cem_seed(env: V2GEnv, seed: int):
+    """单种子训练并评估 CEM。"""
     pol = CEMPolicy(seed=seed)
     train_cem(pol, env, seed=seed, generations=24, population=20)
     return pol, []
 
 
 def main():
+    """入口：进化算法家族全预算对比。"""
     seeds = (0, 1, 2, 3, 4)
     pop, iters = 24, 30
     trainers = [

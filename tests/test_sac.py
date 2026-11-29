@@ -20,6 +20,7 @@ from v2g.core.model import Action
 @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
 class TestSAC(unittest.TestCase):
     def test_action_mapping_respects_bounds(self):
+        """验证：action mapping respects bounds。"""
         from v2g.algorithms.sac import SACAgent
 
         agent = SACAgent(obs_dim=22, seed=0)
@@ -38,6 +39,7 @@ class TestSAC(unittest.TestCase):
             self.assertLessEqual(action.dn_kw, 80.0 - action.base_kw + 1e-9)
 
     def test_tiny_training_is_finite_and_safe(self):
+        """验证：tiny training is finite and safe。"""
         from v2g.algorithms.sac import SACPolicy, train_sac
 
         env = V2GEnv(seed=0, n_ev=2)
@@ -51,6 +53,7 @@ class TestSAC(unittest.TestCase):
         self.assertLess(env2.ledger["shortfall_kwh"], 0.05)
 
     def test_save_load_roundtrip(self):
+        """验证：save load roundtrip。"""
         from v2g.algorithms.sac import SACAgent
 
         agent = SACAgent(obs_dim=22, seed=1)
@@ -67,6 +70,7 @@ class TestSAC(unittest.TestCase):
         np.testing.assert_allclose(before, after, atol=1e-7)
 
     def test_lagrangian_rises_over_budget_and_falls_to_zero(self):
+        """验证：lagrangian rises over budget and falls to zero。"""
         from v2g.algorithms.sac import SACAgent
 
         agent = SACAgent(obs_dim=22, seed=0)

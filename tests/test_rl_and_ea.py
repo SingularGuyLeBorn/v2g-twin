@@ -20,6 +20,7 @@ from v2g.algorithms.heuristics import train_de_adaptive, train_nsga3_3obj, train
 
 class TestV3RLAndEA(unittest.TestCase):
     def test_sa_cma_es_de_adaptive_and_nsga3(self):
+        """验证：sa cma es de adaptive and nsga3。"""
         env = V2GEnv(seed=0, n_ev=10)
         p_cma, _, info_c = train_sa_cma_es_adaptive(env, train_seeds=(0,), val_seeds=(100,), pop_size=8, max_iters=10)
         self.assertIn("stop_reason", info_c)
@@ -37,12 +38,14 @@ class TestV3RLAndEA(unittest.TestCase):
 
     @unittest.skipUnless(HAS_SCIPY, "需要 scipy HiGHS")
     def test_distributed_admm_and_scaling(self):
+        """验证：distributed admm and scaling。"""
         rows = run_fleet_scaling_benchmark(n_evs=(10, 20), seed=0)
         self.assertEqual(len(rows), 6)
         self.assertTrue(all(r["violation_penalty"] == 0.0 for r in rows))
 
     @unittest.skipUnless(HAS_TORCH and HAS_SCIPY, "需要 torch 与 scipy")
     def test_v3_rl_residual_gru_iqn_mappo_and_adaptive_smoke(self):
+        """验证：v3 rl residual gru iqn mappo and adaptive smoke。"""
         from v2g.algorithms.rl import train_ctde_mappo, train_rl_adaptive
 
         env = V2GEnv(seed=0, n_ev=10, reward_shaping=True)

@@ -21,6 +21,7 @@ from v2g.algorithms.heuristics import (
 
 class TestHeuristicsAndRL(unittest.TestCase):
     def test_heuristics_smoke(self):
+        """验证：heuristics smoke。"""
         for fn in (
             lambda e: train_pso(e, seed=0, pop_size=4, iters=2),
             lambda e: train_ga(e, seed=0, pop_size=4, generations=2),
@@ -42,6 +43,7 @@ class TestHeuristicsAndRL(unittest.TestCase):
 
     @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
     def test_rl_algos_smoke(self):
+        """验证：rl algos smoke。"""
         from v2g.algorithms.rl import (
             train_ddpg,
             train_hrl,

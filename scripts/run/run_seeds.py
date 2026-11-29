@@ -22,6 +22,7 @@ from v2g.experiments import sweep_seeds  # noqa: E402
 
 
 def parse_args():
+    """解析种子列表。"""
     parser = argparse.ArgumentParser(description="多种子规则/CEM 对照")
     parser.add_argument("--n-ev", type=int, default=20)
     parser.add_argument("--cem-gens", type=int, default=4)
@@ -31,6 +32,7 @@ def parse_args():
 
 
 def summarize(rows, policy):
+    """汇总多种子均值/标准差/置信区间。"""
     subset = [r for r in rows if r["policy"] == policy]
     rewards = np.array([r["reward"] for r in subset])
     aging = np.array([r["aging_cost"] for r in subset])
@@ -50,6 +52,7 @@ def summarize(rows, policy):
 
 
 def main():
+    """入口：多种子对照（rule/MPC 等基线）。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

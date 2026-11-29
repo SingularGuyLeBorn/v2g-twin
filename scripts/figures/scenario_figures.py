@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 
 def render_attribution():
+    """2×2 归因图：健康包络 × 损伤定价的成本分解。"""
     rep = json.loads((RES_DIR / "attribution" / "summary.json").read_text(encoding="utf-8"))
     by_name = {r["arm"]: r for r in rep["arms"]}
     order = [
@@ -56,6 +57,7 @@ def render_attribution():
 # ---------------------------------------------------------------------------
 
 def render_traffic():
+    """交通层剖面图：到站窗口、排队与拥堵指标。"""
     day = load_day()
     zone_buses = (6, 18, 30)
     req = TrafficRequest(
@@ -126,6 +128,7 @@ def render_traffic():
 # ---------------------------------------------------------------------------
 
 def render_multiday_30d():
+    """30 天长周期对比图：累计收益与 SOH 衰减轨迹。"""
     rows = list(csv.DictReader((RES_DIR / "multiday" / "daily.csv").open(encoding="utf-8")))
     b5_30d = json.loads((RES_DIR / "dynamic_twin" / "report.json").read_text(encoding="utf-8"))["multiday_30d_b5"]
     days = np.arange(1, 31)

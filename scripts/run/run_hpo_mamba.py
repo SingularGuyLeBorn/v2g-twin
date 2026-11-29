@@ -32,6 +32,7 @@ from v2g.algorithms.tuning import AdaptiveHPO, PlateauEscapeConfig, PlateauEscap
 
 def _train_mamba_adaptive(cells, tr_names, va_names, feat_mean, feat_std, t_max,
                           seq_len, cfg, max_epochs=60, seed=0, device="cuda"):
+    """带平台期逃逸的 PG-Mamba 自适应训练。"""
     dev = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
     torch.manual_seed(seed)
     x_np, y_np = build_seq_with_ytraj(cells, tr_names, feat_mean, feat_std, t_max, seq_len)
@@ -88,6 +89,7 @@ def _train_mamba_adaptive(cells, tr_names, va_names, feat_mean, feat_std, t_max,
 
 
 def main():
+    """入口：PG-Mamba 三集隔离 HPO。"""
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--seq-len", type=int, default=16)

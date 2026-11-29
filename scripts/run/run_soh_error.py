@@ -21,6 +21,7 @@ from v2g.experiments import sweep_soh_error  # noqa: E402
 
 
 def parse_args():
+    """解析偏差/噪声网格。"""
     parser = argparse.ArgumentParser(description="SOH 观测偏差敏感性")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-ev", type=int, default=20)
@@ -29,6 +30,7 @@ def parse_args():
 
 
 def main():
+    """入口：SOH 观测误差敏感性扫描。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

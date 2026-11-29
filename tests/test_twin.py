@@ -9,6 +9,7 @@ from v2g.battery.twin import initial_states, step_true
 
 class TestTwinV3(unittest.TestCase):
     def test_online_hi_and_conformal_calibrator(self):
+        """验证：online hi and conformal calibrator。"""
         rng = np.random.RandomState(0)
         cal = SplitConformalCalibrator(alpha=0.10)
         q = cal.fit([0.95, 0.94, 0.93, 0.96, 0.92], [0.96, 0.93, 0.95, 0.95, 0.94])
@@ -27,6 +28,7 @@ class TestTwinV3(unittest.TestCase):
         self.assertGreater(st.t_core_c, st.temp_c)
 
     def test_conformal_and_robust_tube_tighten_lower_bound(self):
+        """验证：conformal and robust tube tighten lower bound。"""
         ev = EVSpec(0, 18, 32, 64, 50.0, 0.95, 0.65, 0.75, 7.0, 4.0)
         p, a = BatteryParams(), AgingParams()
         box_base = flex_box(ev, 0.65, 0.95, 0.0, 58, p, a)

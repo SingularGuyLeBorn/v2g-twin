@@ -12,6 +12,7 @@ from v2g.algorithms.mpc import MPCPolicy
 
 class TestMPC(unittest.TestCase):
     def test_mpc_meets_departure_with_small_fleet(self):
+        """验证：mpc meets departure with small fleet。"""
         env = V2GEnv(seed=0, n_ev=6)
         policy = MPCPolicy(load_day())
         run_episode(env, policy)
@@ -20,6 +21,7 @@ class TestMPC(unittest.TestCase):
         self.assertGreaterEqual(env.ledger["violation_penalty"], 0.0)
 
     def test_health_and_box_capacity_in_observation(self):
+        """验证：health and box capacity in observation。"""
         health = V2GEnv(seed=0, n_ev=4, health_envelope=True)
         box = V2GEnv(seed=0, n_ev=4, health_envelope=False, aging_price="linear")
         h_obs = health.reset(seed=0)
@@ -37,6 +39,7 @@ class TestMPC(unittest.TestCase):
         )
 
     def test_energy_observation_is_finite(self):
+        """验证：energy observation is finite。"""
         env = V2GEnv(seed=0, n_ev=4)
         obs = env.reset(seed=0)
         while obs[ObsIndex.N_PRESENT] == 0.0:

@@ -38,6 +38,7 @@ SEEDS = list(range(5))
 
 
 def _make_env(regime: str, seed: int, ctrl_shield: bool = False, sessions=None):
+    """按消融档位 A0-A6 构造对应物理配置的环境。"""
     base_kw = dict(seed=seed, n_ev=20, volt_var=True)
     if ctrl_shield:
         base_kw.update(
@@ -282,6 +283,7 @@ def run_multiday_b5(n_days: int = 30, seed: int = 0):
 
 
 def _plot_figure(report: dict):
+    """绘制 7 档消融与 30 天 B5 演化图。"""
     ablation_summary = report["regimes"]
     diag = report["cell_diagnostics"]
     regimes = list(ablation_summary.keys())
@@ -349,6 +351,7 @@ def _plot_figure(report: dict):
 
 
 def main():
+    """入口：B5 动态孪生全量消融 + 30 天长周期验证。"""
     if "--plot-only" in sys.argv:
         report = json.loads((OUT_DIR / "report.json").read_text(encoding="utf-8"))
         _plot_figure(report)

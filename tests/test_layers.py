@@ -14,12 +14,14 @@ from v2g.traffic import endogenous_price_rebound, generate_traffic_fleet
 
 class TestV3Layers(unittest.TestCase):
     def test_volt_var_improves_minimum_voltage(self):
+        """验证：volt var improves minimum voltage。"""
         grid = load_case33(zone_buses=(6, 18, 30))
         r_no_q = grid.solve_multi({29: 150.0, 17: 80.0}, load_mult=0.60, pv_kw=0.0, volt_var=False)
         r_vv = grid.solve_multi({29: 150.0, 17: 80.0}, load_mult=0.60, pv_kw=0.0, volt_var=True)
         self.assertGreater(r_vv.v_min, r_no_q.v_min)
 
     def test_rerouting_and_endogenous_price(self):
+        """验证：rerouting and endogenous price。"""
         req = TrafficRequest(n_ev=20, seed=0, zone_buses=(6, 18, 30))
         t3 = generate_traffic_fleet("T3", req)
         t3r = generate_traffic_fleet("T3_REROUTE", req)
@@ -28,6 +30,7 @@ class TestV3Layers(unittest.TestCase):
         self.assertGreater(p_reb[1], p_reb[0])
 
     def test_hybrid_bess_breaks_4s_agc_boundary(self):
+        """验证：hybrid bess breaks 4s agc boundary。"""
         env = V2GEnv(seed=0, n_ev=20)
         run_episode(env, RuleBasedPolicy())
         base_agc = track_day(env.history, ramp_kw_per_s=20 * 4.0 / 900.0, seed=0)
@@ -36,6 +39,7 @@ class TestV3Layers(unittest.TestCase):
         self.assertLess(hyb_agc["normalized_rms"], 0.05)
 
     def test_aligned_public_online_hi_and_robust_tube(self):
+        """验证：aligned public online hi and robust tube。"""
         obs_hi = OnlineWaveformSohObserver(init_prior=0.95)
         env = V2GEnv(
             seed=0, n_ev=20, aligned_public=True, soh_observer=obs_hi,

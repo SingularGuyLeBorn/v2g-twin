@@ -25,6 +25,7 @@ RAW = REPO.parent / "data_raw"
 
 
 def parse_args():
+    """解析输出路径与打包选项。"""
     parser = argparse.ArgumentParser(description="打包 v2g-twin 可迁移部署包")
     parser.add_argument("--output", default=str(REPO.parent / "v2g-twin-portable.zip"))
     parser.add_argument("--no-results", action="store_true")
@@ -32,6 +33,7 @@ def parse_args():
 
 
 def run_git_archive() -> bytes:
+    """用 git archive 导出干净源码树。"""
     return subprocess.run(
         ["git", "archive", "--format=tar", "HEAD"],
         cwd=REPO, check=True, stdout=subprocess.PIPE,
@@ -39,6 +41,7 @@ def run_git_archive() -> bytes:
 
 
 def copy_file(src: Path, dst: Path):
+    """复制单文件并记录。"""
     if not src.exists():
         raise FileNotFoundError("缺少离线数据: %s" % src)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +49,7 @@ def copy_file(src: Path, dst: Path):
 
 
 def copy_tree(src: Path, dst: Path):
+    """递归复制目录（按排除规则过滤）。"""
     if not src.exists():
         raise FileNotFoundError("缺少离线数据: %s" % src)
     shutil.copytree(src, dst, dirs_exist_ok=True)
@@ -72,6 +76,7 @@ def stage_initial_materials(stage: Path):
 
 
 def stage_raw_data(stage: Path):
+    """把可再分发的原始数据切片加入打包区。"""
     raw_stage = stage / "data_raw"
     copy_tree(RAW / "xjtu", raw_stage / "xjtu")
     copy_file(
@@ -92,6 +97,7 @@ def stage_raw_data(stage: Path):
 
 
 def sha256_file(path: Path) -> str:
+    """计算文件 SHA-256。"""
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -100,6 +106,7 @@ def sha256_file(path: Path) -> str:
 
 
 def write_manifest(stage: Path):
+    """生成 MANIFEST.sha256 校验清单。"""
     files = sorted(p for p in stage.rglob("*") if p.is_file())
     lines = []
     for path in files:
@@ -113,6 +120,7 @@ def write_manifest(stage: Path):
 
 
 def zip_stage(stage: Path, output: Path):
+    """压缩打包区为最终 zip。"""
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         raise FileExistsError("输出文件已存在，请先移走: %s" % output)

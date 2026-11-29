@@ -19,6 +19,7 @@ from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
+    """解析分区节点参数。"""
     parser = argparse.ArgumentParser(description="节点放置检查")
     parser.add_argument("--seeds", default="0,1,2,3,4")
     parser.add_argument("--n-ev", type=int, default=20)
@@ -27,6 +28,7 @@ def parse_args():
 
 
 def main():
+    """入口：多分区（6/18/30 节点）并网实验。"""
     args = parse_args()
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     out = Path(args.out)

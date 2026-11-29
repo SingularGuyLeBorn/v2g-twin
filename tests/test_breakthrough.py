@@ -18,6 +18,7 @@ from v2g.algorithms.solvers import (
 
 class TestV5Breakthrough(unittest.TestCase):
     def test_dynamic_conformal_departure_shield(self):
+        """验证：dynamic conformal departure shield。"""
         env_dyn = V2GEnv(
             seed=1,
             n_ev=20,
@@ -30,6 +31,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertAlmostEqual(env_dyn.ledger["shortfall_kwh"], 0.0, places=5)
 
     def test_causal_agc_predictor_and_solver(self):
+        """验证：causal agc predictor and solver。"""
         pred = CausalAGCPredictor(order=4, ridge=1e-2)
         for k in range(20):
             pred.observe(0.6 * np.sin(2.0 * np.pi * k / 24.0))
@@ -51,6 +53,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertGreater(env.ledger["reward"], -250.0)
 
     def test_reserve_guided_td3_agc_memory_smoke(self):
+        """验证：reserve guided td3 agc memory smoke。"""
         env = V2GEnv(
             seed=0,
             reward_shaping=True,
@@ -78,6 +81,7 @@ class TestV5Breakthrough(unittest.TestCase):
         run_episode(env, pol)
         self.assertTrue(np.isfinite(env.ledger["reward"]))
     def test_reserve_max_milp(self):
+        """验证：reserve max milp。"""
         env_rm = V2GEnv(seed=0, n_ev=20)
         pol_rm = ReserveMaxMILPPolicy(env_rm.day, horizon=10)
         run_episode(env_rm, pol_rm)
@@ -89,6 +93,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertGreater(env_rm.ledger["reward"], env_base.ledger["reward"])
 
     def test_exact_trajectory_ceiling_solver(self):
+        """验证：exact trajectory ceiling solver。"""
         solver = ExactTrajectoryCeilingSolver(n_ev=20, n_passes=1, n_grid=3, step_stride=4)
         res = solver.solve(seed=0)
         self.assertAlmostEqual(res["shortfall_kwh"], 0.0, places=4)
@@ -96,6 +101,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertGreater(res["reward"], res["reserve_max_reward"])
 
     def test_reserve_guided_td3_smoke(self):
+        """验证：reserve guided td3 smoke。"""
         env = V2GEnv(seed=0, reward_shaping=True, robust_tube=True)
         pol, hist, summ = train_reserve_guided_td3(
             env,
@@ -115,6 +121,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertTrue(np.isfinite(env.ledger["reward"]))
 
     def test_real_public_pjm_and_urbanev_fixtures(self):
+        """验证：real public pjm and urbanev fixtures。"""
         import csv
         from pathlib import Path
         from v2g.problem.agc import track_day, track_day_hybrid_bess
@@ -158,6 +165,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertLess(bess_tr["normalized_rms"], ev_tr["normalized_rms"] * 0.25)
 
     def test_wallclock_telemetry_and_anytime_fallback(self):
+        """验证：wallclock telemetry and anytime fallback。"""
         from v2g.algorithms.solvers import ScenarioTreeDROMILPPolicy, WallClockTimedPolicy
 
         # 1) 不限时 (deadline_ms=None) 与宽松 5000ms 约束均不破坏主策略，且真实记录每步毫秒耗时
@@ -188,6 +196,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertAlmostEqual(env_tight.ledger["shortfall_kwh"], 0.0, places=4)
 
     def test_ramp_constrained_bid_and_pjm_settlement(self):
+        """验证：ramp constrained bid and pjm settlement。"""
         from pathlib import Path
 
         regd4s_path = Path(__file__).resolve().parent.parent / "data" / "pjm_regd_4s.csv"
@@ -240,6 +249,7 @@ class TestV5Breakthrough(unittest.TestCase):
         self.assertGreater(env_bess.ledger["reserve_revenue"], env_capped.ledger["reserve_revenue"])
 
     def test_opd_privileged_distillation_and_edge_latency(self):
+        """验证：opd privileged distillation and edge latency。"""
         from v2g.algorithms.rl import train_opd_student
         from v2g.algorithms.solvers import WallClockTimedPolicy
 

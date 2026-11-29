@@ -61,6 +61,7 @@ def build_sequence_dataset(cells, names, feat_mean, feat_std, t_max, seq_len):
 
 
 def eval_per_cell(predict_fn, cells, names, feat_mean, feat_std, t_max, seq_len):
+    """逐电芯评估 MAPE。"""
     per_cell, all_err = {}, []
     by_ds = {}
     for name in names:
@@ -88,6 +89,7 @@ def eval_per_cell(predict_fn, cells, names, feat_mean, feat_std, t_max, seq_len)
 
 def train_pinn_mamba(x_tr, y_tr, epochs, batch, lr, alpha, beta, seed,
                      device, d_model=64, n_layers=2, d_state=16):
+    """训练物理引导 Mamba（PG-Mamba 前身）。"""
     torch.manual_seed(seed)
     F = MambaSohNet(feat_dim=16, d_model=d_model, n_layers=n_layers,
                     d_state=d_state).to(device)
@@ -142,6 +144,7 @@ def train_pinn_mamba(x_tr, y_tr, epochs, batch, lr, alpha, beta, seed,
 
 
 def train_seq_baseline(model, x_tr, y_tr, epochs, batch, lr, seed, device):
+    """训练序列基线（Transformer/CNN/MLP）。"""
     torch.manual_seed(seed)
     model = model.to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -167,7 +170,9 @@ def train_seq_baseline(model, x_tr, y_tr, epochs, batch, lr, seed, device):
 
 
 def make_predict_fn(model, device, eval_batch=8192):
+    """构造统一预测接口。"""
     def _pred(x_win_np):
+        """单序列预测闭包。"""
         model.eval()
         out = []
         with torch.no_grad():
@@ -206,6 +211,7 @@ def export_seq_sessions(cells, test_names, seq_len, out_path: Path):
 
 
 def plot_comparison(results: dict, seq_ablation: dict, out_path: Path):
+    """绘制模型对比图。"""
     fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4))
 
     names = list(results.keys())
@@ -237,6 +243,7 @@ def plot_comparison(results: dict, seq_ablation: dict, out_path: Path):
 
 
 def main():
+    """入口：B2 序列建模训练与对照。"""
     p = argparse.ArgumentParser(description="B2: Mamba Sequence SOH on 387 cells")
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--batch", type=int, default=2048)

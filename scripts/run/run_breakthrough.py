@@ -32,6 +32,7 @@ from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def _eval_seeds(pol_or_fn, seeds, n_ev: int = 20, robust_tube: bool = True) -> dict:
+    """在 Test/Unseen 种子集上评估一个策略。"""
     rews, engs, ages, ress, shorts, v_viols = [], [], [], [], [], []
     for s in seeds:
         e = V2GEnv(seed=int(s), n_ev=n_ev, robust_tube=robust_tube)
@@ -60,6 +61,7 @@ def _eval_seeds(pol_or_fn, seeds, n_ev: int = 20, robust_tube: bool = True) -> d
 
 
 def _agg_multi_seed(runs: list) -> dict:
+    """聚合多种子结果为均值±标准差。"""
     all_rews = np.concatenate([np.asarray(r["per_seed"], dtype=float) for r in runs])
     q20 = float(np.quantile(all_rews, 0.20))
     cvar = float(np.mean(all_rews[all_rews <= q20])) if np.any(all_rews <= q20) else q20
@@ -76,6 +78,7 @@ def _agg_multi_seed(runs: list) -> dict:
 
 
 def main():
+    """入口：物理天花板测定 + ReserveMax/引导 TD3 突破基准。"""
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--max-episodes", type=int, default=800)
@@ -137,6 +140,7 @@ def main():
     hpo = AdaptiveHPO(space, n_init=4, n_refine=2, seed=26, maximize=True)
 
     def _trial(cfg, tid):
+        """单次 HPO 试验：训练 Reserve-Guided-TD3 并验证集打分。"""
         pol, _, summ = train_reserve_guided_td3(
             env_tr,
             seed=tid,

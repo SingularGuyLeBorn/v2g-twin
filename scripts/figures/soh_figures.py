@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 
 def render_soh_tracking():
+    """SOH 跟踪图：估计值 vs 真值 + 误差分层着色。"""
     rows_ts = list(csv.DictReader((RES_DIR / "pinn_soh" / "timeseries.csv").open(encoding="utf-8")))
     rows_ev = list(csv.DictReader((RES_DIR / "pinn_soh" / "per_ev.csv").open(encoding="utf-8")))
 
@@ -62,6 +63,7 @@ def render_soh_tracking():
 # ---------------------------------------------------------------------------
 
 def render_transfer():
+    """跨化学体系迁移曲线：零样本/少样本 MAPE 随标定数变化。"""
     rep = json.loads((RES_DIR / "transfer" / "report.json").read_text(encoding="utf-8"))
     methods = rep["methods"]
     names = list(methods.keys())
@@ -101,6 +103,7 @@ def render_transfer():
 # ---------------------------------------------------------------------------
 
 def render_mamba_seq():
+    """序列模型对比图：Mamba/Transformer/CNN/MLP 在不同 L 下的 MAPE。"""
     rep = json.loads((RES_DIR / "mamba_seq" / "report.json").read_text(encoding="utf-8"))
     pg = json.loads((RES_DIR / "pg_mamba" / "report.json").read_text(encoding="utf-8"))
     hpo_mamba_rep = json.loads((RES_DIR / "hpo_mamba" / "report.json").read_text(encoding="utf-8"))

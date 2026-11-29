@@ -41,11 +41,14 @@ NOMINAL_AH = {
 
 
 class Sin(nn.Module):
+    """sine 激活层。"""
     def forward(self, x):
+        """逐元素 sin。"""
         return torch.sin(x)
 
 
 def make_f():
+    """构建 F 网络。"""
     return nn.Sequential(
         nn.Linear(17, 60), Sin(),
         nn.Linear(60, 60), Sin(),
@@ -56,6 +59,7 @@ def make_f():
 
 
 def make_g():
+    """构建 G 动力学网络。"""
     return nn.Sequential(
         nn.Linear(35, 60), Sin(),
         nn.Linear(60, 60), Sin(),
@@ -64,6 +68,7 @@ def make_g():
 
 
 def load_cells(max_cycles=None):
+    """读取 387 芯全量数据（XJTU/MIT/HUST/TJU）。"""
     cells = {}
     for dirpath, _, files in os.walk(DATA_ROOT):
         for fn in sorted(files):
@@ -100,6 +105,7 @@ def load_cells(max_cycles=None):
 
 
 def split_cells(cells, holdout_dataset=None):
+    """按电芯分层划分 Train/Val/Test（防泄漏）。"""
     if holdout_dataset:
         test = sorted(n for n, (_, _, ds) in cells.items() if ds == holdout_dataset)
         train = sorted(n for n in cells if n not in set(test))
@@ -114,6 +120,7 @@ def split_cells(cells, holdout_dataset=None):
 
 
 def build_arrays(cells, names, feat_mean, feat_std, t_max):
+    """组装全量特征/标签数组。"""
     xs, ts, ys = [], [], []
     for name in names:
         x, y, _ = cells[name]
@@ -129,6 +136,7 @@ def build_arrays(cells, names, feat_mean, feat_std, t_max):
 
 
 def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed, swan=None):
+    """全量 PINN 训练循环。"""
     torch.manual_seed(seed)
     opt = torch.optim.Adam(list(F.parameters()) + list(G.parameters()), lr=lr)
     n = x.shape[0]
@@ -165,6 +173,7 @@ def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed, swan=None):
 
 
 def train_mlp(model, x, t, y, epochs, batch, lr, seed):
+    """MLP 对照训练。"""
     torch.manual_seed(seed)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     for _ in range(epochs):
@@ -194,6 +203,7 @@ def evaluate(predict, cells, names, feat_mean, feat_std, t_max):
 
 
 def main():
+    """入口：387 芯全量训练与跨体系留出评估。"""
     p = argparse.ArgumentParser(description="PINN4SOH on 387 Nature cells")
     p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--batch", type=int, default=None,

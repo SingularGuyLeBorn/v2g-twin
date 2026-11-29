@@ -26,6 +26,7 @@ def _write(path, fields, rows):
 
 class TestDataCheck(unittest.TestCase):
     def test_valid_data_passes(self):
+        """验证：valid data passes。"""
         result = validate_data()
         self.assertEqual(result["files"], 3)
         self.assertEqual(result["columns"], 17)
@@ -37,6 +38,7 @@ class TestDataCheck(unittest.TestCase):
         return dst
 
     def test_missing_provenance_fails(self):
+        """验证：missing provenance fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "sources.csv")
@@ -49,6 +51,7 @@ class TestDataCheck(unittest.TestCase):
                 validate_data(data)
 
     def test_out_of_range_fails(self):
+        """验证：out of range fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "day.csv")
@@ -58,6 +61,7 @@ class TestDataCheck(unittest.TestCase):
                 validate_data(data)
 
     def test_missing_column_fails(self):
+        """验证：missing column fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "day.csv")
@@ -68,6 +72,7 @@ class TestDataCheck(unittest.TestCase):
                 validate_data(data)
 
     def test_day_step_order_fails(self):
+        """验证：day step order fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "day.csv")
@@ -77,6 +82,7 @@ class TestDataCheck(unittest.TestCase):
                 validate_data(data)
 
     def test_day_hour_mismatch_fails(self):
+        """验证：day hour mismatch fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "day.csv")
@@ -86,6 +92,7 @@ class TestDataCheck(unittest.TestCase):
                 validate_data(data)
 
     def test_critical_column_statuses(self):
+        """验证：critical column statuses。"""
         _, rows = _read(DATA_DIR / "sources.csv")
         status = {(r["file"], r["column"]): r["status"] for r in rows}
         self.assertEqual(status[("bus.csv", "p_kw")], "public")
@@ -95,6 +102,7 @@ class TestDataCheck(unittest.TestCase):
         self.assertEqual(status[("day.csv", "price_buy")], "scenario")
 
     def test_bad_status_fails(self):
+        """验证：bad status fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "sources.csv")
@@ -104,6 +112,7 @@ class TestDataCheck(unittest.TestCase):
                 validate_data(data)
 
     def test_extra_provenance_fails(self):
+        """验证：extra provenance fails。"""
         with tempfile.TemporaryDirectory() as tmp:
             data = self._copy_data(tmp)
             fields, rows = _read(data / "sources.csv")

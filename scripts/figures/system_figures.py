@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 
 def render_frontier():
+    """前沿机理四联图：TTA+ACI、Gossip-ADMM、Stackelberg、DA-RT。"""
     rep = json.loads((RES_DIR / "frontier" / "report.json").read_text(encoding="utf-8"))
     fig, axes = plt.subplots(2, 2, figsize=(11.8, 8.4))
     fig.subplots_adjust(hspace=0.40, wspace=0.35, left=0.08, right=0.93, top=0.92, bottom=0.09)
@@ -103,6 +104,7 @@ def render_frontier():
     plt.close(fig)
 
 def render_mechanisms():
+    """机制消融图：4 s AGC 波形、鲁棒管、20-200 车扩展性。"""
     rep = json.loads((RES_DIR / "mechanisms" / "report.json").read_text(encoding="utf-8"))
     fig, axes = plt.subplots(1, 3, figsize=(13.6, 4.3))
     fig.subplots_adjust(wspace=0.33, left=0.06, right=0.98, top=0.84, bottom=0.16)
@@ -184,6 +186,7 @@ def render_mechanisms():
     plt.close(fig)
 
 def render_socp_gnn():
+    """SOCP-OPF 精确 AC 校验 + GNN-MAPPO 拓扑重构图。"""
     frontier_rep = json.loads((RES_DIR / "frontier" / "report.json").read_text(encoding="utf-8"))
     multiseed_rep = json.loads((RES_DIR / "multiseed" / "report.json").read_text(encoding="utf-8"))
 

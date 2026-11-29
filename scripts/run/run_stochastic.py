@@ -29,6 +29,7 @@ from v2g.algorithms.stochastic import StochasticPlanner, make_scenarios  # noqa:
 
 
 def parse_args():
+    """解析场景数与风险权重。"""
     parser = argparse.ArgumentParser(description="两阶段随机规划对照")
     parser.add_argument("--ev-seeds", default="0,1")
     parser.add_argument("--test-scenarios", type=int, default=5)
@@ -38,6 +39,7 @@ def parse_args():
 
 
 def apply_scenario(env, scenario):
+    """把场景曲线注入日 profile。"""
     base = env.day
     env.day = DayProfile(
         load_mult=base.load_mult.copy(),
@@ -51,6 +53,7 @@ def apply_scenario(env, scenario):
 
 
 def evaluate(name, make_policy, ev_seeds, test_scenarios, nominal_day, n_ev):
+    """在场景集上评估随机规划策略。"""
     rows = []
     for sidx, scenario in enumerate(test_scenarios):
         for seed in ev_seeds:
@@ -69,6 +72,7 @@ def evaluate(name, make_policy, ev_seeds, test_scenarios, nominal_day, n_ev):
 
 
 def main():
+    """入口：两阶段随机规划对照实验。"""
     args = parse_args()
     ev_seeds = [int(x) for x in args.ev_seeds.split(",") if x.strip()]
     out = Path(args.out)

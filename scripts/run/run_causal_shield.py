@@ -34,6 +34,7 @@ from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def _eval_seeds(pol_or_fn, seeds, n_ev: int = 20, **env_kw) -> dict:
+    """在指定种子集上评估策略（收益/缺口）。"""
     rews, engs, ages, ress, shorts, v_viols = [], [], [], [], [], []
     for s in seeds:
         e = V2GEnv(seed=int(s), n_ev=n_ev, **env_kw)
@@ -62,6 +63,7 @@ def _eval_seeds(pol_or_fn, seeds, n_ev: int = 20, **env_kw) -> dict:
 
 
 def _agg_multi_seed(runs: list) -> dict:
+    """聚合多种子统计。"""
     all_rews = np.concatenate([np.asarray(r["per_seed"], dtype=float) for r in runs])
     q20 = float(np.quantile(all_rews, 0.20))
     cvar = float(np.mean(all_rews[all_rews <= q20])) if np.any(all_rews <= q20) else q20
@@ -78,6 +80,7 @@ def _agg_multi_seed(runs: list) -> dict:
 
 
 def main():
+    """入口：动态 Conformal 护盾 + 因果 AR(4) AGC 反演基准。"""
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--max-episodes", type=int, default=800)
@@ -125,6 +128,7 @@ def main():
     hpo = AdaptiveHPO(space, n_init=4, n_refine=2, seed=27, maximize=True)
 
     def _trial(cfg, tid):
+        """单次 HPO 试验：因果 AGC 学生训练与验证。"""
         pol, _, summ = train_reserve_guided_td3(
             env_tr,
             seed=tid,

@@ -85,6 +85,7 @@ def eval_accuracy_and_monotonicity(model, cells, names, feat_mean, feat_std,
 
 def train_variant(x_tr, y_seq_tr, epochs, batch, lr, lam_traj, lam_mono,
                   lam_smooth, seed, device, swan=None, prefix="pg_mamba"):
+    """训练一个 PG-Mamba 变体（差分物理约束）。"""
     torch.manual_seed(seed)
     model = MambaSohNet(feat_dim=16, d_model=64, n_layers=2, d_state=16).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -125,6 +126,7 @@ def train_variant(x_tr, y_seq_tr, epochs, batch, lr, lam_traj, lam_mono,
 
 
 def main():
+    """入口：PG-Mamba 387 芯训练与导出。"""
     p = argparse.ArgumentParser(description="Physics-Guided Temporal Mamba (PG-Mamba)")
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--batch", type=int, default=2048)

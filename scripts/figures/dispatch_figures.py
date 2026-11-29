@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 
 def render_closed_loop():
+    """闭环日曲线图：价格/功率/SOC/电压四联面板。"""
     env = V2GEnv(seed=0, n_ev=20)
     run_episode(env, RuleBasedPolicy())
     steps = np.array([h["step"] for h in env.history])
@@ -71,6 +72,7 @@ def render_closed_loop():
 # ---------------------------------------------------------------------------
 
 def render_solvers():
+    """求解器家族对比图：收益-缺口散点与耗时。"""
     rep = json.loads((RES_DIR / "solvers" / "report.json").read_text(encoding="utf-8"))
     order = ["Rule", "TwoStage-Stoch", "DP-MPC", "Std-MILP", "Rolling-MILP", "Oracle-MILP"]
     fig, ax = plt.subplots(figsize=(9.4, 4.3))
@@ -101,6 +103,7 @@ def render_solvers():
     plt.close(fig)
 
 def render_breakthrough():
+    """物理上限与因果突破对比图（天花板 vs 各因果控制器）。"""
     rep = json.loads((RES_DIR / "breakthrough" / "report.json").read_text(encoding="utf-8"))
     r27 = json.loads((RES_DIR / "causal_shield" / "report.json").read_text(encoding="utf-8"))
     ceil_t = rep["true_exact_ceiling"]["test_0_4"]
@@ -200,6 +203,7 @@ def render_breakthrough():
 # ---------------------------------------------------------------------------
 
 def _staged_and_pareto_cache():
+    """读取/构建 staged 集成与 Pareto 前沿的缓存数据。"""
     cache_p = RES_DIR / "causal_pareto" / "causal_agc_pareto.json"
     if cache_p.exists():
         return json.loads(cache_p.read_text(encoding="utf-8"))
@@ -251,6 +255,7 @@ def _staged_and_pareto_cache():
 
 
 def render_pareto_and_stages():
+    """Pareto 前沿 + 分阶段集成收益图。"""
     rep = json.loads((RES_DIR / "causal_pareto" / "report.json").read_text(encoding="utf-8"))
     v5p = _staged_and_pareto_cache()
 

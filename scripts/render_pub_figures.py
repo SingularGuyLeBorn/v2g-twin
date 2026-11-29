@@ -36,6 +36,7 @@ from scripts.figures.common import RES_DIR, _apply_pub_style  # noqa: E402
 
 
 def main():
+    """渲染全套论文插图（--with-ea 时重跑 EA 曲线缓存）。"""
     p = argparse.ArgumentParser()
     p.add_argument("--with-ea", action="store_true", help="同时重跑/刷新 EA 收敛曲线缓存")
     args = p.parse_args()

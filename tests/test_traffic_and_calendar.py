@@ -10,6 +10,7 @@ from v2g.traffic import generate_traffic_fleet
 
 class TestCalendarAndTraffic(unittest.TestCase):
     def test_calendar_aging_monotonic_in_temp_and_soc(self):
+        """验证：calendar aging monotonic in temp and soc。"""
         m = CalendarAgingModel(chemistry="NMC", age_days=365.0)
         r_cool = m.rate_pct_per_hour(soc=0.5, temp_c=25.0)
         r_hot = m.rate_pct_per_hour(soc=0.5, temp_c=45.0)
@@ -19,6 +20,7 @@ class TestCalendarAndTraffic(unittest.TestCase):
         self.assertGreater(r_cool, 0.0)
 
     def test_traffic_layers_t0_to_t3_and_price_sensitivity(self):
+        """验证：traffic layers t0 to t3 and price sensitivity。"""
         day = load_day()
         req_base = TrafficRequest(
             n_ev=20, seed=0, zone_buses=(6, 18, 30),

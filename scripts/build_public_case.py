@@ -25,6 +25,7 @@ EUR_CNY = 7.0
 
 
 def parse_args():
+    """解析数据源与输出目录参数。"""
     parser = argparse.ArgumentParser(description="生成公开数据算例")
     parser.add_argument("--raw-root", default=str(DEFAULT_RAW))
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "data"))
@@ -32,6 +33,7 @@ def parse_args():
 
 
 def load_opsd(raw_root):
+    """读取 Open Power System Data 时间序列。"""
     path = Path(raw_root) / "public" / "opsd_30min.csv"
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
@@ -40,6 +42,7 @@ def load_opsd(raw_root):
         raise ValueError("OPSD 当天应有 48 个 30 min 点，实际 %d" % len(rows))
 
     def values(name):
+        """提取指定列的数值数组。"""
         out = []
         for r in rows:
             v = r[name]
@@ -57,6 +60,7 @@ def load_opsd(raw_root):
 
 
 def load_weather(raw_root):
+    """读取 Open-Meteo 天气 JSON。"""
     path = Path(raw_root) / "public" / "openmeteo_dublin_20150615.json"
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -86,6 +90,7 @@ def load_arrival_weights(raw_root):
 
 
 def build_day(load, price, temp, ghi, out_dir):
+    """合成公开日曲线 day_public.csv。"""
     load15 = np.repeat(load, 2)
     price15 = np.repeat(price, 2)
     lo, hi = float(load15.min()), float(load15.max())
@@ -135,6 +140,7 @@ def build_days_30d(raw_root, out_dir):
     ghi_h = np.array(weather["hourly"]["shortwave_radiation"], dtype=float)
 
     def values(day_rows, name):
+        """提取 30 天矩阵的某日列。"""
         arr = np.array([
             float(r[name]) if r[name] not in ("", None) else np.nan
             for r in day_rows
@@ -183,6 +189,7 @@ def build_days_30d(raw_root, out_dir):
 
 
 def build_fleet(weights, seed, out_dir):
+    """生成公开车队 fleet_public.csv。"""
     rng = np.random.RandomState(seed)
     arrivals = rng.choice(96, size=20, replace=True, p=weights)
     arrivals = np.sort(arrivals)
@@ -206,6 +213,7 @@ def build_fleet(weights, seed, out_dir):
 
 
 def main():
+    """构建全部公开数据文件并登记 sources.csv。"""
     args = parse_args()
     raw = Path(args.raw_root)
     out = Path(args.out_dir)

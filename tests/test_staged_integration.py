@@ -20,6 +20,7 @@ from v2g.algorithms.mpc import MPCPolicy
 class TestStagedMerge(unittest.TestCase):
     @unittest.skipUnless(HAS_SCIPY, "需要 scipy HiGHS 求解器")
     def test_env_with_calendar_aging_and_traffic_t1_t3(self):
+        """验证：env with calendar aging and traffic t1 t3。"""
         from v2g.algorithms.solvers import RollingMILPPolicy
 
         for tl in ("T1", "T2", "T3"):
@@ -37,6 +38,7 @@ class TestStagedMerge(unittest.TestCase):
 
     @unittest.skipUnless(HAS_TORCH, "需要训练端 torch")
     def test_env_with_mamba_observer_sessions(self):
+        """验证：env with mamba observer sessions。"""
         from v2g.battery.mamba_soh import MambaSohObserver, load_seq_sessions
 
         sessions = load_seq_sessions()

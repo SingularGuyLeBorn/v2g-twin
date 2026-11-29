@@ -29,12 +29,14 @@ from v2g.algorithms.solvers import RollingMILPPolicy  # noqa: E402
 
 
 def bootstrap_ci(diffs: np.ndarray, n_boot: int = 5000, seed: int = 0):
+    """自助法置信区间。"""
     rng = np.random.RandomState(seed)
     means = [float(np.mean(rng.choice(diffs, size=len(diffs), replace=True))) for _ in range(n_boot)]
     return [round(float(np.percentile(means, 2.5)), 4), round(float(np.percentile(means, 97.5)), 4)]
 
 
 def paired_tests(a, b):
+    """配对显著性检验（Wilcoxon/符号检验）。"""
     xa = np.asarray(a, dtype=float)
     xb = np.asarray(b, dtype=float)
     diff = xa - xb
@@ -54,6 +56,7 @@ def paired_tests(a, b):
 
 
 def run_integrated_30d(policy_factory, days=30, seed=0, day_profiles=None):
+    """跑 30 天集成闭环并逐日记录。"""
     pg_ckpt = REPO_ROOT / "data" / "pg_mamba_soh_387.pt"
     mamba_obs = MambaSohObserver(ckpt_path=pg_ckpt, device="cpu")
     sessions = load_seq_sessions()
@@ -87,6 +90,7 @@ def run_integrated_30d(policy_factory, days=30, seed=0, day_profiles=None):
 
 
 def summarize_30d(rows, env_final=None):
+    """汇总 30 天统计。"""
     if env_final is not None:
         soh_loss = float(np.mean([s.damage_pct for s in env_final.states]))
     elif "cum_damage_pct" in rows[-1]:
@@ -103,6 +107,7 @@ def summarize_30d(rows, env_final=None):
 
 
 def main():
+    """入口：长周期统计检验与 30 天对照。"""
     t0 = time.perf_counter()
     public_days = load_days()
 

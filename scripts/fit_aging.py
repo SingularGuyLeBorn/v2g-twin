@@ -22,6 +22,7 @@ FORMATION_CYCLES = 5
 
 
 def read_capacity(path):
+    """读取单颗电芯的容量衰减序列。"""
     caps = []
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -30,6 +31,7 @@ def read_capacity(path):
 
 
 def fit_cell(caps):
+    """对单芯拟合每循环损伤率。"""
     soh = 100.0 * caps / NOMINAL_CAPACITY_AH
     loss = soh[0] - soh
     cycles = np.arange(len(caps), dtype=float)
@@ -45,6 +47,7 @@ def fit_cell(caps):
 
 
 def main():
+    """拟合 XJTU 24 芯并导出 aging_fit.json。"""
     parser = argparse.ArgumentParser(description="XJTU 循环老化标定")
     parser.add_argument(
         "--raw-dir",

@@ -44,6 +44,7 @@ from v2g.algorithms.solvers import RollingMILPPolicy  # noqa: E402
 
 
 def eval_stage(env_fn, pol_fn, seeds=(0, 1, 2, 3, 4)):
+    """评估某一集成阶段的收益。"""
     rewards, agings, energies, reserves, shorts, soh_losses = [], [], [], [], [], []
     for s in seeds:
         env = env_fn(s)
@@ -69,6 +70,7 @@ def eval_stage(env_fn, pol_fn, seeds=(0, 1, 2, 3, 4)):
 
 
 def main():
+    """入口：分阶段集成（staged merge）与 Pareto 前沿数据生成。"""
     p = argparse.ArgumentParser(description="D: Staged merge & mechanism mining")
     p.add_argument("--swanlab", action="store_true")
     p.add_argument("--swanlab-project", default="v2g-twin")
@@ -199,6 +201,7 @@ def main():
 
     # 汇总各独立模块报告形成全景总榜
     def _load_opt(rel):
+        """读取已优化的阶段产物。"""
         fp = REPO_ROOT / rel
         return json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else {}
 

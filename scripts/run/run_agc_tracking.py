@@ -24,6 +24,7 @@ from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
+    """解析爬坡率/信号种子等参数。"""
     parser = argparse.ArgumentParser(description="4 s AGC 跟踪")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-ev", type=int, default=20)
@@ -32,6 +33,7 @@ def parse_args():
 
 
 def main():
+    """把 96 步调度结果展开成 4 s AGC 跟踪并输出误差指标。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

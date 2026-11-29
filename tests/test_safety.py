@@ -9,20 +9,24 @@ from v2g.problem.safety import project_action
 
 class TestSafetyLayer(unittest.TestCase):
     def test_feasible_action_unchanged(self):
+        """验证：feasible action unchanged。"""
         base, up, dn = project_action(5.0, 2.0, 3.0, -2.0, 8.0)
         self.assertEqual((base, up, dn), (5.0, 2.0, 3.0))
 
     def test_base_clipped(self):
+        """验证：base clipped。"""
         base, up, dn = project_action(100.0, 0.0, 0.0, -2.0, 8.0)
         self.assertEqual((base, up, dn), (8.0, 0.0, 0.0))
 
     def test_projection_is_idempotent(self):
+        """验证：projection is idempotent。"""
         first = project_action(12.0, 20.0, 1.0, -2.0, 8.0)
         second = project_action(*first, -2.0, 8.0)
         for a, b in zip(first, second):
             self.assertAlmostEqual(a, b, places=12)
 
     def test_matches_brute_force_grid(self):
+        """验证：matches brute force grid。"""
         rng = np.random.RandomState(0)
         for _ in range(30):
             lo, hi = sorted(rng.uniform(-10.0, 10.0, size=2))
@@ -52,6 +56,7 @@ class TestSafetyLayer(unittest.TestCase):
             self.assertLessEqual(got[2], hi - got[0] + 1e-9)
 
     def test_invalid_interval_raises(self):
+        """验证：invalid interval raises。"""
         with self.assertRaises(ValueError):
             project_action(0.0, 0.0, 0.0, 5.0, 1.0)
 

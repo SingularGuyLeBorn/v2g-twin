@@ -45,6 +45,7 @@ UNSEEN_SEEDS = [10, 11, 12, 13, 14]
 
 
 def _make_b5_env(seed: int) -> V2GEnv:
+    """构造 B5 + 离散度 + 双延迟的蒸馏环境。"""
     return V2GEnv(
         seed=seed,
         n_ev=20,
@@ -65,6 +66,7 @@ def _make_b5_env(seed: int) -> V2GEnv:
 
 
 def _eval_policy(pol_factory, seeds, privileged: bool = False, deadline_ms=None):
+    """评估策略收益/缺口/单步耗时。"""
     rews, shs, ages, res_revs, mean_ms_list, max_ms_list, fb_list = [], [], [], [], [], [], []
     for s in seeds:
         env = _make_b5_env(s)
@@ -103,6 +105,7 @@ def _eval_policy(pol_factory, seeds, privileged: bool = False, deadline_ms=None)
 
 
 def main():
+    """入口：特权 OPD 蒸馏 vs 离线 BC vs 在线 RL 对比。"""
     if "--plot-only" in sys.argv:
         report = json.loads((OUT_DIR / "report.json").read_text(encoding="utf-8"))
         _plot(report)
@@ -228,6 +231,7 @@ def main():
 
 
 def _plot(report: dict):
+    """绘制蒸馏对比与边缘延迟图。"""
     seen = report["seen"]
     unseen = report["unseen"]
 

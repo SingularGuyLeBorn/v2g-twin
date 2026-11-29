@@ -35,6 +35,7 @@ from v2g.battery.soh import SplitConformalCalibrator  # noqa: E402
 
 
 def main():
+    """入口：15 次独立重复的多种子稳健性验证。"""
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--swanlab", action="store_true")
@@ -49,6 +50,7 @@ def main():
         sl = swanlab.init(project=args.swanlab_project, experiment_name="multiseed_rigorous")
 
     def _log(payload: dict):
+        """swanlab 日志封装。"""
         nonlocal g_step
         if sl is not None:
             g_step += 1

@@ -39,6 +39,7 @@ FIG_PATH = REPO_ROOT / "paper" / "figures" / "wallclock_anytime.png"
 
 
 def _run_timed(n_ev: int, policy_builder, deadline_ms=None, fallback_mode="rule", seed=0, zone_buses=(18,)):
+    """限时运行一个策略并记录墙钟统计。"""
     env = V2GEnv(
         seed=seed, n_ev=n_ev, zone_buses=zone_buses,
         volt_var=True, robust_tube=True, dynamic_tube=True,
@@ -60,6 +61,7 @@ def _run_timed(n_ev: int, policy_builder, deadline_ms=None, fallback_mode="rule"
 
 
 def main():
+    """入口：无限制墙钟测绘 + 超时移位退避验证。"""
     if "--plot-only" in sys.argv:
         rep = json.loads((OUT_DIR / "report.json").read_text(encoding="utf-8"))
         _plot(rep)
@@ -135,6 +137,7 @@ def main():
 
 
 def _plot(rep: dict):
+    """绘制耗时分布与超时回退对比图。"""
     unc = rep["unconstrained_latency"]
     dro = rep["dro_deadline_stress"]
 

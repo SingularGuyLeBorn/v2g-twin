@@ -25,6 +25,7 @@ from v2g.traffic import generate_traffic_fleet  # noqa: E402
 
 
 def main():
+    """入口：T0-T3 交通层逐级耦合对比。"""
     day = load_day()
     zone_buses = (6, 18, 30)
     req_base = TrafficRequest(

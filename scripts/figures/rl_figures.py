@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 
 def render_rl():
+    """RL 算法演进图：固定预算 vs 验证调参 vs MILP 引导。"""
     rep = json.loads((RES_DIR / "rl" / "report.json").read_text(encoding="utf-8"))
     hpo_rl_rep = json.loads((RES_DIR / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
     guided_rep = json.loads((RES_DIR / "guided_rl" / "report.json").read_text(encoding="utf-8"))
@@ -85,6 +86,7 @@ def render_rl():
     plt.close(fig)
 
 def render_guided_rl():
+    """Guided-TD3 离线到在线评估图。"""
     rep = json.loads((RES_DIR / "guided_rl" / "report.json").read_text(encoding="utf-8"))
     hpo_rl_rep = json.loads((RES_DIR / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
 
@@ -156,6 +158,7 @@ def render_guided_rl():
     plt.close(fig)
 
 def render_hpo_rl():
+    """RL 超参搜索与最优收敛曲线图。"""
     rep = json.loads((RES_DIR / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
     algos = [k for k in rep if isinstance(rep[k], dict) and "test_0_4" in rep[k]]
     algos.sort(key=lambda k: abs(rep[k]["test_0_4"]["reward_mean"]))

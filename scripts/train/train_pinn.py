@@ -27,11 +27,14 @@ NOMINAL_CAPACITY_AH = 2.0
 
 
 class Sin(nn.Module):
+    """sine 激活层（PINN4SOH 原文选择，捕捉退化的周期成分）。"""
     def forward(self, x):
+        """逐元素 sin。"""
         return torch.sin(x)
 
 
 def make_f():
+    """构建 F 网络（17→60→60→32→32→1，sine 隐层）。"""
     return nn.Sequential(
         nn.Linear(17, 60), Sin(),
         nn.Linear(60, 60), Sin(),
@@ -42,6 +45,7 @@ def make_f():
 
 
 def make_g():
+    """构建 G 动力学残差网络（PINN 物理约束项）。"""
     return nn.Sequential(
         nn.Linear(35, 60), Sin(),
         nn.Linear(60, 60), Sin(),
@@ -50,6 +54,7 @@ def make_g():
 
 
 def load_cells(raw_dir):
+    """读取 XJTU 24 芯预处理 CSV。"""
     cells = {}
     for path in sorted(raw_dir.glob("*_battery-*.csv")):
         features, caps = [], []
@@ -74,6 +79,7 @@ def load_cells(raw_dir):
 
 
 def build_arrays(cells, names, feat_mean, feat_std, t_max):
+    """组装特征矩阵与 SOH 标签。"""
     xs, ts, ys = [], [], []
     for name in names:
         x, y = cells[name]
@@ -89,6 +95,7 @@ def build_arrays(cells, names, feat_mean, feat_std, t_max):
 
 
 def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed):
+    """训练 PINN（数据项 + 单调/PDE 物理正则）。"""
     torch.manual_seed(seed)
     opt = torch.optim.Adam(list(F.parameters()) + list(G.parameters()), lr=lr)
     n = x.shape[0]
@@ -128,6 +135,7 @@ def train_pinn(F, G, x, t, y, epochs, batch, lr, alpha, beta, seed):
 
 
 def train_mlp(model, x, t, y, epochs, batch, lr, seed):
+    """训练纯数据 MLP 对照。"""
     torch.manual_seed(seed)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     n = x.shape[0]
@@ -177,6 +185,7 @@ def predict_linear(coef, cells, names, feat_mean, feat_std, t_max):
 
 
 def main():
+    """入口：训练 F/G 并导出 npz 权重。"""
     parser = argparse.ArgumentParser(description="PINN4SOH on XJTU cells")
     parser.add_argument(
         "--raw-dir",

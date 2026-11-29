@@ -20,6 +20,7 @@ from v2g.algorithms.market import solve_stackelberg_pricing
 
 class TestV4Frontier(unittest.TestCase):
     def test_aci_and_continual_tta(self):
+        """验证：aci and continual tta。"""
         cal = AdaptiveConformalCalibrator(alpha_target=0.10, gamma_aci=0.08, init_q_hat=0.01)
         # 连续未覆盖应抬高 q_hat，连续良好覆盖应适度回落
         q0 = cal.q_hat
@@ -39,6 +40,7 @@ class TestV4Frontier(unittest.TestCase):
         self.assertGreater(out["q_hat"], 0.0)
 
     def test_socp_opf_and_policy(self):
+        """验证：socp opf and policy。"""
         grid = load_case33(zone_buses=(6, 18, 30))
         res = grid.solve_socp_multi(p_by_bus={5: 40.0, 17: 40.0, 29: 40.0}, load_mult=0.55, pv_kw=30.0)
         self.assertTrue(res.feasible)
@@ -58,6 +60,7 @@ class TestV4Frontier(unittest.TestCase):
         self.assertGreaterEqual(min(h["v_min"] for h in env.history), 0.94 - 1e-4)
 
     def test_guided_td3_smoke(self):
+        """验证：guided td3 smoke。"""
         env = V2GEnv(seed=0, reward_shaping=True, robust_tube=True)
         pol, hist, summ = train_guided_td3_iql(
             env, seed=0, train_seeds=(0,), val_seeds=(100,),
@@ -70,6 +73,7 @@ class TestV4Frontier(unittest.TestCase):
         self.assertTrue(np.isfinite(env.ledger["reward"]))
 
     def test_async_gossip_and_gnn_reconfig(self):
+        """验证：async gossip and gnn reconfig。"""
         env = V2GEnv(seed=0, zone_buses=(6, 18, 30), volt_var=True)
         pol = AsyncGossipADMMPolicy(env.day, zone_buses=(6, 18, 30), drop_prob=0.25, max_delay=2, seed=1)
         run_episode(env, pol)
@@ -90,6 +94,7 @@ class TestV4Frontier(unittest.TestCase):
         self.assertTrue(np.isfinite(a0.base_kw))
 
     def test_stackelberg_and_market(self):
+        """验证：stackelberg and market。"""
         env = V2GEnv(seed=0, zone_buses=(6, 18, 30))
         shocked, n_early = apply_early_unplug_shocks(env.fleet, early_leave_prob=0.5, seed=0)
         self.assertGreater(n_early, 0)

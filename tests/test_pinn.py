@@ -16,11 +16,13 @@ class TestPinnInference(unittest.TestCase):
         self.data = np.load(DATA)
 
     def test_weight_shapes(self):
+        """验证：weight shapes。"""
         expected = [(60, 17), (60, 60), (32, 60), (32, 32), (1, 32)]
         for (w, _), shape in zip(self.model.weights, expected):
             self.assertEqual(w.shape, shape)
 
     def test_reference_outputs_match(self):
+        """验证：reference outputs match。"""
         features = self.data["ref_features"]
         cycles = self.data["ref_cycle"]
         expected = self.data["ref_pred"]
@@ -29,6 +31,7 @@ class TestPinnInference(unittest.TestCase):
             self.assertAlmostEqual(pred, float(expected[i]), places=6)
 
     def test_output_range(self):
+        """验证：output range。"""
         pred = self.model.predict(self.data["ref_features"][0],
                                   self.data["ref_cycle"][0])
         self.assertGreaterEqual(pred, 0.0)

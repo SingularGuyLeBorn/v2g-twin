@@ -26,6 +26,7 @@ from v2g.algorithms.sac import SACPolicy, train_sac  # noqa: E402
 
 
 def parse_args():
+    """解析回合数与输出目录。"""
     parser = argparse.ArgumentParser(description="SAC 风险与约束对照")
     parser.add_argument("--seeds", default="0,1,2,3,4")
     parser.add_argument("--episodes", type=int, default=60)
@@ -36,6 +37,7 @@ def parse_args():
 
 
 def main():
+    """入口：风险敏感性（CVaR 权重 × 场景数）实验。"""
     args = parse_args()
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     out = Path(args.out)

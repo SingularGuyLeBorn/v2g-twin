@@ -28,6 +28,7 @@ from v2g.algorithms.stochastic import StochasticPlanner, make_scenarios  # noqa:
 
 
 def eval_family(name, factory, seeds=(0, 1, 2, 3, 4)):
+    """评估一个求解器家族（收益/缺口/耗时）。"""
     rows = []
     for s in seeds:
         env = V2GEnv(seed=s, n_ev=20)
@@ -52,6 +53,7 @@ def eval_family(name, factory, seeds=(0, 1, 2, 3, 4)):
 
 
 def main():
+    """入口：数学规划求解器族横向对比。"""
     seeds = (0, 1, 2, 3, 4)
     algos = [
         ("Rule", lambda e, s: RuleBasedPolicy()),

@@ -19,6 +19,7 @@ from swanlab.sdk.internal.core_python.store import DataStoreReader  # noqa: E402
 
 
 def _extract_swanlab_curves(swan_files):
+    """解析 swanlab 记录文件，抽取按 step 对齐的指标曲线。"""
     by_step = {}
     for fn in swan_files:
         p = Path(fn)
@@ -39,6 +40,7 @@ def _extract_swanlab_curves(swan_files):
 
 
 def main():
+    """把历史训练曲线与论文图重放到干净的 swanlab 项目。"""
     p = argparse.ArgumentParser()
     p.add_argument("--project", default="v2g-twin-clean")
     args = p.parse_args()

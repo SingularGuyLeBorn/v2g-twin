@@ -5,6 +5,7 @@ from v2g.algorithms.tuning import AdaptiveHPO, PlateauEscapeConfig, PlateauEscap
 
 class TestTuningEngine(unittest.TestCase):
     def test_plateau_escape_breaks_out_and_converges(self):
+        """验证：plateau escape breaks out and converges。"""
         cfg = PlateauEscapeConfig(
             min_steps=20,
             max_steps=400,
@@ -43,6 +44,7 @@ class TestTuningEngine(unittest.TestCase):
         self.assertEqual(mon.escapes_used, 2)
 
     def test_adaptive_hpo_finds_better_config(self):
+        """验证：adaptive hpo finds better config。"""
         space = {
             "x": ("uniform", -3.0, 3.0),
             "k": ("choice", [1, 2, 4]),

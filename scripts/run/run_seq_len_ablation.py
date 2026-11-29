@@ -31,6 +31,7 @@ from v2g.battery.mamba_soh import SeqCNN1D, SeqMLP, SeqTransformer
 
 
 def main():
+    """入口：序列长度 L=4/8/16 消融（Mamba/Transformer/CNN/MLP）。"""
     t0 = time.perf_counter()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Running B2 multi-model seq_len ablation on device={device}", flush=True)

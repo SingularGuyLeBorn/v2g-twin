@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 
 def render_ea_convergence(refit_ea: bool = False):
+    """进化算法收敛曲线 + NSGA-III 三目标 Pareto 图。"""
     rep = json.loads((RES_DIR / "hpo_ea" / "report.json").read_text(encoding="utf-8"))
     cache_p = RES_DIR / "hpo_ea" / "curves_cache.json"
 
@@ -71,6 +72,7 @@ def render_ea_convergence(refit_ea: bool = False):
     plt.close(fig)
 
 def render_heuristics(refit_heur: bool = False):
+    """元启发式全预算对比图（PSO/GA/DE/SA/CMA-ES 等）。"""
     heur_dir = RES_DIR / "heuristics"
     rep = json.loads((heur_dir / "report.json").read_text(encoding="utf-8"))
     pareto_pts = json.loads((heur_dir / "nsga2_pareto.json").read_text(encoding="utf-8"))["pareto_front"]

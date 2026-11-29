@@ -31,6 +31,7 @@ from v2g.algorithms.solvers import (  # noqa: E402
 
 
 def build_real_fixtures() -> tuple[Path, Path]:
+    """从原始公开数据构建 PJM/UrbanEV 评测切片。"""
     raw_dir = REPO_ROOT / "data_raw" / "public_v5"
     out_case = REPO_ROOT / "data" / "real_public_case_v5.csv"
     out_4s = REPO_ROOT / "data" / "pjm_regd_4s.csv"
@@ -86,6 +87,7 @@ def build_real_fixtures() -> tuple[Path, Path]:
 
 
 def load_real_public_suite() -> dict:
+    """加载真实多源数据套件（供其他脚本复用）。"""
     case_path, regd4s_path = build_real_fixtures()
     with open(case_path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -100,6 +102,7 @@ def load_real_public_suite() -> dict:
 
 
 def main():
+    """入口：真实 PJM RegD/RT + UrbanEV 验证。"""
     suite = load_real_public_suite()
     base_pub = load_day(filename="day_public.csv")
     dyn_kw = dict(robust_tube=True, dynamic_tube=True, tube_window_steps=3, tube_margin_kwh=0.08)

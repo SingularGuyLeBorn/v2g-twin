@@ -18,6 +18,7 @@ from v2g.grid.ac import solve_ac  # noqa: E402
 
 
 def main():
+    """对若干工况点做 LinDistFlow vs AC 前推回代误差校验。"""
     parser = argparse.ArgumentParser(description="AC 潮流复核")
     parser.add_argument("--out", default="results")
     args = parser.parse_args()

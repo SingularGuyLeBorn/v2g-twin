@@ -42,18 +42,21 @@ class DomainAdaptedPINN(nn.Module):
     """PINN F 主干 + 可学习目标域仿射适配层 + 残差头。"""
 
     def __init__(self, base_f: nn.Module):
+        """PINN + CORAL 域适配层。"""
         super().__init__()
         self.affine_scale = nn.Parameter(torch.ones(17))
         self.affine_shift = nn.Parameter(torch.zeros(17))
         self.backbone = base_f
 
     def forward_features(self, z: torch.Tensor) -> torch.Tensor:
+        """提取共享特征（CORAL 对齐的作用点）。"""
         h = z * self.affine_scale + self.affine_shift
         for layer in list(self.backbone.children())[:-1]:
             h = layer(h)
         return h
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
+        """前向得 SOH 预测。"""
         h = self.forward_features(z)
         last = list(self.backbone.children())[-1]
         return last(h)
@@ -163,6 +166,7 @@ def pick_few_shot_cells(test_names, k, seed=0):
 
 
 def plot_transfer(summary: dict, out_path: Path):
+    """绘制迁移曲线。"""
     labels = list(summary.keys())
     mapes = [summary[k]["mape_pct"] for k in labels]
     colors = ["#a32d2d", "#854f0b", "#185fa5", "#147d64", "#0f6e56"][:len(labels)]
@@ -183,6 +187,7 @@ def plot_transfer(summary: dict, out_path: Path):
 
 
 def main():
+    """入口：TJU 跨体系迁移（零样本/少样本）实验。"""
     p = argparse.ArgumentParser(description="B4: Cross-chemistry transfer on TJU holdout")
     p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--batch", type=int, default=4096)
@@ -225,7 +230,9 @@ def main():
                1e-3, 0.01, 0.01, args.seed, swan=None)
 
     def _pred_fn(m, use_tgt_stats=False, t_mean=None, t_std=None, t_tmax=None):
+        """构造统一预测接口。"""
         def _fn(arr):
+            """单点预测闭包。"""
             m.eval()
             with torch.no_grad():
                 z = torch.tensor(arr, dtype=torch.float32, device=device)

@@ -167,6 +167,7 @@ def _bench_continual_tta(device: str = "cuda") -> dict:
 
 
 def _bench_socp() -> dict:
+    """SOCP-OPF vs LinDistFlow vs AC 校验基准。"""
     grid = load_case33(zone_buses=(6, 18, 30))
     p_heavy = {5: 55.0, 17: 55.0, 29: 55.0}
     lin = grid.solve_multi(p_by_bus=p_heavy, load_mult=0.56, pv_kw=30.0, volt_var=True, q_max_kvar=40.0)
@@ -209,6 +210,7 @@ def _bench_socp() -> dict:
 
 def _bench_async_and_gnn(device: str = "cuda") -> dict:
     # 23a: Async Gossip-ADMM under packet drop & stale delay
+    """异步 Gossip-ADMM 丢包压力 + GNN-MAPPO 拓扑重构基准。"""
     admm_rows = []
     for label, drop, delay in [("Sync-ADMM (drop=0)", 0.0, 0), ("Async-Gossip (drop=0.15, d=1)", 0.15, 1), ("Async-Gossip (drop=0.35, d=2)", 0.35, 2)]:
         rews = []
@@ -267,6 +269,7 @@ def _bench_async_and_gnn(device: str = "cuda") -> dict:
 
 
 def _bench_stackelberg() -> dict:
+    """Stackelberg 动态定价博弈基准。"""
     flats, eqs, waits_f, waits_e, users = [], [], [], [], []
     env_ref = V2GEnv(seed=0, zone_buses=(6, 18, 30))
     for s in range(5):
@@ -287,6 +290,7 @@ def _bench_stackelberg() -> dict:
 
 
 def _bench_da_rt_market() -> dict:
+    """日前-实时两级市场对冲申报基准。"""
     mkt = TwoStageElectricityMarket(up_imbalance_mult=1.65, dn_imbalance_mult=0.55, reserve_clawback_mult=1.50)
     # 用 seed=0 作为日前期望预测，在实时未见扰动种子 5..9 上做两级结算
     out = {}
@@ -325,6 +329,7 @@ def _bench_da_rt_market() -> dict:
 
 
 def _plot_frontier(rep: dict, out_png: Path) -> None:
+    """绘制前沿机理四联图（结果目录副本）。"""
     fig, axes = plt.subplots(2, 2, figsize=(11.5, 8.0), dpi=180)
     # 1. Continual TTA + ACI
     ax = axes[0, 0]
@@ -378,6 +383,7 @@ def _plot_frontier(rep: dict, out_png: Path) -> None:
 
 
 def main():
+    """入口：五项前沿机理综合基准。"""
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--swanlab", action="store_true")

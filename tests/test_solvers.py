@@ -13,6 +13,7 @@ from v2g.problem.rollout import run_episode
 @unittest.skipUnless(HAS_SCIPY, "需要 scipy HiGHS 求解器")
 class TestSolvers(unittest.TestCase):
     def test_rolling_and_oracle_milp_run_cleanly(self):
+        """验证：rolling and oracle milp run cleanly。"""
         from v2g.algorithms.solvers import (
             ExactPerEVOracleMILP,
             OracleMILPPolicy,

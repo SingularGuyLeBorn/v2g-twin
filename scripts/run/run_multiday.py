@@ -25,6 +25,7 @@ from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
+    """解析天数/公开曲线开关。"""
     parser = argparse.ArgumentParser(description="跨日 SOH 实验")
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--n-ev", type=int, default=20)
@@ -35,6 +36,7 @@ def parse_args():
 
 
 def main():
+    """入口：30 天连续闭环（跨日保留 SOH）。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

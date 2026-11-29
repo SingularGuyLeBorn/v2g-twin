@@ -39,6 +39,7 @@ from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def eval_on_seeds(pol, seeds):
+    """在验证/测试种子集上评估 RL 策略。"""
     rows = []
     for s in seeds:
         env = V2GEnv(seed=int(s), n_ev=20, reward_shaping=False)
@@ -63,6 +64,7 @@ def eval_on_seeds(pol, seeds):
 
 
 def main():
+    """入口：7 个 RL 家族 × 多种子的 HPO 与盲测。"""
     p = argparse.ArgumentParser(description="HPO + Plateau-Escape DRL benchmark")
     p.add_argument("--hpo-init", type=int, default=3)
     p.add_argument("--hpo-refine", type=int, default=2)

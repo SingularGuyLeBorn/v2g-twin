@@ -28,6 +28,7 @@ from v2g.battery.soh import (  # noqa: E402
 
 
 def parse_args():
+    """解析输出目录。"""
     parser = argparse.ArgumentParser(description="PINN 会话观测器闭环")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-ev", type=int, default=20)
@@ -36,6 +37,7 @@ def parse_args():
 
 
 def write_timeseries(env_pinn, env_truth, path: Path):
+    """落盘逐车 SOH 时间序列 CSV。"""
     fields = [
         "step", "p_total_kw", "price_buy", "mean_soc",
         "mean_soh_pinn", "mean_soh_est_pinn",
@@ -58,6 +60,7 @@ def write_timeseries(env_pinn, env_truth, path: Path):
 
 
 def write_per_ev(env, path: Path):
+    """落盘逐车汇总 CSV。"""
     rows = []
     for i, (ev, state) in enumerate(zip(env.fleet, env.states)):
         session = env.sessions[i]
@@ -79,6 +82,7 @@ def write_per_ev(env, path: Path):
 
 
 def write_figure(env_pinn, env_truth, path: Path):
+    """绘制 SOH 跟踪图。"""
     steps = [h["step"] for h in env_pinn.history]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
 
@@ -105,6 +109,7 @@ def write_figure(env_pinn, env_truth, path: Path):
 
 
 def main():
+    """入口：PINN 观测器接入闭环的 SOH 跟踪实验。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

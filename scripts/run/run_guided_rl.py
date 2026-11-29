@@ -27,6 +27,7 @@ from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def _eval_seeds(pol, seeds, n_ev=20) -> dict:
+    """多种子评估引导 TD3。"""
     rews, ages, shorts, v_viols = [], [], [], []
     for s in seeds:
         e = V2GEnv(seed=int(s), n_ev=n_ev, robust_tube=True)
@@ -50,6 +51,7 @@ def _eval_seeds(pol, seeds, n_ev=20) -> dict:
 
 
 def main():
+    """入口：Guided-TD3（IQL 优势门控）训练与评估。"""
     p = argparse.ArgumentParser()
     p.add_argument("--device", default="cuda")
     p.add_argument("--max-episodes", type=int, default=800)
@@ -74,6 +76,7 @@ def main():
     hpo = AdaptiveHPO(space, n_init=5, n_refine=3, seed=21, maximize=True)
 
     def _trial(cfg, tid):
+        """单次 HPO 试验。"""
         pol, _, summ = train_guided_td3_iql(
             env_tr, seed=tid, train_seeds=(0, 1, 2), val_seeds=(100, 101),
             n_demo_eps=12, offline_updates=240, max_episodes=min(480, args.max_episodes),

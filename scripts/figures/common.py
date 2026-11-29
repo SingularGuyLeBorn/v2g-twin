@@ -47,6 +47,7 @@ C_CORAL = "#be123c"
 
 
 def _apply_pub_style():
+    """应用出版级 matplotlib 样式（字体、线宽、配色、DPI）。"""
     plt.rcParams.update({
         "figure.dpi": 300,
         "savefig.dpi": 300,
@@ -75,16 +76,19 @@ def _apply_pub_style():
 
 
 def _panel_tag(ax, letter: str, x: float = -0.11, y: float = 1.07):
+    """在子图左上角放置 (a)/(b)/(c) 面板标签。"""
     ax.text(x, y, letter, transform=ax.transAxes, fontsize=12, fontweight="bold",
             color="#0f172a", va="bottom", ha="left")
 
 
 def _clean_grid(ax, axis: str = "y"):
+    """轻量网格线：只保留指定轴、低透明度。"""
     ax.set_axisbelow(True)
     ax.grid(axis=axis, alpha=0.85)
 
 
 def _read_swan_curves(glob_pattern: str, prefix: str):
+    """从 swanlab 本地日志二进制中抽取训练曲线（按 step 对齐）。"""
     series = {}
     for p in sorted((REPO_ROOT / "swanlog").glob(glob_pattern)):
         rdr = DataStoreReader()

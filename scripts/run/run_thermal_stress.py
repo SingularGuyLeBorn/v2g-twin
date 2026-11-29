@@ -18,6 +18,7 @@ from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
+    """解析温度应力参数。"""
     parser = argparse.ArgumentParser(description="热应力场景")
     parser.add_argument("--offset", type=float, default=12.0)
     parser.add_argument("--seed", type=int, default=0)
@@ -27,6 +28,7 @@ def parse_args():
 
 
 def main():
+    """入口：高温/低温应力下的热降额闭环实验。"""
     args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

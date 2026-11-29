@@ -10,6 +10,7 @@ from v2g.algorithms.policy import RuleBasedPolicy
 
 class TestIndependentLedger(unittest.TestCase):
     def test_each_step_recomputes_from_per_ev_power(self):
+        """验证：each step recomputes from per ev power。"""
         env = V2GEnv(seed=0, n_ev=4)
         run_episode(env, RuleBasedPolicy())
 

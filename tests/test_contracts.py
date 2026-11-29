@@ -12,6 +12,7 @@ from v2g.core.model import make_fleet
 
 class TestContracts(unittest.TestCase):
     def test_dataclasses_construct(self):
+        """验证：dataclasses construct。"""
         b = BatterySohEstimate(
             soh_est=0.94,
             uncertainty=0.01,

@@ -27,6 +27,7 @@ from v2g.algorithms.policy import RuleBasedPolicy  # noqa: E402
 
 
 def parse_args():
+    """解析回合数与输出目录。"""
     parser = argparse.ArgumentParser(description="公开数据算例")
     parser.add_argument("--seeds", default="0,1,2,3,4")
     parser.add_argument("--episodes", type=int, default=60)
@@ -35,6 +36,7 @@ def parse_args():
 
 
 def main():
+    """入口：公开数据算例（真实车队+日曲线）对照实验。"""
     args = parse_args()
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     out = Path(args.out)

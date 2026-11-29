@@ -34,6 +34,7 @@ from v2g.algorithms.tuning import AdaptiveHPO  # noqa: E402
 
 
 def eval_policy_seeds(pol, seeds):
+    """在多种子上评估一个参数化策略。"""
     rews, ags, shs = [], [], []
     for s in seeds:
         env = V2GEnv(seed=int(s), n_ev=20)
@@ -51,6 +52,7 @@ def eval_policy_seeds(pol, seeds):
 
 
 def main():
+    """入口：进化算法超参搜索与收敛曲线缓存。"""
     p = argparse.ArgumentParser()
     p.add_argument("--swanlab", action="store_true")
     p.add_argument("--swanlab-project", default="v2g-twin")
@@ -79,6 +81,7 @@ def main():
     hpo_cma = AdaptiveHPO(cma_space, n_init=4, n_refine=2, seed=11, maximize=True)
 
     def _eval_cma(cfg, tid):
+        """SA-CMA-ES 的 HPO 评估函数。"""
         pol, curve, conv = train_sa_cma_es_adaptive(
             env, train_seeds=train_seeds, val_seeds=val_seeds,
             pop_size=cfg["pop_size"], max_iters=80,
@@ -114,6 +117,7 @@ def main():
     hpo_de = AdaptiveHPO(de_space, n_init=4, n_refine=2, seed=22, maximize=True)
 
     def _eval_de(cfg, tid):
+        """DE-Adaptive 的 HPO 评估函数。"""
         pol, curve, conv = train_de_adaptive(
             env, train_seeds=train_seeds, val_seeds=val_seeds,
             pop_size=cfg["pop_size"], max_iters=80,

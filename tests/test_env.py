@@ -25,32 +25,40 @@ class TestClosedLoop(unittest.TestCase):
         cls.runtime_s = time.perf_counter() - t0
 
     def test_exactly_96_steps(self):
+        """验证：exactly 96 steps。"""
         self.assertEqual(len(self.env.history), 96)
 
     def test_rewards_are_finite(self):
+        """验证：rewards are finite。"""
         self.assertTrue(np.isfinite(self.rewards).all())
 
     def test_ledger_reconciles(self):
+        """验证：ledger reconciles。"""
         self.assertAlmostEqual(
             sum(self.rewards), self.env.ledger["reward"], places=6
         )
 
     def test_no_grid_violation(self):
+        """验证：no grid violation。"""
         self.assertAlmostEqual(self.env.ledger["violation_penalty"], 0.0, places=6)
 
     def test_departure_target_met(self):
         # 规则策略应把离站缺电压到很小；这里是验证闭环约束，不是优化性能。
+        """验证：departure target met。"""
         self.assertLess(self.env.ledger["shortfall_kwh"], 0.5)
 
     def test_runtime_under_60s(self):
+        """验证：runtime under 60s。"""
         self.assertLess(self.runtime_s, 60.0)
 
     def test_observation_dimension(self):
+        """验证：observation dimension。"""
         env = V2GEnv(seed=0, n_ev=20)
         obs = env.reset(seed=0)
         self.assertEqual(len(obs), OBS_DIM)
 
     def test_reproducible_with_same_seed(self):
+        """验证：reproducible with same seed。"""
         env_a = V2GEnv(seed=1, n_ev=20)
         env_b = V2GEnv(seed=1, n_ev=20)
         policy = RuleBasedPolicy()
@@ -67,6 +75,7 @@ class TestClosedLoop(unittest.TestCase):
         )
 
     def test_agc_activation_hand_cases(self):
+        """验证：agc activation hand cases。"""
         p, up, dn = activate_reserve(10.0, 4.0, 6.0, 0.0)
         self.assertEqual((p, up, dn), (10.0, 0.0, 0.0))
         p, up, dn = activate_reserve(10.0, 4.0, 6.0, 1.0)
@@ -78,6 +87,7 @@ class TestClosedLoop(unittest.TestCase):
         self.assertAlmostEqual(up, 2.0)
 
     def test_empty_intersection_raises(self):
+        """验证：empty intersection raises。"""
         env = V2GEnv(seed=0, n_ev=20)
         env.reset(seed=0)
         env.grid.feasible_interval = lambda **kwargs: (300.0, 400.0)
@@ -86,6 +96,7 @@ class TestClosedLoop(unittest.TestCase):
             env._prepare(36)
 
     def test_nan_grid_interval_raises(self):
+        """验证：nan grid interval raises。"""
         env = V2GEnv(seed=0, n_ev=20)
         env.reset(seed=0)
         env.grid.feasible_interval = lambda **kwargs: (float("nan"), float("nan"))
@@ -94,6 +105,7 @@ class TestClosedLoop(unittest.TestCase):
             env._prepare(36)
 
     def test_action_is_clipped_by_safety_layer(self):
+        """验证：action is clipped by safety layer。"""
         env = V2GEnv(seed=2, n_ev=20)
         env.reset(seed=2)
         # 走到的第一个有车时段，再扔一个远超范围的请求。
