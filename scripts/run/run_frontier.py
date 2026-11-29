@@ -250,8 +250,10 @@ def _bench_async_and_gnn(device: str = "cuda") -> dict:
         e3 = V2GEnv(seed=s, zone_buses=(6, 18, 30), volt_var=True, robust_tube=True)
         e3.grid = reconf_grid
         o = e3.reset(seed=s); done = False
+        act_topo = gnn_pol.act_with_topology
+        assert act_topo is not None
         while not done:
-            o, _, done, _ = e3.step(gnn_pol.act_with_topology(o, use_reconf=True))
+            o, _, done, _ = e3.step(act_topo(o, use_reconf=True))
         gnn_reconf.append(e3.ledger["reward"])
 
     return {

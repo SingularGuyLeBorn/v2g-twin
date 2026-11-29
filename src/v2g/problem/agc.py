@@ -153,7 +153,7 @@ def simulate_tracking(base_kw: float, up_kw: float, dn_kw: float,
 
 def track_day(history, ramp_kw_per_s: float, seed: int = 0,
               dt_s: float = 4.0, mileage_price: float = 0.1,
-              agc_signal: np.ndarray = None):
+              agc_signal: Optional[np.ndarray] = None):
     """把 96 个 15 min 区间的 base/up/dn 展开成 4 s 跟踪；可选传入外部实测 4 s 波形。"""
     n_sub = int(round(900.0 / dt_s))
     all_error = []
@@ -212,7 +212,7 @@ def track_day_hybrid_bess(
     seed: int = 0,
     dt_s: float = 4.0,
     mileage_price: float = 0.1,
-    agc_signal: np.ndarray = None,
+    agc_signal: Optional[np.ndarray] = None,
 ):
     """慢斜坡 EV 车群 + 站内高倍率快响应缓冲储能（超级电容/飞轮/小 BESS）联合跟踪。
 

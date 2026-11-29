@@ -90,8 +90,8 @@ def write_outputs(env, policy_name, runtime_s, out_dir: Path, train_s=0.0):
     axes[2].set_xlabel("step (15 min)")
     axes[2].legend(loc="upper left")
 
-    fig.tight_layout()
-    fig.savefig(out_dir / "closed_loop.png", dpi=150)
+    plt.tight_layout()
+    plt.savefig(out_dir / "closed_loop.png", dpi=150)
     plt.close(fig)
     return summary
 

@@ -9,6 +9,7 @@ PINN 会话来自留出的 XJTU 电芯；这是公开数据回放，不是在线
 
 import csv
 from dataclasses import dataclass
+from typing import Optional
 from pathlib import Path
 
 import numpy as np
@@ -63,6 +64,11 @@ class SohObserver:
 
     def initial(self, h_true, rng, session=None):
         return self._perturb(h_true, rng)
+
+    def update_online(self, ev_idx: int, h_est: float, p_dc: float, u_meas: float,
+                      z_hat: float, v_rc_hat: float, params) -> float:
+        """在线量测更新钩子；基类无操作，由带 ACI/Dual-EKF 的观测器覆写。"""
+        return h_est
 
     def propagate(self, h_est, damage_pct, rng):
         return float(np.clip(h_est - damage_pct / 100.0, 0.0, 1.0))
@@ -228,7 +234,7 @@ class OnlineHIExtractor:
 class OnlineWaveformSohObserver(SohObserver):
     """+ ：脱离外部 CSV 会话的闭环在线 HI 提取 + Conformal SOH 观测器。"""
 
-    def __init__(self, init_prior: float = 0.95, calibrator: SplitConformalCalibrator = None,
+    def __init__(self, init_prior: float = 0.95, calibrator: Optional[SplitConformalCalibrator] = None,
                  params=None):
         super().__init__(params)
         self.init_prior = float(init_prior)

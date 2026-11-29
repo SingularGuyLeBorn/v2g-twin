@@ -11,6 +11,7 @@ SOH 假设：控制器只读取 ``soh_observer`` 的输出 ``h_est``；默认零
 """
 
 import csv
+from typing import Optional
 from dataclasses import dataclass, replace
 import math
 from pathlib import Path
@@ -172,7 +173,7 @@ class V2GEnv:
     """Gym 风格的 24 h 闭环环境。"""
 
     def __init__(self, seed: int = 0, n_ev: int = 20, data_dir=None,
-                 soh_observer: SohObserver = None, soh_sessions=None,
+                 soh_observer: Optional[SohObserver] = None, soh_sessions=None,
                  health_envelope: bool = True,
                  aging_price: str = "binned", public: bool = False,
                  thermal: bool = False, zone_buses=(18,),
@@ -326,11 +327,11 @@ class V2GEnv:
                     ]
         self.n_ev = len(self.fleet)
         self.k = 0
-        self.rng = None
-        self.states = None
-        self.twins = None
-        self.p_last = None
-        self.ledger = None
+        self.rng = np.random.RandomState(self.seed)
+        self.states = []
+        self.twins = []
+        self.p_last = np.zeros(0)
+        self.ledger = {}
         self.history = []
         self._cache_k = -1
         self._cache_boxes = None
@@ -350,7 +351,7 @@ class V2GEnv:
         self.sessions = []
         self.soh_init_true = []
         self.soh_init_est = []
-        het_rng = np.random.RandomState(self.seed + 7919) if self.cell_heterogeneity else None
+        het_rng = np.random.RandomState(self.seed + 7919)
         for i, ev in enumerate(self.fleet):
             session = None
             if self.soh_sessions:
@@ -561,6 +562,7 @@ class V2GEnv:
     def _prepare(self, k: int):
         """计算当前步的柔性盒、聚合结果、并网区间和控制区间，并按步缓存。"""
         if self._cache_k == k:
+            assert self._cache_boxes is not None and self._cache_agg is not None
             return (
                 self._cache_boxes,
                 self._cache_agg,
@@ -826,10 +828,9 @@ class V2GEnv:
                 h_prop = float(np.clip(0.85 * h_prop + 0.15 * self.twins[i].h_cap_hat, 0.50, 1.0))
                 if self._aci_calibrator is not None:
                     self._aci_calibrator.update(self.twins[i].h_cap_hat, h_prop)
-            if hasattr(self.soh_observer, "update_online"):
-                h_prop = self.soh_observer.update_online(
-                    i, h_prop, p_dc_step, u_meas, z_next, self.twins[i].v_rc_hat, self.params
-                )
+            h_prop = self.soh_observer.update_online(
+                i, h_prop, p_dc_step, u_meas, z_next, self.twins[i].v_rc_hat, self.params
+            )
             self.h_est[i] = h_prop
             self._obs_hist[i].append((
                 z_next,

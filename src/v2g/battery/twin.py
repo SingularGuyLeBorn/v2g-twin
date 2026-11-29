@@ -163,7 +163,7 @@ def marginal_aging_price(z: float, aging: AgingParams, temp_c: float = 25.0) -> 
 def damage_step(z: float, delta_e_abs: float, aging: AgingParams,
                 dt_h: float = DT_H, temp_c: float = 25.0,
                 crate: float = 0.14, dod: float = 0.25,
-                nonlinear: bool = False, params: BatteryParams = None):
+                nonlinear: bool = False, params: Optional[BatteryParams] = None):
     """一步 SOH 损伤（百分点）和对应的老化价格（元/kWh，电池侧）。
 
     ``nonlinear=True`` 时启用 倍率（C-rate）与半周期放电深度（DOD）非线性应力因子。
@@ -181,7 +181,7 @@ def damage_step(z: float, delta_e_abs: float, aging: AgingParams,
 
 
 def initial_states(ev: EVSpec, rng: np.random.RandomState, temp_c: float = 25.0,
-                   params: BatteryParams = None):
+                   params: Optional[BatteryParams] = None):
     """初始化真实状态和带小误差的估计状态（保持基础 RNG 序列兼容）。"""
     p_ref = params or BatteryParams()
     r0_true, _, _ = effective_resistances(ev.h0, temp_c, p_ref)

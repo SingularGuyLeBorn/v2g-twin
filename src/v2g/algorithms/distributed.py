@@ -8,7 +8,7 @@
 
 import math
 import time
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple, Optional
 
 import numpy as np
 
@@ -28,7 +28,7 @@ class DistributedADMMPolicy:
     name = "distributed_admm"
 
     def __init__(self, day, zone_buses: Tuple[int, ...] = (6, 18, 30),
-                 rho: float = 0.08, n_iters: int = 12, params: BatteryParams = None):
+                 rho: float = 0.08, n_iters: int = 12, params: Optional[BatteryParams] = None):
         self.day = day
         self.zone_buses = tuple(int(b) for b in zone_buses)
         self.rho = float(rho)
@@ -142,7 +142,7 @@ class AsyncGossipADMMPolicy(DistributedADMMPolicy):
         drop_prob: float = 0.20,
         max_delay: int = 2,
         seed: int = 0,
-        params: BatteryParams = None,
+        params: Optional[BatteryParams] = None,
     ):
         super().__init__(day=day, zone_buses=zone_buses, rho=rho, n_iters=n_iters, params=params)
         self.drop_prob = float(np.clip(drop_prob, 0.0, 0.95))

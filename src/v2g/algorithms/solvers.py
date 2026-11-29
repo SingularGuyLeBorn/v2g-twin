@@ -23,6 +23,16 @@ from ..problem.safety import project_action
 _FALLBACK_RULE = RuleBasedPolicy()
 
 
+def _scipy_lc(a, lb, ub) -> LinearConstraint:
+    """scipy stub 将 LinearConstraint 的 lb/ub 误标为 float；实际接受数组。"""
+    return LinearConstraint(a, lb, ub)  # pyright: ignore[reportArgumentType]
+
+
+def _scipy_bounds(lb, ub) -> Bounds:
+    """scipy stub 将 Bounds 的 lb/ub 误标为 float；实际接受数组。"""
+    return Bounds(lb, ub)  # pyright: ignore[reportArgumentType]
+
+
 def _safe_rule_fallback(obs, lo0: float, hi0: float, mode: str = "rule") -> Action:
     """超时或未获可行 incumbent 时的毫秒级安全兜底动作（优先用规则策略而非哑中点）。"""
     if obs is None or mode == "midpoint":
@@ -203,8 +213,8 @@ def _solve_rolling_milp(
     res, used_incumbent, solve_ms = _solve_milp_anytime(
         c=c,
         integrality=integrality,
-        bounds=Bounds(lb, ub),
-        constraints=LinearConstraint(np.vstack(rows_a), rows_l, rows_u),
+        bounds=_scipy_bounds(lb, ub),
+        constraints=_scipy_lc(np.vstack(rows_a), rows_l, rows_u),
         time_limit_s=time_limit_s,
     )
     if tracker is not None:
@@ -318,8 +328,8 @@ class StandardMILPPolicy:
                 rows_a.append(r); rows_l.append(0.0); rows_u.append(0.0)
         r = np.zeros(n_vars); r[(H - 1) * n_per + 4] = 1.0; r[idx_short] = 1.0
         rows_a.append(r); rows_l.append(e_target); rows_u.append(np.inf)
-        res = milp(c=c, integrality=integ, bounds=Bounds(lb, ub),
-                   constraints=LinearConstraint(np.vstack(rows_a), rows_l, rows_u))
+        res = milp(c=c, integrality=integ, bounds=_scipy_bounds(lb, ub),
+                   constraints=_scipy_lc(np.vstack(rows_a), rows_l, rows_u))
         if not res.success or res.x is None:
             return Action(float(np.clip(0.5 * (lo0 + hi0), lo0, hi0)), 0.0, 0.0)
         x = res.x
@@ -509,8 +519,8 @@ class OracleMILPPolicy:
             add_row([(b + 5, 1.0), (b + 4, -1.0)], -e_hi_thresh, np.inf)
 
         add_row([((H - 1) * n_per + 4, 1.0), (idx_short, 1.0)], e_target, np.inf)
-        res = milp(c=c, integrality=integ, bounds=Bounds(lb, ub),
-                   constraints=LinearConstraint(np.vstack(rows_a), rows_l, rows_u))
+        res = milp(c=c, integrality=integ, bounds=_scipy_bounds(lb, ub),
+                   constraints=_scipy_lc(np.vstack(rows_a), rows_l, rows_u))
         if not res.success or res.x is None:
             return Action(float(np.clip(0.5 * (lo0 + hi0), lo0, hi0)), 0.0, 0.0)
         x = res.x
@@ -633,7 +643,7 @@ class ExactPerEVOracleMILP:
 
         a_mat = csc_matrix((vals, (rows, cols)), shape=(len(rhs_l), var_count))
         res = milp(c=c, integrality=np.zeros(var_count, dtype=int),
-                   bounds=Bounds(lb, ub), constraints=LinearConstraint(a_mat, rhs_l, rhs_u))
+                   bounds=_scipy_bounds(lb, ub), constraints=_scipy_lc(a_mat, rhs_l, rhs_u))
         if not res.success or res.x is None:
             return [Action(0.0, 0.0, 0.0) for _ in range(T)]
         plan = []
@@ -778,8 +788,8 @@ class ScenarioTreeDROMILPPolicy(_SolverTimingMixin):
         res, used_incumbent, solve_ms = _solve_milp_anytime(
             c=c,
             integrality=np.zeros(n_vars, dtype=int),
-            bounds=Bounds(lb, ub),
-            constraints=LinearConstraint(a_mat, r_l, r_u),
+            bounds=_scipy_bounds(lb, ub),
+            constraints=_scipy_lc(a_mat, r_l, r_u),
             time_limit_s=self.time_limit_s,
         )
         self.solve_times_ms.append(solve_ms)

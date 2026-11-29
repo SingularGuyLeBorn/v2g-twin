@@ -6,6 +6,7 @@
 """
 
 import math
+from typing import Optional
 
 import numpy as np
 
@@ -20,7 +21,7 @@ class MPCPolicy:
     name = "mpc"
 
     def __init__(self, day, horizon: int = 8, n_energy: int = 31,
-                 n_power: int = 21, params: BatteryParams = None):
+                 n_power: int = 21, params: Optional[BatteryParams] = None):
         self.day = day
         self.horizon = int(horizon)
         self.n_energy = int(n_energy)

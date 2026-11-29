@@ -84,7 +84,9 @@ class TestV4Frontier(unittest.TestCase):
         gnn_pol, gnn_hist = train_gnn_mappo(env, zone_buses=(6, 18, 30), episodes=4, seed=0, device="cpu")
         self.assertEqual(len(gnn_hist), 4)
         o0 = env.reset(seed=0)
-        a0 = gnn_pol.act_with_topology(o0, use_reconf=True)
+        act_topo = gnn_pol.act_with_topology
+        assert act_topo is not None
+        a0 = act_topo(o0, use_reconf=True)
         self.assertTrue(np.isfinite(a0.base_kw))
 
     def test_stackelberg_and_market(self):

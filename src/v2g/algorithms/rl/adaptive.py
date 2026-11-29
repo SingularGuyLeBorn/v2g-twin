@@ -16,6 +16,7 @@ from ..sac import ReplayBuffer, SACAgent
 from .common import (ActorPolicyWrapper, RunningObsNorm, _action_to_u,
                      _eval_rl_val, _shielded_to_action, _to_action_continuous)
 from .gru_iqn import train_gru_iqn
+from .guided import train_guided_td3_iql, train_reserve_guided_td3
 from .ppo import PPOActorCritic
 from .qrdqn import QRDQNNet, _DISCRETE_U
 from .residual import train_residual_milp_ppo

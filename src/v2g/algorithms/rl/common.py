@@ -1,6 +1,6 @@
 """RL 家族共享组件：观测归一化、动作映射与安全护盾包装。"""
 
-from typing import List, Tuple
+from typing import Callable, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -63,6 +63,7 @@ def _action_to_u(action: Action, raw_obs) -> np.ndarray:
 
 
 class ActorPolicyWrapper:
+    act_with_topology: Optional[Callable] = None  # GNN-MAPPO 拓扑感知入口（可选）
     """统一执行端包装器，兼容 ``run_episode``；动作计算基于原始观测边界，网络输入可经归一化。"""
 
     def __init__(self, name: str, act_fn):

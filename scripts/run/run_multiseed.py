@@ -80,8 +80,10 @@ def main():
             e3 = V2GEnv(seed=ev_sd, zone_buses=(6, 18, 30), volt_var=True, robust_tube=True)
             e3.grid = reconf_grid
             o = e3.reset(seed=ev_sd); done = False
+            act_topo = gnn_pol.act_with_topology
+            assert act_topo is not None
             while not done:
-                o, _, done, _ = e3.step(gnn_pol.act_with_topology(o, use_reconf=True))
+                o, _, done, _ = e3.step(act_topo(o, use_reconf=True))
             gnn_reconf_all.append(float(e3.ledger["reward"]))
 
     # 2. PG-Mamba HPO (d=96, L=2) 3 init seeds

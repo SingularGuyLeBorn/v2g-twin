@@ -7,6 +7,7 @@
 
 import math
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 
@@ -56,7 +57,7 @@ class StochasticPlanner:
     def __init__(self, day: DayProfile, scenarios, horizon: int = 6,
                  n_energy: int = 21, n_power: int = 15,
                  risk_weight: float = 0.0, cvar_fraction: float = 0.4,
-                 params: BatteryParams = None):
+                 params: Optional[BatteryParams] = None):
         self.day = day
         self.scenarios = scenarios
         self.horizon = int(horizon)

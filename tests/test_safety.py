@@ -29,7 +29,7 @@ class TestSafetyLayer(unittest.TestCase):
             if hi - lo < 1e-6:
                 continue
             request = rng.uniform(-15.0, 15.0, size=3)
-            got = project_action(*request, lo, hi)
+            got = project_action(float(request[0]), float(request[1]), float(request[2]), lo, hi)
             grid = np.linspace(lo, hi, 4001)
             brute = min(
                 (

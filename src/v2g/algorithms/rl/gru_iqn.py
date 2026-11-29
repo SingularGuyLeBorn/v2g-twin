@@ -28,6 +28,7 @@ class _GRUIQNNet(nn.Module):
             nn.Linear(hidden_dim, hidden_dim), nn.ReLU(),
             nn.Linear(hidden_dim, n_actions),
         )
+        self.pis: torch.Tensor
         self.register_buffer("pis", torch.arange(1, n_cos + 1, dtype=torch.float32) * float(np.pi))
 
     def forward(self, seq_x: torch.Tensor, taus: torch.Tensor) -> torch.Tensor:

@@ -179,7 +179,7 @@ def run_sac_case(seed: int = 0, n_ev: int = 20, episodes: int = 60,
 
 
 def run_pinn_case(seed: int = 0, n_ev: int = 20, observer=None,
-                  sessions=None) -> dict:
+                  sessions=None) -> tuple:
     """会话级 SOH 观测器（默认 PINN）接入闭环；同时报告估计误差。"""
     if sessions is None:
         sessions = load_soh_sessions()

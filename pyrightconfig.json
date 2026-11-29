@@ -1,0 +1,9 @@
+{
+  "typeCheckingMode": "basic",
+  "include": ["src", "tests", "scripts"],
+  "exclude": [".venv", "data_raw", "swanlog", "results", "initial_materials", "paper", "portable"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "reportAttributeAccessIssue": "warning",
+  "reportArgumentType": "warning"
+}

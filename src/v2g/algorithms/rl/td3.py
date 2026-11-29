@@ -57,11 +57,12 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
     c2 = DetCritic().to(dev) if is_td3 else None
     t_c2 = DetCritic().to(dev) if is_td3 else None
     if is_td3:
+        assert c2 is not None and t_c2 is not None
         t_c2.load_state_dict(c2.state_dict())
 
     opt_a = torch.optim.Adam(actor.parameters(), lr=lr)
     opt_c1 = torch.optim.Adam(c1.parameters(), lr=lr)
-    opt_c2 = torch.optim.Adam(c2.parameters(), lr=lr) if is_td3 else None
+    opt_c2 = torch.optim.Adam(c2.parameters(), lr=lr) if c2 is not None else None
     buf = ReplayBuffer(OBS_DIM, 3, seed=seed)
     norm = RunningObsNorm(OBS_DIM)
     rng = np.random.RandomState(seed)
@@ -97,6 +98,7 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
                     if is_td3:
                         noise = torch.clamp(torch.randn_like(na) * 0.15, -0.3, 0.3)
                         na = torch.clamp(na + noise, -1.0, 1.0)
+                        assert t_c2 is not None
                         tq = torch.min(t_c1(b_ns, na), t_c2(b_ns, na))
                     else:
                         tq = t_c1(b_ns, na)
@@ -104,7 +106,7 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
 
                 l1 = F.mse_loss(c1(b_s, b_a), y)
                 opt_c1.zero_grad(); l1.backward(); opt_c1.step()
-                if is_td3:
+                if c2 is not None and opt_c2 is not None:
                     l2 = F.mse_loss(c2(b_s, b_a), y)
                     opt_c2.zero_grad(); l2.backward(); opt_c2.step()
 
@@ -116,7 +118,7 @@ def _train_det_ac(env: V2GEnv, is_td3: bool, episodes: int = 500, seed: int = 0,
                             tp.mul_(1.0 - tau).add_(tau * p)
                         for tp, p in zip(t_c1.parameters(), c1.parameters()):
                             tp.mul_(1.0 - tau).add_(tau * p)
-                        if is_td3:
+                        if t_c2 is not None and c2 is not None:
                             for tp, p in zip(t_c2.parameters(), c2.parameters()):
                                 tp.mul_(1.0 - tau).add_(tau * p)
         rewards_hist.append(ep_true_rew)
