@@ -14,7 +14,7 @@ from ..policy import action_bounds
 from ..sac import ReplayBuffer, SACAgent
 
 from .common import (ActorPolicyWrapper, RunningObsNorm, _eval_rl_val,
-                     _residual_to_action)
+                     _residual_to_action, save_ckpt)
 
 def train_residual_milp_ppo(
     env: V2GEnv,
@@ -29,7 +29,7 @@ def train_residual_milp_ppo(
     ent_coef: float = 0.015,
     res_scale: float = 0.35,
     device: str = "cuda",
-):
+    ckpt_path=None):
     """以 Rolling-MILP 为安全基座的残差策略 PPO + 平台期逃逸自适应收敛。"""
     from ..solvers import RollingMILPPolicy
     from ..tuning import PlateauEscapeConfig, PlateauEscapeMonitor
@@ -173,6 +173,8 @@ def train_residual_milp_ppo(
         snap, m_b, m2_b, cnt_b = mon.best_state
         net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
         norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+    if ckpt_path is not None:
+        save_ckpt(ckpt_path, "Residual-MILP-PPO", seed, {}, net.state_dict(), norm)
     return ActorPolicyWrapper("residual_milp_ppo", _det_act), rewards_hist, mon.summary()
 
 

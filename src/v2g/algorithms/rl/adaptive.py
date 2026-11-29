@@ -14,7 +14,8 @@ from ..policy import action_bounds
 from ..sac import ReplayBuffer, SACAgent
 
 from .common import (ActorPolicyWrapper, RunningObsNorm, _action_to_u,
-                     _eval_rl_val, _shielded_to_action, _to_action_continuous)
+                     _eval_rl_val, _shielded_to_action, _to_action_continuous,
+                     save_ckpt)
 from .gru_iqn import train_gru_iqn
 from .guided import train_guided_td3_iql, train_reserve_guided_td3
 from .ppo import PPOActorCritic
@@ -31,15 +32,19 @@ def train_rl_adaptive(
     val_seeds=(100, 101),
     max_episodes: int = 1200,
     device: str = "cuda",
+    ckpt_path=None,
 ):
-    """Method-A+B 统一自适平台期逃逸 + 多超参入口。"""
+    """Method-A+B 统一自适平台期逃逸 + 多超参入口。
+
+    ``ckpt_path`` 非空时把最优权重 + 观测归一化统计存为 .pt 检查点。
+    """
     from ..tuning import PlateauEscapeConfig, PlateauEscapeMonitor
 
     key = str(algo_name)
     if key == "Residual-MILP-PPO":
         return train_residual_milp_ppo(
             env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
-            max_episodes=max_episodes,
+            max_episodes=max_episodes, ckpt_path=ckpt_path,
             lr=float(hp_cfg.get("lr", 3e-4)),
             hidden_dim=int(hp_cfg.get("hidden_dim", 128)),
             gamma=float(hp_cfg.get("gamma", 0.99)),
@@ -51,7 +56,7 @@ def train_rl_adaptive(
     if key == "GRU-IQN":
         return train_gru_iqn(
             env, seed=seed, train_seeds=train_seeds, val_seeds=val_seeds,
-            max_episodes=max_episodes,
+            max_episodes=max_episodes, ckpt_path=ckpt_path,
             lr=float(hp_cfg.get("lr", 5e-4)),
             hidden_dim=int(hp_cfg.get("hidden_dim", 128)),
             gamma=float(hp_cfg.get("gamma", 0.99)),
@@ -181,6 +186,8 @@ def train_rl_adaptive(
             snap, m_b, m2_b, cnt_b = mon.best_state
             agent.policy.load_state_dict({k: v.to(dev) for k, v in snap.items()})
             norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+        if ckpt_path is not None:
+            save_ckpt(ckpt_path, key, seed, hp_cfg, agent.policy.state_dict(), norm)
         return ActorPolicyWrapper("sac_adaptive", _det), rewards_hist, mon.summary()
 
     if key == "PPO":
@@ -254,6 +261,8 @@ def train_rl_adaptive(
             snap, m_b, m2_b, cnt_b = mon.best_state
             ac.load_state_dict({k: v.to(dev) for k, v in snap.items()})
             norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+        if ckpt_path is not None:
+            save_ckpt(ckpt_path, key, seed, hp_cfg, ac.state_dict(), norm)
         return ActorPolicyWrapper("ppo_adaptive", _det), rewards_hist, mon.summary()
 
     if key == "TD3":
@@ -323,6 +332,8 @@ def train_rl_adaptive(
             snap, m_b, m2_b, cnt_b = mon.best_state
             actor.load_state_dict({k: v.to(dev) for k, v in snap.items()})
             norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+        if ckpt_path is not None:
+            save_ckpt(ckpt_path, key, seed, hp_cfg, actor.state_dict(), norm)
         return ActorPolicyWrapper("td3_adaptive", _det), rewards_hist, mon.summary()
 
     # QR-DQN 默认适配分支
@@ -397,6 +408,8 @@ def train_rl_adaptive(
         snap, m_b, m2_b, cnt_b = mon.best_state
         q_net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
         norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
+    if ckpt_path is not None:
+        save_ckpt(ckpt_path, key, seed, hp_cfg, q_net.state_dict(), norm)
     return ActorPolicyWrapper("qrdqn_adaptive", _det), rewards_hist, mon.summary()
 
 

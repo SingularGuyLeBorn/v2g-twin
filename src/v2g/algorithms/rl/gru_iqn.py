@@ -13,7 +13,8 @@ from ..mpc import MPCPolicy
 from ..policy import action_bounds
 from ..sac import ReplayBuffer, SACAgent
 
-from .common import ActorPolicyWrapper, RunningObsNorm, _to_action_continuous
+from .common import (ActorPolicyWrapper, RunningObsNorm,
+                     _to_action_continuous, save_ckpt)
 from .qrdqn import _DISCRETE_U
 
 class _GRUIQNNet(nn.Module):
@@ -56,7 +57,7 @@ def train_gru_iqn(
     seq_len: int = 4,
     n_quant: int = 8,
     device: str = "cuda",
-):
+    ckpt_path=None):
     """循环隐状态隐式分位数网络 GRU-IQN + 平台期逃逸自适应收敛。"""
     from ..tuning import PlateauEscapeConfig, PlateauEscapeMonitor
 
@@ -197,6 +198,8 @@ def train_gru_iqn(
         q_net.load_state_dict({k: v.to(dev) for k, v in snap.items()})
         norm.mean, norm.m2, norm.count = m_b, m2_b, cnt_b
     eval_wrap.hist.fill(0.0)
+    if ckpt_path is not None:
+        save_ckpt(ckpt_path, "GRU-IQN", seed, {}, q_net.state_dict(), norm)
     return eval_wrap, rewards_hist, mon.summary()
 
 

@@ -68,6 +68,8 @@ def main():
         data = json.loads(out_file.read_text(encoding="utf-8"))
 
     hpo = json.loads((REPO_ROOT / "results" / "hpo_rl" / "report.json").read_text(encoding="utf-8"))
+    ckpt_dir = out_dir / "ckpt"
+    ckpt_dir.mkdir(exist_ok=True)
 
     if not args.skip_rl:
         for fam in RL_FAMILIES:
@@ -84,6 +86,7 @@ def main():
                     fam, env, hp_cfg, seed=seed,
                     train_seeds=(seed,), val_seeds=(100, 101),
                     max_episodes=args.max_episodes, device=args.device,
+                    ckpt_path=ckpt_dir / ("%s_seed%d.pt" % (fam.replace("-", "_"), seed)),
                 )
                 dt = time.perf_counter() - t0
                 data["rl"][fam][str(seed)] = [float(x) for x in hist]
@@ -103,8 +106,14 @@ def main():
                 env = V2GEnv(seed=seed, n_ev=20, reward_shaping=False)
                 env.reset(seed=seed)
                 t0 = time.perf_counter()
-                _, curve = fn(env, seed)
+                pol, curve = fn(env, seed)
                 dt = time.perf_counter() - t0
+                # 进化策略的 ckpt 就是最优线性权重向量（KB 级）
+                vec = pol.get_vector() if hasattr(pol, "get_vector") else None
+                if vec is not None:
+                    (ckpt_dir / ("%s_seed%d.json" % (name.replace("-", "_"), seed))).write_text(
+                        json.dumps({"algo": name, "seed": seed, "vector": [float(x) for x in vec]}),
+                        encoding="utf-8")
                 # 统一成"每次适应度评估后的历史最优"
                 best = np.maximum.accumulate(np.asarray(curve, dtype=float))
                 data["heur"][name][str(seed)] = [float(x) for x in best]

@@ -128,3 +128,22 @@ def _eval_rl_val(env: V2GEnv, act_fn, val_seeds=(100, 101)) -> float:
     return tot / max(1, len(val_seeds))
 
 
+
+
+def save_ckpt(path, algo: str, seed: int, hp_cfg: dict, model_state: dict,
+              norm) -> None:
+    """保存训练检查点：最优权重 + 观测归一化统计 + 超参。
+
+    权重取平台期监控恢复的最优快照（调用点保证已加载回网络）。
+    用于微调复用、多种子集成、蒸馏老师与断点分析。
+    """
+    import torch as _torch
+    _torch.save({
+        "algo": str(algo),
+        "seed": int(seed),
+        "hp_cfg": dict(hp_cfg or {}),
+        "model_state": {k: v.detach().cpu() for k, v in model_state.items()},
+        "norm_mean": _torch.as_tensor(norm.mean.copy()),
+        "norm_m2": _torch.as_tensor(norm.m2.copy()),
+        "norm_count": int(norm.count),
+    }, str(path))
