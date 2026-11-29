@@ -10,6 +10,8 @@
 - 老化约束：``aging_cost <= budget``，对偶变量 ``lam`` 按违约量上升。
 """
 
+from typing import Optional
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -144,7 +146,7 @@ class SACAgent:
                  lr: float = 3e-4, alpha_lr: float = 3e-4,
                  risk_weight: float = 0.0, cvar_fraction: float = 0.25,
                  reward_scale: float = 0.05, seed: int = 0,
-                 fixed_alpha: float = None, device: str = "cpu"):
+                 fixed_alpha: Optional[float] = None, device: str = "cpu"):
         self.obs_dim = int(obs_dim)
         self.act_dim = int(act_dim)
         self.gamma = float(gamma)
@@ -303,7 +305,7 @@ class SACPolicy:
 
 
 def train_sac(env, episodes: int = 60, seed: int = 0,
-              risk_weight: float = 0.0, aging_budget: float = None,
+              risk_weight: float = 0.0, aging_budget: Optional[float] = None,
               batch: int = 64, warmup: int = 500,
               reward_scale: float = 0.05, lambda_lr: float = 0.02,
               fixed_alpha: float = 0.2, lr: float = 3e-4,

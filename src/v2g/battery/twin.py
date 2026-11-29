@@ -10,6 +10,8 @@
 
 import math
 
+from typing import Optional
+
 import numpy as np
 
 from ..core.model import AgingParams, BatteryParams, DT_H, EVSpec, EVState, TwinState
@@ -20,7 +22,7 @@ def rc_coeff(params: BatteryParams) -> float:
     return math.exp(-DT_H * 3600.0 / (params.rp_ohm * params.cp_f))
 
 
-def rc2_coeff(params: BatteryParams, rp2_eff: float = None) -> float:
+def rc2_coeff(params: BatteryParams, rp2_eff: Optional[float] = None) -> float:
     """一步 RC2 慢扩散衰减系数 a2 = exp(-dt / (Rp2 Cp2))，dt 用秒。"""
     rp2 = params.rp2_ohm if rp2_eff is None else float(rp2_eff)
     return math.exp(-DT_H * 3600.0 / max(1e-6, rp2 * params.cp2_f))
@@ -89,7 +91,7 @@ def predict(e_nom_kwh: float, z: float, v_rc: float, p_ac: float, h: float,
 
 def predict_dynamic(e_nom_kwh: float, z: float, v_rc1: float, v_rc2: float,
                     s_hys: float, p_ac: float, h: float, t_core_c: float,
-                    params: BatteryParams, r0_override: float = None,
+                    params: BatteryParams, r0_override: Optional[float] = None,
                     r_cell_mult: float = 1.0):
     """一步 B5 2RC + 单状态 OCV 迟滞 + 老化/温变耦合动态 ECM 推进 [Plett 2004]。
 
@@ -213,7 +215,7 @@ def temperature_power_limit(params: BatteryParams, temp_c: float) -> float:
 def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
               aging: AgingParams, rng: np.random.RandomState,
               sigma_v: float = 0.5, temp_c: float = 25.0,
-              thermal: bool = False, ambient_c: float = None,
+              thermal: bool = False, ambient_c: Optional[float] = None,
               two_node_thermal: bool = False,
               nonlinear_aging: bool = False,
               dynamic_ecm: bool = False,

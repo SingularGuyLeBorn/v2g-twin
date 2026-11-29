@@ -5,6 +5,8 @@
 实际上到不了目标的下界。
 """
 
+from typing import Optional
+
 from dataclasses import dataclass
 
 from ..core.model import AgingParams, BatteryParams, DT_H, EVSpec
@@ -70,11 +72,11 @@ def _min_charge_power(e_now, e_target, n_steps, p_max, ramp, eta_c, eta_d):
 
 
 def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
-           params: BatteryParams, p_max_kw: float = None,
+           params: BatteryParams, p_max_kw: Optional[float] = None,
            soh_margin: float = 0.0, robust_tube: bool = False,
            tube_margin_kwh: float = 0.35, dynamic_tube: bool = False,
            tube_window_steps: int = 5,
-           p_chg_max_kw: float = None, p_dis_max_kw: float = None,
+           p_chg_max_kw: Optional[float] = None, p_dis_max_kw: Optional[float] = None,
            delay_steps: int = 0, act_delay_steps: int = 0):
     """当前步的交流侧功率下界和上界，单位 kW。
 
@@ -167,11 +169,11 @@ def bounds(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
 
 def flex_box(ev: EVSpec, z_hat: float, h_est: float, p_prev: float, k: int,
              params: BatteryParams, aging: AgingParams,
-             temp_c: float = 25.0, p_max_kw: float = None,
+             temp_c: float = 25.0, p_max_kw: Optional[float] = None,
              soh_margin: float = 0.0, robust_tube: bool = False,
              tube_margin_kwh: float = 0.35, dynamic_tube: bool = False,
              tube_window_steps: int = 5,
-             p_chg_max_kw: float = None, p_dis_max_kw: float = None,
+             p_chg_max_kw: Optional[float] = None, p_dis_max_kw: Optional[float] = None,
              delay_steps: int = 0, act_delay_steps: int = 0,
              c_deg_mult: float = 1.0) -> FlexBox:
     """构造带老化价格与可选 Conformal/静态或时变鲁棒管约束的柔性盒；不可行时返回 feasible=False。"""

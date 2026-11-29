@@ -5,6 +5,8 @@
 数据；结果不能外推成频率调节性能。
 """
 
+from typing import Optional
+
 import numpy as np
 
 
@@ -25,7 +27,7 @@ def make_agc_signal(n_steps: int = 3600, dt_s: float = 4.0,
 
 
 def pjm_performance_score(command: np.ndarray, actual: np.ndarray,
-                          reserve_kw: float, n_sat_frac: float = None) -> dict:
+                          reserve_kw: float, n_sat_frac: Optional[float] = None) -> dict:
     """PJM RegD 风格复合绩效评分（Accuracy相关性 + Delay饱和 + Precision精度）。"""
     cmd = np.asarray(command, dtype=float)
     act = np.asarray(actual, dtype=float)

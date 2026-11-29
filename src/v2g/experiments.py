@@ -6,6 +6,8 @@
 import time
 from dataclasses import replace
 
+from typing import Optional
+
 import numpy as np
 
 from .problem.env import OBS_DIM, V2GEnv
@@ -139,7 +141,7 @@ def run_mpc_case(seed: int = 0, n_ev: int = 20,
 
 
 def run_sac_case(seed: int = 0, n_ev: int = 20, episodes: int = 60,
-                 risk_weight: float = 0.0, aging_budget: float = None,
+                 risk_weight: float = 0.0, aging_budget: Optional[float] = None,
                  health_envelope: bool = True,
                  aging_price: str = "binned",
                  fixed_alpha: float = 0.1, lr: float = 1e-4,
