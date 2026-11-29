@@ -21,10 +21,21 @@ RL_FIG_COLORS = {
 
 
 def _load_rl_family_curves():
-    """从 swanlog 本地日志抽取各 RL 家族逐种子训练曲线。
+    """加载各 RL 家族逐种子训练曲线，返回 {家族名: {episode: [各种子 reward]}}。
 
-    返回 {家族名: {step: [各种子 reward]}}；家族名剥离历史版本后缀。
+    优先读重训的长程收敛曲线（results/training_curves/curves.json，
+    GPU 3 种子、训到平台期收敛）；不存在时回退到 swanlog 历史日志。
     """
+    retrain = RES_DIR / "training_curves" / "curves.json"
+    if retrain.exists():
+        data = json.loads(retrain.read_text(encoding="utf-8"))["rl"]
+        fams = {}
+        for fam, by_seed in data.items():
+            for series in by_seed.values():
+                for ep, val in enumerate(series):
+                    fams.setdefault(fam, {}).setdefault(ep, []).append(float(val))
+        return fams
+
     from scripts.replay_swanlab_curves import _extract_swanlab_curves
 
     files = sorted(REPO_ROOT.glob("swanlog/run-*/run-*.swanlab"))
@@ -39,29 +50,32 @@ def _load_rl_family_curves():
 
 
 def _load_or_run_heuristic_curves():
-    """读取/重跑小规模进化算法收敛曲线（best reward vs 评估次数）。"""
+    """加载进化算法多种子收敛曲线，返回 {算法: {评估序号: [各种子最优 reward]}}。
+
+    优先读重训的 3 种子大预算曲线（results/training_curves/curves.json）；
+    不存在时回退到单种子小预算缓存（results/heuristics/curves_cache.json）。
+    """
+    retrain = RES_DIR / "training_curves" / "curves.json"
+    if retrain.exists():
+        data = json.loads(retrain.read_text(encoding="utf-8"))["heur"]
+        out = {}
+        for name, by_seed in data.items():
+            for series in by_seed.values():
+                for i, val in enumerate(series):
+                    out.setdefault(name, {}).setdefault(i, []).append(float(val))
+        return out
+
     cache = RES_DIR / "heuristics" / "curves_cache.json"
     if cache.exists():
-        return json.loads(cache.read_text(encoding="utf-8"))
-    from v2g.algorithms.heuristics import (
-        train_cma_es, train_de, train_ga, train_pso, train_sa,
-    )
-    env = V2GEnv(seed=0, n_ev=20, reward_shaping=False)
-    env.reset(seed=0)
-    out = {}
-    for name, fn in [("PSO", train_pso), ("GA", train_ga), ("DE", train_de),
-                     ("SA", train_sa), ("CMA-ES", train_cma_es)]:
-        _, curve = fn(env, seed=0)
-        out[name] = [float(x) for x in curve]
-    cache.write_text(json.dumps(out), encoding="utf-8")
-    return out
+        old = json.loads(cache.read_text(encoding="utf-8"))
+        return {k: {i: [v] for i, v in enumerate(series)} for k, series in old.items()}
+    return {}
 
 
 def render_training_curves():
     """训练过程三联图：(a) RL 学习曲线 (b) 进化收敛 (c) NSGA-III Pareto 前沿。"""
     fams = _load_rl_family_curves()
     heur = _load_or_run_heuristic_curves()
-    ea_cache = json.loads((RES_DIR / "hpo_ea" / "curves_cache.json").read_text(encoding="utf-8"))
     hpo_ea = json.loads((RES_DIR / "hpo_ea" / "report.json").read_text(encoding="utf-8"))
 
     fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.9))
@@ -85,24 +99,25 @@ def render_training_curves():
     _clean_grid(ax)
     _panel_tag(ax, "a")
 
-    # (b) 进化算法：最优适应度 vs 评估次数
+    # (b) 进化算法：多种子历史最优 reward vs 评估次数（均值 ± 标准差）
     ax = axes[1]
     ea_styles = {
         "PSO": ("#64748b", "o"), "GA": ("#94a3b8", "s"), "DE": ("#d97706", "^"),
         "SA": ("#7c3aed", "v"), "CMA-ES": ("#0f766e", "D"),
+        "SA-CMA-ES": ("#be123c", "P"), "DE-Adaptive": ("#1d4ed8", "X"),
     }
     for name, (color, mk) in ea_styles.items():
         if name not in heur:
             continue
-        c = np.asarray(heur[name], dtype=float)
-        best = np.maximum.accumulate(c)  # 历史最优（收益越大越好）
-        x = np.arange(1, len(best) + 1)
-        ax.plot(x, best, color=color, lw=1.4, marker=mk, ms=3, markevery=max(1, len(best) // 8), label=name)
-    for name, key, color in [("SA-CMA-ES", "cma_curve", "#be123c"),
-                             ("DE-Adaptive", "de_curve", "#1d4ed8")]:
-        c = np.asarray(ea_cache[key], dtype=float)
-        best = np.maximum.accumulate(c)
-        ax.plot(np.arange(1, len(best) + 1), best, color=color, lw=2.0, ls="--", label=name)
+        by_eval = heur[name]
+        xs = sorted(by_eval.keys())
+        mean = [float(np.mean(by_eval[x])) for x in xs]
+        std = [float(np.std(by_eval[x])) for x in xs]
+        x = np.asarray(xs) + 1
+        ax.plot(x, mean, color=color, lw=1.5, marker=mk, ms=3,
+                markevery=max(1, len(xs) // 8), label=name)
+        ax.fill_between(x, np.array(mean) - np.array(std),
+                        np.array(mean) + np.array(std), color=color, alpha=0.12, lw=0)
     ax.set_xscale("log")  # CMA-ES 评估次数远多于其他算法，log 轴避免压缩
     ax.set_xlabel("Fitness evaluations (log)")
     ax.set_ylabel("Best reward so far (yuan)")
