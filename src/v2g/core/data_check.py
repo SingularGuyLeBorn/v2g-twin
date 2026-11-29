@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 from .paths import DATA_DIR
 
+# 三个核心数据文件的精确列模式（顺序敏感）：33 节点负荷、32 条支路、96 步日曲线。
 REQUIRED_COLUMNS = {
     "bus.csv": ["bus", "p_kw", "q_kvar"],
     "branch.csv": ["from_bus", "to_bus", "r_pu", "x_pu", "rate_mva"],
@@ -18,10 +19,14 @@ REQUIRED_COLUMNS = {
     ],
 }
 
+# 行数硬约束：IEEE 33 节点 = 33 母线 + 32 支路；日曲线 = 96 个 15 分钟步。
 ROW_COUNTS = {"bus.csv": 33, "branch.csv": 32, "day.csv": 96}
 
+# 数据列的合法溯源状态：public = 来自公开数据集（需在 source 注明出处）；
+# scenario = 场景假设值（必须在 transform 里写清假设依据，防止冒充实测）。
 STATUSES = {"public", "scenario"}
 
+# 每列的物理合理区间：越界即拒绝启动，把脏数据挡在仿真之外。
 RANGES = {
     "bus.csv": {
         "p_kw": (0.0, 1.0e6),
@@ -51,12 +56,14 @@ class DataError(ValueError):
 
 
 def _resolve(data_dir) -> Path:
+    """解析数据目录；None 时回退到仓库内置的 ``data/``。"""
     if data_dir is None:
         return DATA_DIR
     return Path(data_dir)
 
 
 def _read_csv(path: Path):
+    """读 CSV 并返回 (表头, 行列表)；文件不存在直接报 DataError。"""
     if not path.exists():
         raise DataError("数据文件不存在: %s" % path)
     with open(path, newline="", encoding="utf-8") as f:
@@ -67,6 +74,11 @@ def _read_csv(path: Path):
 
 
 def _read_provenance(base: Path):
+    """读取并校验 ``sources.csv`` 溯源登记表。
+
+    每一列数据都必须登记来源（source）与加工方式（transform），
+    重复登记、缺字段、非法状态都会被拒绝。返回 {(文件, 列): 登记行}。
+    """
     header, rows = _read_csv(base / "sources.csv")
     expected = ["file", "column", "status", "source", "transform"]
     if header != expected:
@@ -90,6 +102,7 @@ def _read_provenance(base: Path):
 
 
 def _check_number(file_name, column, line_no, value, lo, hi):
+    """校验单个单元格：必须是有限数字且落在 [lo, hi] 内。"""
     try:
         number = float(value)
     except (TypeError, ValueError):

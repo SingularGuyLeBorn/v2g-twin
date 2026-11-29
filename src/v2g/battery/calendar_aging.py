@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Optional
 from ..core.paths import DATA_DIR
 
-R_GAS = 8.314
-T_REF = 298.15
+R_GAS = 8.314      # 气体常数（J/(mol·K)），Arrhenius 项用
+T_REF = 298.15     # 参考温度 25 °C（K）；拟合参数 A25 即该温度下的速率基准
 
 
 class CalendarAgingModel:
@@ -43,10 +43,10 @@ class CalendarAgingModel:
         else:
             p = data["overall"]["params"]
 
-        self.a25 = float(p["A25"])
-        self.ea = float(p["Ea_j_per_mol"])
-        self.alpha = float(p["alpha"])
-        self.beta = float(p["beta"])
+        self.a25 = float(p["A25"])        # 25 °C 基准速率系数
+        self.ea = float(p["Ea_j_per_mol"])  # 表观活化能（J/mol）：温度加速的强弱
+        self.alpha = float(p["alpha"])    # 时间幂指数（<1，老化随日历时间减速）
+        self.beta = float(p["beta"])      # SOC 幂指数（>0，高荷电加速日历老化）
 
     def cumulative_loss_pct(self, soc: float, temp_c: float,
                             age_days: Optional[float] = None) -> float:
@@ -67,6 +67,7 @@ class CalendarAgingModel:
         t = self.age_days if age_days is None else max(1.0, float(age_days))
         tk = float(temp_c) + 273.15
         z = min(max(float(soc), 0.05), 1.0)
+        # dL/dt = A25 · exp(-Ea/R·(1/T - 1/T_ref)) · SOC^β · α·t^(α-1)
         return (
             self.a25
             * math.exp(-self.ea / R_GAS * (1.0 / tk - 1.0 / T_REF))

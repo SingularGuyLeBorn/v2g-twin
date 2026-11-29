@@ -99,6 +99,8 @@ class SelectiveSSM(nn.Module):
 
 
 class MambaBlock(nn.Module):
+    """Pre-Norm 残差块：x + Dropout(SSM(LayerNorm(x)))。"""
+
     def __init__(self, d_model: int, d_state: int = 16, expand: int = 2,
                  dropout: float = 0.05):
         super().__init__()
@@ -262,6 +264,7 @@ class MambaSohObserver(SohObserver):
         c = np.asarray(seq_cycles, dtype=np.float64).reshape(-1, 1)
         if x.ndim != 2 or x.shape[1] != 16:
             raise ValueError("seq_features 形状必须为 (L, 16)")
+        # 序列定长化：不足 L 步用首帧左填充，超出则保留最近的 L 步
         if len(x) < self.seq_len:
             pad_n = self.seq_len - len(x)
             x = np.concatenate([np.repeat(x[:1], pad_n, axis=0), x], axis=0)
@@ -313,6 +316,8 @@ class ContinualTTAMambaObserver(MambaSohObserver):
         self.aci = AdaptiveConformalCalibrator(
             alpha_target=alpha_target, gamma_aci=gamma_aci, window_len=64, init_q_hat=0.015,
         )
+        # 冻结策略：浅层（嵌入 + 早期块）承载通用退化表征，保持冻结；
+        # 只开放最后一个块 + 归一化 + 输出头做轻量在线适配（防小样本过拟合）。
         for p in self.model.parameters():
             p.requires_grad_(False)
         adapt_modules = [self.model.blocks[-1], self.model.norm_f, self.model.head]
@@ -360,6 +365,7 @@ class ContinualTTAMambaObserver(MambaSohObserver):
             u_seq = self.model.forward_sequence(xt)
             pred = u_seq[:, -1, :]
             loss_mse = F.mse_loss(pred, yt)
+            # 物理单调性：SOH 不应随循环上升，惩罚正向时序差分
             du = u_seq[:, 1:, :] - u_seq[:, :-1, :]
             loss_mono = torch.mean(F.relu(du) ** 2)
             loss_anchor = torch.tensor(0.0, device=self.device)

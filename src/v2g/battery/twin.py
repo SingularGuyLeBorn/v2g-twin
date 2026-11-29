@@ -228,6 +228,7 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
     - ``latent_aging=True`` 时启用 B5 潜伏析锂/SEI 孔隙反馈与剥离延迟释放池；
     - 返回 ``(new_state, u_meas, p_dc, delta_e, dmg, c_deg)``。
     """
+    # 读取个体离散倍率（Baumhofer 离散度注入；getattr 兜底兼容旧状态对象）
     t_surf = float(getattr(state, "temp_c", temp_c))
     t_core = float(getattr(state, "t_core_c", t_surf))
     k_mult = float(getattr(state, "k_aging_mult", 1.0))
@@ -255,6 +256,7 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         r0_eff = params.r0_ohm
         r_heat = params.thermal_r_ohm
 
+    # --- 热模型：I²R 产热 → 核心/表面/环境三级传热 ---
     if thermal:
         amb = temp_c if ambient_c is None else ambient_c
         heat_w = i_a * i_a * r_heat
@@ -284,8 +286,8 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         t_next = t_surf
         t_core_next = t_core
         aging_temp = temp_c
+    # --- 损伤记账：SOC 越界裁剪后，按"实际接纳的能量"而非请求值计损 ---
     z_clip = float(np.clip(z_next, 0.0, 1.0))
-    # 被 SOC 边界裁剪时，记账用实际接纳的能量，而不是请求吞吐。
     delta_e = (z_clip - state.z) * ev.e_nom_kwh * state.h
     dz_abs = abs(z_clip - state.z)
     dod_acc_next = float(getattr(state, "dod_acc", 0.0)) + dz_abs
@@ -308,6 +310,7 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         nonlinear=nonlinear_aging,
         params=params,
     )
+    # 个体老化倍率与微步过程噪声（对数正态，均值保持无偏）
     if abs(k_mult - 1.0) > 1e-12:
         dmg_raw *= k_mult
         c_deg *= k_mult
@@ -319,10 +322,14 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         dmg_raw *= proc_mult
     sei_rel_cur = float(getattr(state, "sei_rel", 1.0))
     latent_cur = float(getattr(state, "latent_dmg_pct", 0.0))
+    # --- 潜伏析锂池：应力先入池，静置期按 tau_lat 逐渐显化为永久损失 ---
+    # 物理依据：快充/高 SOC/低温析出的锂并非全部立即失活，部分在后续
+    # 静置中才剥离暴露（Yang 2018; Ko 2019），因此静置损伤显著高于无延迟模型。
     if latent_aging:
         sei_mult = 1.0 + params.sei_pore_feedback * max(0.0, sei_rel_cur - 1.0)
         dmg_eff = dmg_raw * sei_mult
         c_deg = c_deg * sei_mult
+        # 应力门控：高荷电充电、大倍率、过冷/过热都会提高入池比例
         stress_gate = 0.0
         if delta_e > 0.0:
             stress_gate += 0.60 * max(0.0, (z_mid - 0.55) / 0.35)
@@ -330,10 +337,10 @@ def step_true(ev: EVSpec, state: EVState, p_ac: float, params: BatteryParams,
         stress_gate += 0.40 * max(0.0, (15.0 - aging_temp) / 15.0)
         stress_gate += 0.30 * max(0.0, (aging_temp - 35.0) / 15.0)
         f_lat = min(0.78, params.latent_frac * lat_mult * min(1.8, 0.40 + stress_gate))
-        dmg_imm = (1.0 - f_lat) * dmg_eff
-        latent_pool = latent_cur + f_lat * dmg_eff
+        dmg_imm = (1.0 - f_lat) * dmg_eff          # 立即显化部分
+        latent_pool = latent_cur + f_lat * dmg_eff  # 入池部分
         rel_coeff = 1.0 - math.exp(-DT_H / max(1e-3, params.latent_tau_h))
-        dmg_rel = rel_coeff * latent_pool
+        dmg_rel = rel_coeff * latent_pool           # 本步从池中显化的部分
         latent_next = max(0.0, latent_pool - dmg_rel)
         dmg = dmg_imm + dmg_rel
         sei_rel_next = sei_rel_cur + 0.15 * dmg
@@ -430,6 +437,8 @@ def dual_ekf_step(ev: EVSpec, twin: TwinState, p_ac: float, h_prior: float,
     a2 = rc2_coeff(params, rp2_eff)
 
     # 1) 状态滤波器：x = [z, v_rc1, v_rc2]
+    #    量测方程 u = OCV(z) + v_hys - v_rc1 - v_rc2 - R0·I，
+    #    对 x 的雅可比为 [dOCV/dz, -1, -1]；协方差用 Joseph 形式保持正定。
     f_x = np.diag([1.0, a1, a2])
     h_x = np.array([[params.docv_dz, -1.0, -1.0]])
     q_x = np.diag([2e-7, 1e-4, 2e-4])
@@ -444,6 +453,9 @@ def dual_ekf_step(ev: EVSpec, twin: TwinState, p_ac: float, h_prior: float,
     p_x_new = (eye3 - kh3) @ p_x_pred @ (eye3 - kh3).T + (k_x @ k_x.T) * r_var
 
     # 2) 参数滤波器：theta = [r0_hat, h_cap_hat]
+    #    利用解析灵敏度把同一电压新息分配给参数估计：
+    #    ∂u/∂R0 = -I（欧姆压降），∂u/∂h 经 OCV 斜率与容量缩放传导。
+    #    这是"盲识别弱电芯"的机理：内阻偏高的电芯会在端电压上留下系统性新息。
     du_dr0 = -float(i_a)
     du_dh = params.docv_dz * (-float(delta_e) / max(1e-6, ev.e_nom_kwh * (h_eff ** 2)))
     h_theta = np.array([[du_dr0, du_dh]])
@@ -457,6 +469,7 @@ def dual_ekf_step(ev: EVSpec, twin: TwinState, p_ac: float, h_prior: float,
     kt_h = k_t @ h_theta
     p_t_new = (eye2 - kt_h) @ p_t_pred @ (eye2 - kt_h).T + (k_t @ k_t.T) * r_theta
 
+    # 参数物理域截断 + 容量估计向先验小幅回拉（防漂移）
     r0_hat_new = float(np.clip(theta_new[0], 0.02, 0.35))
     h_cap_new = float(np.clip(0.92 * theta_new[1] + 0.08 * float(h_prior), 0.50, 1.0))
 

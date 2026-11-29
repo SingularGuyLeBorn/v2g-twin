@@ -17,6 +17,7 @@ import numpy as np
 from .pinn import PinnSoh
 from ..core.paths import DATA_DIR
 
+# 会话表中不属于健康特征（HI）的元数据列；其余 16 列必须恰好是 HI。
 EXCLUDE_COLUMNS = {"cell", "cycle", "true_soh", "pred_soh"}
 
 
@@ -46,8 +47,10 @@ def load_soh_sessions(path=None):
 
 @dataclass(frozen=True)
 class SohObserverParams:
-    bias: float = 0.0
-    noise_std: float = 0.0
+    """真值扰动观测器的误差注入参数（用于 SOH 误差敏感性实验）。"""
+
+    bias: float = 0.0       # 乘性系统偏差（如 0.02 = 系统性高估 2%）
+    noise_std: float = 0.0  # 加性高斯噪声标准差
 
 
 class SohObserver:
@@ -57,6 +60,7 @@ class SohObserver:
         self.params = params or SohObserverParams()
 
     def _perturb(self, h, rng):
+        """对真值施加乘性偏差 + 加性噪声，裁剪到 [0, 1]。"""
         h_est = h * (1.0 + self.params.bias)
         if self.params.noise_std > 0.0:
             h_est += rng.normal(0.0, self.params.noise_std)
@@ -104,6 +108,7 @@ class SplitConformalCalibrator:
         self.q_hat = float(q_hat)
 
     def fit(self, y_true, y_pred) -> float:
+        """用校准集残差拟合分位数半径 q_hat（有限样本修正的 (n+1)(1-α)/n 分位）。"""
         res = np.abs(np.asarray(y_true, dtype=float) - np.asarray(y_pred, dtype=float))
         n = len(res)
         if n == 0:
@@ -159,12 +164,14 @@ class AdaptiveConformalCalibrator:
         )
 
     def update(self, y_true: float, y_pred: float) -> dict:
+        """每步在线更新：未覆盖就收紧 alpha_t（区间变宽），覆盖则放松。"""
         err = abs(float(y_true) - float(y_pred))
         covered = bool(err <= self.q_hat + 1e-12)
         err_ind = 0.0 if covered else 1.0
         self.n_updates += 1
         if covered:
             self.n_covered += 1
+        # ACI 核心递推：alpha_{t+1} = alpha_t + γ·(α_target - 未覆盖指示)
         self.alpha_t = float(np.clip(
             self.alpha_t + self.gamma_aci * (self.alpha_target - err_ind),
             0.005, 0.45,
@@ -202,6 +209,7 @@ class OnlineHIExtractor:
             "i_list": [], "dv_list": [], "z_list": [], "u_list": [], "e_list": [],
         })
         i_a = -float(p_dc) * 1000.0 / max(1e-6, params.v_nom_v)
+        # 欧姆压降估计：OCV - 极化 - 实测端电压 ≈ R0·I；只用大电流步（信噪比高）
         dv_ohm = params.ocv(z_hat) - v_rc_hat - u_meas
         if abs(i_a) >= 4.0:
             row["i_list"].append(i_a)
@@ -214,6 +222,7 @@ class OnlineHIExtractor:
         row = self._buf.get(int(ev_idx))
         if not row or len(row["i_list"]) < 3:
             return {"r0_est": self.r0_ref, "dq_dv_est": 0.50, "r0_ratio": 1.0, "n_pts": 0}
+        # 过原点最小二乘：R0 = Σ(I·ΔV) / Σ(I²)，取最近 24 个大电流样本
         i_arr = np.asarray(row["i_list"][-24:], dtype=float)
         dv_arr = np.asarray(row["dv_list"][-24:], dtype=float)
         denom = float(np.dot(i_arr, i_arr))
@@ -232,7 +241,11 @@ class OnlineHIExtractor:
 
 
 class OnlineWaveformSohObserver(SohObserver):
-    """+ ：脱离外部 CSV 会话的闭环在线 HI 提取 + Conformal SOH 观测器。"""
+    """闭环在线观测器：在线 HI 提取 + Conformal 校准，不依赖外部会话 CSV。
+
+    驻留期间用大电流步的压降回归在线估计内阻，内阻相对出厂基准的
+    增长比例映射为 SOH 下修；样本不足时保持先验不变。
+    """
 
     def __init__(self, init_prior: float = 0.95, calibrator: Optional[SplitConformalCalibrator] = None,
                  params=None):

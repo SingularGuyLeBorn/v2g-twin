@@ -4,6 +4,11 @@ from pathlib import Path
 
 
 def repo_root() -> Path:
+    """向上逐级查找包含 ``data/sources.csv`` 的目录，即仓库根。
+
+    src 布局下模块层级会变（``src/v2g/core/``），写死 ``parent.parent``
+    会在移动文件时悄悄指错目录；以标志性文件定位与深度无关。
+    """
     for parent in Path(__file__).resolve().parents:
         if (parent / "data" / "sources.csv").is_file():
             return parent
