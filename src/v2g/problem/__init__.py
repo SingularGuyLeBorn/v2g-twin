@@ -1,4 +1,7 @@
-"""问题定义层：V2G 调度环境、安全投影、AGC 绩效清算与 rollout 原语。
+"""v2g 问题定义层根包。
 
-本层只依赖 core 与物理层（battery/flexibility/traffic/grid），不得依赖 algorithms。
+架构约束：本包及其所有子包专注于物理状态方程、约束陈述、量测模型、数据契约与标定数据门禁，
+仅向 core 层次依赖。
 """
+
+__all__ = ["battery", "flexibility", "dispatch"]

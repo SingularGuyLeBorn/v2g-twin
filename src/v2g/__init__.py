@@ -1,3 +1,7 @@
-"""v2g-twin：电池数字孪生与配电网 V2G 调度的最小闭环。"""
+"""v2g 车–算–网协同数字孪生系统统一架构根包。
 
-__version__ = "0.1.0"
+单向依赖方向：
+    core <- problem <- solvers <- runtime <- experiments
+"""
+
+__all__ = ["core", "problem", "solvers"]

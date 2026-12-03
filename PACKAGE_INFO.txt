@@ -1,9 +1,0 @@
-v2g-twin portable package
-commit: 87518b620d0b31bc5f13c51878e13d57a55ade9d
-created_utc: 2026-11-26T12:55:16.916943+00:00
-python_target: 3.8 / 3.10
-runtime: numpy==1.24.4 matplotlib==3.7.5
-training: torch==2.4.1+cpu
-setup: portable/START_HERE.md
-initial_materials: 13W/ and 13W.zip, root notes and screenshots
-note: .venv and .git are intentionally excluded
