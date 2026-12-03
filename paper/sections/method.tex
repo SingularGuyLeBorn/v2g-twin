@@ -195,7 +195,7 @@ We compare two complementary RL architectures on this exact interface:
 \item \textbf{Centralized \texttt{Safe-RL} (Distributional \texttt{CVaR-SAC}):}
 A coordinator-level MLP policy ($10Z+12 \to 256 \to 256 \to 4Z$) paired with
 twin 16-quantile distributional critics optimizing a lower-tail 25\% CVaR
-return objective \cite{dabney2018distributional,haarnoja2018sac,altman1999constrained}.
+return objective \cite{dabney2018distributional,haarnoja2018sac,altman1999constrained,ma2025dsac,yang2021wcsac}.
 \item \textbf{Distributed \texttt{GNN-MAPPO} (Topology-Aware CTDE):}
 A parameter-shared per-ZEA graph actor ($18 \to 128 \to 4$) performing
 two-layer message passing over the normalized IEEE 33-bus shortest-hop
