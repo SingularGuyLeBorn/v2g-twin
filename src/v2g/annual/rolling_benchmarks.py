@@ -25,6 +25,7 @@ from ..edge_service.zea_workload import (
 )
 from .annual_coupled_env import AnnualCoupledZEAEnv
 from .annual_dataset import SEASON_NAMES
+from .training_progress import TrainingProgressMonitor
 
 
 class OpenLoopStaticPolicy:
@@ -332,6 +333,7 @@ def evaluate_multi_day_closed_loop(
     reset_health_before: bool = True,
     seed: int = 0,
     record_traces_for_days: Optional[Sequence[int]] = None,
+    show_progress: bool = False,
 ) -> Dict[str, Any]:
     """在统一物理环境与单一真实账本下执行多日（181 天 / 365 天）连续闭环评测。
 
@@ -351,8 +353,10 @@ def evaluate_multi_day_closed_loop(
     seasonal_buckets: Dict[str, List[Dict[str, float]]] = {name: [] for name in SEASON_NAMES.values()}
 
     is_rl_agent = hasattr(policy, "select_rl_action")
+    pol_name = getattr(policy, "name", policy.__class__.__name__)
+    pbar = TrainingProgressMonitor(f"Eval-{pol_name} {len(days)}d", len(days), enabled=show_progress)
 
-    for day_idx in days:
+    for day_pos, day_idx in enumerate(days, start=1):
         global_obs, zone_obs = env.reset_day(int(day_idx), reset_health=False)
         day_cost = 0.0
         day_elec = 0.0
@@ -460,6 +464,9 @@ def evaluate_multi_day_closed_loop(
         seasonal_buckets[season_label].append(day_record)
         if should_trace:
             hourly_traces[int(day_idx)] = day_trace
+        pbar.update(day_pos, {"day_cost": day_cost, "soh_pct": day_record["soh_end"] * 100.0})
+
+    pbar.close()
 
     daily_costs = np.array([r["cost"] for r in daily_records], dtype=float)
     summary = {

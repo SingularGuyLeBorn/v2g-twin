@@ -28,6 +28,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .annual_coupled_env import AnnualCoupledZEAEnv
+from .training_progress import TrainingProgressMonitor
 
 
 def _select_compute_device(prefer_cuda: bool = True) -> torch.device:
@@ -224,6 +225,7 @@ class CVaRSACTrainConfig:
     seed: int = 0
     use_cuda: bool = True
     use_warm_start: bool = True    # False 时退化为纯从零探索的 Vanilla-SAC 对照
+    show_progress: bool = True     # 是否实时打印训练进度条、预估剩余时间与 loss 变化
 
 
 class CentralizedCVaRSACAgent:
@@ -376,12 +378,15 @@ def train_centralized_cvar_sac(
             opt_actor.step()
 
     # 阶段 2：跨季节随机化 SOH 的在线离策略 CVaR-SAC 强化学习
+    pbar = TrainingProgressMonitor(f"{name} s{c.seed}", c.n_episodes, enabled=c.show_progress)
     for episode_idx in range(c.n_episodes):
         day_ep = int(train_days[int(rng.integers(0, len(train_days)))])
         init_soh = np.full(env.n_zones, float(rng.uniform(0.905, 0.985)))
         env.reset_annual(seed=c.seed * 1000 + episode_idx, init_soh=init_soh)
         global_obs, _ = env.reset_day(day_ep, reset_health=False)
         ep_total_cost = 0.0
+        ep_loss_q_list: List[float] = []
+        ep_loss_a_list: List[float] = []
         done = False
 
         while not done:
@@ -443,6 +448,8 @@ def train_centralized_cvar_sac(
                 loss_actor.backward()
                 torch.nn.utils.clip_grad_norm_(agent.actor.parameters(), 2.0)
                 opt_actor.step()
+                ep_loss_q_list.append(float(loss_critic.item()))
+                ep_loss_a_list.append(float(loss_actor.item()))
 
                 # Polyak 软更新双目标 Critic 网络
                 with torch.no_grad():
@@ -451,9 +458,19 @@ def train_centralized_cvar_sac(
                     for p_src, p_dst in zip(critic_2.parameters(), target_critic_2.parameters()):
                         p_dst.data.mul_(1.0 - c.tau).add_(c.tau * p_src.data)
 
+        mean_lq = float(np.mean(ep_loss_q_list)) if ep_loss_q_list else 0.0
+        mean_la = float(np.mean(ep_loss_a_list)) if ep_loss_a_list else 0.0
+        pbar.update(episode_idx + 1, {"cost": ep_total_cost, "loss_q": mean_lq, "loss_a": mean_la})
         if (episode_idx + 1) % 10 == 0 or episode_idx == 0:
-            agent.train_history.append({"episode": episode_idx + 1, "daily_cost": float(ep_total_cost)})
+            agent.train_history.append({
+                "episode": episode_idx + 1,
+                "daily_cost": float(ep_total_cost),
+                "loss_critic": mean_lq,
+                "loss_actor": mean_la,
+                "elapsed_s": float(time.perf_counter() - start_time),
+            })
 
+    pbar.close()
     agent.actor.eval()
     agent.train_time_s = time.perf_counter() - start_time
     return agent
@@ -538,6 +555,7 @@ class GNNMAPPOTrainConfig:
     critic_warm_steps: int = 120   # CTDE Critic 预训练步数（保障首轮 GAE 准确）
     seed: int = 0
     use_cuda: bool = True
+    show_progress: bool = True     # 是否实时打印训练进度条、预估剩余时间与 loss 变化
 
 
 class DistributedGNNMAPPOAgent:
@@ -671,6 +689,7 @@ def train_distributed_gnn_mappo(
         opt_critic.step()
 
     # 阶段 2：在策略 CTDE-PPO 精细化训练（冻结标准化器 + 前半程衰减软锚定）
+    pbar = TrainingProgressMonitor(f"{name} s{c.seed}", c.n_updates, enabled=c.show_progress)
     for update_idx in range(c.n_updates):
         traj_z, traj_a, traj_anchor, traj_logp, traj_r, traj_v, traj_done = [], [], [], [], [], [], []
         batch_ep_costs = []
@@ -728,6 +747,8 @@ def train_distributed_gnn_mappo(
         agent.actor.train()
         graph_critic.train()
         anchor_weight = 0.15 * max(0.0, 1.0 - update_idx / float(max(1, c.n_updates // 2)))
+        upd_la_list: List[float] = []
+        upd_lv_list: List[float] = []
         for _ in range(c.ppo_epochs):
             mu, std = agent.actor(tz, adj_t)
             dist = torch.distributions.Normal(mu, std)
@@ -749,12 +770,23 @@ def train_distributed_gnn_mappo(
             loss_val.backward()
             torch.nn.utils.clip_grad_norm_(graph_critic.parameters(), 2.0)
             opt_critic.step()
+            upd_la_list.append(float(loss_actor.item()))
+            upd_lv_list.append(float(loss_val.item()))
 
+        mean_ep_cost = float(np.mean(batch_ep_costs))
+        mean_la = float(np.mean(upd_la_list)) if upd_la_list else 0.0
+        mean_lv = float(np.mean(upd_lv_list)) if upd_lv_list else 0.0
+        pbar.update(update_idx + 1, {"cost": mean_ep_cost, "loss_pi": mean_la, "loss_v": mean_lv})
         if (update_idx + 1) % 5 == 0 or update_idx == 0:
-            agent.train_history.append(
-                {"episode": (update_idx + 1) * c.episodes_per_update, "daily_cost": float(np.mean(batch_ep_costs))}
-            )
+            agent.train_history.append({
+                "episode": (update_idx + 1) * c.episodes_per_update,
+                "daily_cost": mean_ep_cost,
+                "loss_actor": mean_la,
+                "loss_value": mean_lv,
+                "elapsed_s": float(time.perf_counter() - start_time),
+            })
 
+    pbar.close()
     agent.actor.eval()
     agent.train_time_s = time.perf_counter() - start_time
     return agent

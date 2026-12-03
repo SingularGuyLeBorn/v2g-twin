@@ -15,6 +15,10 @@ from v2g.annual import (
     GNNMAPPOTrainConfig,
     GridAwareMPCPolicy,
     KFRollingPolicy,
+    NetworkCoupledMPCPolicy,
+    NetworkEATrainConfig,
+    NetworkPPOTrainConfig,
+    NetworkTD3TrainConfig,
     OpenLoopStaticPolicy,
     StochasticDispatchPolicy,
     evaluate_multi_day_closed_loop,
@@ -22,6 +26,9 @@ from v2g.annual import (
     synthesize_day_ahead_envelope,
     train_centralized_cvar_sac,
     train_distributed_gnn_mappo,
+    train_network_ea_policy,
+    train_network_ppo,
+    train_network_td3,
 )
 from v2g.core.paths import DATA_DIR
 
@@ -83,7 +90,7 @@ class TestAnnualCoupledPipeline(unittest.TestCase):
         safe_agent = train_centralized_cvar_sac(
             env,
             train_days=[10, 11, 100, 200, 290],
-            cfg=CVaRSACTrainConfig(n_episodes=6, bc_warm_steps=10, batch_size=32, seed=0),
+            cfg=CVaRSACTrainConfig(n_episodes=6, bc_warm_steps=10, batch_size=32, seed=0, show_progress=False),
         )
         res_rl = evaluate_multi_day_closed_loop(env, safe_agent, days=[15, 280], seed=0)
         self.assertTrue(np.isfinite(res_rl["summary"]["mean_daily_cost"]))
@@ -91,7 +98,7 @@ class TestAnnualCoupledPipeline(unittest.TestCase):
         marl_agent = train_distributed_gnn_mappo(
             env,
             train_days=[10, 11, 100, 200, 290],
-            cfg=GNNMAPPOTrainConfig(n_updates=3, episodes_per_update=2, bc_warm_steps=10, seed=0),
+            cfg=GNNMAPPOTrainConfig(n_updates=3, episodes_per_update=2, bc_warm_steps=10, seed=0, show_progress=False),
         )
         res_marl = evaluate_multi_day_closed_loop(env, marl_agent, days=[15, 280], seed=0)
         self.assertTrue(np.isfinite(res_marl["summary"]["mean_daily_cost"]))
@@ -115,6 +122,44 @@ class TestAnnualCoupledPipeline(unittest.TestCase):
         self.assertEqual(r_marl["summary"]["feeder_viol_pct"], 0.0)
         self.assertTrue(np.isfinite(r_safe["summary"]["mean_daily_cost"]))
         self.assertTrue(np.isfinite(r_marl["summary"]["mean_daily_cost"]))
+
+    def test_network_three_family_solvers_smoke(self):
+        """验证全网联立 Net-MPC、全网进化 PSO/DE/CMA-ES 与全网 TD3/PPO 在多区 33 节点网络上冒烟通过。"""
+        ds = load_annual_dataset(n_zones=6)
+        env = AnnualCoupledZEAEnv(ds, AnnualCoupledEnvConfig(use_safety_shield=True))
+
+        # 1. 全网联立 Net-MPC
+        r_net_mpc = evaluate_multi_day_closed_loop(env, NetworkCoupledMPCPolicy(horizon_slots=2), days=[15, 280], seed=0)
+        self.assertEqual(r_net_mpc["summary"]["feeder_viol_pct"], 0.0)
+        self.assertTrue(np.isfinite(r_net_mpc["summary"]["mean_daily_cost"]))
+
+        # 2. 全网进化策略 PSO / DE / CMA-ES
+        for ea_method in ("PSO", "DE", "CMA-ES"):
+            ea_pol = train_network_ea_policy(
+                env,
+                train_days=[10, 100, 200, 290],
+                cfg=NetworkEATrainConfig(method=ea_method, pop_size=6, n_generations=2, eval_days_per_cand=2, seed=0, show_progress=False),
+            )
+            r_ea = evaluate_multi_day_closed_loop(env, ea_pol, days=[15], seed=0)
+            self.assertEqual(r_ea["summary"]["feeder_viol_pct"], 0.0)
+            self.assertTrue(np.isfinite(r_ea["summary"]["mean_daily_cost"]))
+
+        # 3. 全网集中式 TD3 与 PPO
+        td3_pol = train_network_td3(
+            env,
+            train_days=[10, 100, 200, 290],
+            cfg=NetworkTD3TrainConfig(n_episodes=4, bc_warm_steps=10, batch_size=32, seed=0, show_progress=False),
+        )
+        r_td3 = evaluate_multi_day_closed_loop(env, td3_pol, days=[15], seed=0)
+        self.assertTrue(np.isfinite(r_td3["summary"]["mean_daily_cost"]))
+
+        ppo_pol = train_network_ppo(
+            env,
+            train_days=[10, 100, 200, 290],
+            cfg=NetworkPPOTrainConfig(n_updates=2, episodes_per_update=2, bc_warm_steps=10, critic_warm_steps=10, seed=0, show_progress=False),
+        )
+        r_ppo = evaluate_multi_day_closed_loop(env, ppo_pol, days=[15], seed=0)
+        self.assertTrue(np.isfinite(r_ppo["summary"]["mean_daily_cost"]))
 
 
 if __name__ == "__main__":
