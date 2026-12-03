@@ -13,18 +13,33 @@ flowchart LR
 
 ---
 
-## 零、公开数据来源与本地标定总表
+## 零、公开数据来源与各模块使用边界总表
 
-本仓库严格区分公开实测数据与衍生外推数据，所有核心公开数据来源及官方链接如下（本地列级溯源详见 [`data/README.md`](../data/README.md) 与 [`data/annual_365d_manifest.json`](../data/annual_365d_manifest.json)）：
+本仓库严格区分公开实测数据与衍生外推数据，所有公开数据集及其官方超链接、样本规模与对应代码模块如下（本地列级溯源详见 [`data/README.md`](../data/README.md) 与 [`data/annual_365d_manifest.json`](../data/annual_365d_manifest.json)）：
 
-| 数据模块 | 公开来源与官方超链接 | 覆盖范围与用途 | 本地映射文件 |
+### 0.1 电池多实验室全量数据集（387 颗电芯、310,705 条循环样本 + 232 颗十年日历电芯）
+
+最初由 [`initial_materials/13W/`](../initial_materials/13W/) 中 [Wang et al., Nature Communications 2024](https://doi.org/10.1038/s41467-024-48779-z) 论文引入的四合一跨实验室锂电池循环数据集（本地存放于 `data/nature2024/data/`，统一 16 维充电健康特征由 [PINN4SOH 官方仓库](https://github.com/wang-fujin/PINN4SOH) / [Zenodo 11046967](https://doi.org/10.5281/zenodo.11046967) 整理），加上 Stanford 十年日历老化数据集，共同支撑第一块电池数字孪生：
+
+| 子数据集 | 官方数据超链接 | 化学体系与规格 | 实测规模（本地已核验） | 仓库具体使用位置与作用 |
+|---|---|---|---|---|
+| **HUST（华中科技大学）** | [Mendeley Data nsc7hnsg4s/2](https://data.mendeley.com/datasets/nsc7hnsg4s/2) | 磷酸铁锂 LiFePO4，1.1 Ah，30 °C，77 种多阶段放电协议 | **77 颗电芯 / 144,366 条循环** | 全量 387 芯 PINN4SOH（[`train_pinn_full.py`](../scripts/train/train_pinn_full.py)）、多循环序列 PG-Mamba / Mamba / Transformer / CNN-1D（[`train_mamba_soh.py`](../scripts/train/train_mamba_soh.py)、[`train_pg_mamba.py`](../scripts/train/train_pg_mamba.py)）、跨化学体系迁移源域（[`train_transfer.py`](../scripts/train/train_transfer.py)） |
+| **MIT（MIT–Stanford）** | [MATR.io 官方数据门户](https://data.matr.io/1/projects/5c48dd2bc625d700019f3204) | 磷酸铁锂 LiFePO4，1.1 Ah，30 °C，多步快充协议（3 个批次） | **125 颗电芯 / 85,577 条循环** | 同上，参与全部 387 芯 SOH 训练/测试与跨化学体系迁移源域；同时也是 `13W` 中第 4 篇文献（[Safitri et al., Results in Engineering 2025](https://doi.org/10.1016/j.rineng.2025.104235)）早期寿命预测所用核心基准数据集 |
+| **TJU（同济大学）** | [Zenodo 6405084](https://zenodo.org/record/6405084) | 高镍三元 NCA / NCM / NCM+NCA，2.5–3.5 Ah，25/35/45 °C（3 个子集） | **130 颗电芯 / 57,465 条循环** | 参与全量 387 芯 PINN4SOH 与 PG-Mamba 训练/评测；并在 [`train_transfer.py`](../scripts/train/train_transfer.py) 中作为**整库留出的未见目标域**验证跨化学体系 Zero-shot、CORAL 与 1/3/5 芯 Few-shot 域适应 |
+| **XJTU（西安交通大学）** | [Zenodo 10963339](https://doi.org/10.5281/zenodo.10963339) | 三元 LiNi0.5Co0.2Mn0.3O2，2.0 Ah，6 批次（2C / 3C / R2.5 等） | **55 颗电芯 / 23,297 条循环**（其中 24 芯同温 2C/3C/R2.5 用于斜率拟合） | 全量 55 芯参与 387 芯 PINN4SOH、PG-Mamba 与迁移源域；另外 24 芯同型号 NMC 专门用于标定乘用车 NMC 循环退化基准斜率 $k_{\text{mid}}$（[`fit_aging.py`](../scripts/fit_aging.py) → [`data/aging_fit.json`](../data/aging_fit.json)） |
+| **Stanford 十年日历老化** | [OSF ju325](https://osf.io/ju325/) / [官方 GitHub](https://github.com/viveklam/Joule-Decade-Calendar-Aging) | LCO（58 芯）/ LFP（80 芯）/ NCA（50 芯）/ NMC（12 芯）多温多 SOC 静置 | **232 份电芯汇总 JSON** | 分化学体系拟合 Arrhenius 日历老化模型（[`fit_calendar_aging.py`](../scripts/fit_calendar_aging.py) → [`data/calendar_aging_fit.json`](../data/calendar_aging_fit.json)），全年 365 天仿真默认调用 NMC 参数并支持一键切换 LFP/NCA/LCO |
+
+> **为什么循环退化斜率 $k_{\text{mid}}$ 只用 XJTU 24 芯拟合，而没有把 HUST / MIT / TJU 混在一起求平均？**  
+> 因为 HUST 和 MIT 均为磷酸铁锂（LFP，1.1 Ah，循环寿命数千次），TJU 混含高镍 NCA 与 45 °C 加速子集，物理退化机理与斜率量级迥异，绝不能跨化学体系强行合并平均。仓库的严谨做法是：**SOH 深度学习观测器（PINN4SOH、PG-Mamba、跨化学体系迁移）吃进全部 4 个数据集共 387 芯 / 310,705 条循环**，按各自额定容量独立归一化验证泛化能力；而 **NMC 乘用车仿真环境的物理循环斜率 $k_{\text{mid}}$** 则严格选用同为 NMC 体系的 XJTU 24 芯标定，与 Stanford NMC 日历老化参数保持化学体系一致。
+
+### 0.2 电力、交通、调频与气象公开数据集
+
+| 数据模块 | 公开来源与官方超链接 | 覆盖范围与用途 | 本地映射文件与脚本 |
 |---|---|---|---|
-| **单实验循环老化标定** | [XJTU 锂电池数据集 Zenodo 10963339](https://zenodo.org/records/10963339) / [PINN4SOH 仓库](https://github.com/wang-fujin/PINN4SOH) | 24 颗 LiNi0.5Co0.2Mn0.3O2 2Ah 电芯（2C / 3C / R2.5），标定循环退化基准斜率 $k_{\text{mid}}$ | [`data/aging_fit.json`](../data/aging_fit.json) |
-| **跨实验室 SOH 序列数据** | [Nature Commun. 2024 PINN4SOH 387 芯数据集](https://github.com/wang-fujin/PINN4SOH)（HUST / MIT / TJU / XJTU） | 387 颗异构电芯、250,860 条循环记录，训练并验证 PINN、CNN-1D、Transformer、Mamba 与 PG-Mamba | [`data/pinn_soh_report.json`](../data/pinn_soh_report.json) |
-| **十年日历老化数据集** | [Stanford Joule 日历老化 OSF ju325](https://osf.io/ju325/) / [官方 GitHub](https://github.com/viveklam/Joule-Decade-Calendar-Aging) | LCO / LFP / NCA / NMC 四化学体系实测静置退化，拟合 Arrhenius 温度与 SOC 幂律模型 | [`data/calendar_aging_fit.json`](../data/calendar_aging_fit.json) |
-| **城市 EV 实测充电与电价** | [UrbanEV 深圳 275 站数据集 Dryad](https://doi.org/10.5061/dryad.np5hqc04z)（[Scientific Data 2025](https://doi.org/10.1038/s41597-025-04874-4)） | 2022-09-01 至 2023-02-28 共 181 天（4,344 小时 × 275 站）真实充电负荷与分时电价，聚为 10 个 ZEA | [`data/annual_365d_zea.npz`](../data/annual_365d_zea.npz) |
-| **全年 8,760 小时气象数据** | [Open-Meteo 历史气象归档 API](https://open-meteo.com/)（[Zenodo 7970649](https://doi.org/10.5281/zenodo.7970649)） | 深圳 2022-09-01 至 2023-08-31 全年逐时气温（4.7–36.9 °C）与短波辐射 GHI，用于电池热模型与光伏出力 | [`scripts/build_annual_365d_data.py`](../scripts/build_annual_365d_data.py) |
-| **全年电网季节负荷形态** | [Open Power System Data (OPSD) 2020-10-06](https://doi.org/10.25832/time_series/2020-10-06) | 30 分钟级实测系统负荷曲线，提取全年季节倍率用于第 181–364 天春夏透明外推（`is_native_urbanev_day=False`） | [`data/annual_365d_manifest.json`](../data/annual_365d_manifest.json) |
+| **城市 EV 实测充电与电价** | [UrbanEV 深圳 275 站数据集 Dryad](https://doi.org/10.5061/dryad.np5hqc04z)（[Scientific Data 2025](https://doi.org/10.1038/s41597-025-04874-4)） | 2022-09-01 至 2023-02-28 共 181 天（4,344 小时 × 275 站）真实充电负荷、时长与分时电价，聚为 10 个 ZEA（对应 `13W` 第 3 篇 [Ge et al. 2026](https://doi.org/10.1016/j.apenergy.2026.128600) 城市测试基准） | [`data/annual_365d_zea.npz`](../data/annual_365d_zea.npz)、[`scripts/build_annual_365d_data.py`](../scripts/build_annual_365d_data.py) |
+| **全年 8,760 小时气象数据** | [Open-Meteo 历史气象归档 API](https://open-meteo.com/)（[Zenodo 7970649](https://doi.org/10.5281/zenodo.7970649)） | 深圳 2022-09-01 至 2023-08-31 全年逐时气温（4.7–36.9 °C）与短波辐射 GHI，用于电池热模型、季节温敏负荷与屋顶光伏 | [`scripts/build_annual_365d_data.py`](../scripts/build_annual_365d_data.py) |
+| **全年电网季节负荷形态** | [Open Power System Data (OPSD) 2020-10-06](https://doi.org/10.25832/time_series/2020-10-06) | 30 分钟级实测系统负荷与日前电价，用于公开单日/30 日算例以及第 181–364 天春夏透明季节外推（`is_native_urbanev_day=False`） | [`data/day_public.csv`](../data/day_public.csv)、[`data/annual_365d_manifest.json`](../data/annual_365d_manifest.json) |
+| **高频二次调频与实时电价** | PJM RegD 2s/4s 实测调频信号与 PJM 2022-07 实时电价（开源自 IndFlex / PJM 历史公开记录） | 21,600 步 4 秒级高频调频轨迹与 96 步真实驱动日，用于 AGC 调频跟踪、混合储能对比与 B5 动态孪生 `A6` 压力测试 | [`data/pjm_regd_4s.csv`](../data/pjm_regd_4s.csv)、[`data/real_public_case_v5.csv`](../data/real_public_case_v5.csv)、[`scripts/run/run_real_public.py`](../scripts/run/run_real_public.py) |
 | **标准配电网拓扑** | [MATPOWER case33bw 算例](https://github.com/MATPOWER/matpower/blob/master/data/case33bw.m)（[Zimmerman et al. 2011](https://doi.org/10.1109/TPWRS.2010.2051168)） | 33 节点辐射状配电网支路阻抗与负荷基准，按 20 kV 城网折算用于 LinDistFlow 与精确 AC 潮流审计 | [`src/v2g/grid/distflow.py`](../src/v2g/grid/distflow.py) |
 
 ---
@@ -76,7 +91,8 @@ flowchart LR
 | 对比任务 | 对比基线 | 改进方案 | 仓库实测效果（来自 `data/*.json` 与 `results/`） | 理论与论文链接 |
 |---|---|---|---|---|
 | **单循环 SOH 预测（XJTU 24 芯）** | 线性回归（MAPE `16.85%`）、纯 MLP（MAPE `1.113%`） | **PINN4SOH** | MAPE 降至 **`1.042%`**（较线性降 93.8%，较 MLP 相对降 6.4%） | [Wang et al., Nature Commun. 2024](https://doi.org/10.1038/s41467-024-48779-z) |
-| **跨 4 实验室 387 芯多循环 SOH**（HUST / MIT / TJU / XJTU） | 单循环 PINN（`1.941%`）<br/>CNN-1D（`1.715%`）<br/>MLP-Seq（`1.458%`）<br/>Transformer（`1.425%`）<br/>Mamba-Pure（`1.313%`，单调违背 `41.39%`）<br/>二阶微分 PINN-Mamba（`1.314%`，`472.7s`） | **PG-Mamba**（一阶有限差分物理引导 Mamba） | 总体 MAPE 降至 **`1.224%`**，四个数据集全部最优（MIT `0.420%`、XJTU `1.278%`、TJU `1.522%`、HUST `1.683%`）；单调性违背降至 **`37.37%`**；训练耗时仅 **`92.8s`**（比二阶 PINN-Mamba 快 **5.1×**） | [Gu & Dao, arXiv 2023](https://arxiv.org/abs/2312.00752)；[Wang et al., Nature Commun. 2024](https://doi.org/10.1038/s41467-024-48779-z) |
+| **跨 4 实验室 387 芯多循环 SOH**（HUST 77 + MIT 125 + TJU 130 + XJTU 55，共 310,705 循环） | 单循环 PINN（`1.941%`）<br/>CNN-1D（`1.715%`）<br/>MLP-Seq（`1.458%`）<br/>Transformer（`1.425%`）<br/>Mamba-Pure（`1.313%`，单调违背 `41.39%`）<br/>二阶微分 PINN-Mamba（`1.314%`，`472.7s`） | **PG-Mamba**（一阶有限差分物理引导 Mamba） | 总体 MAPE 降至 **`1.224%`**，四个数据集全部最优（MIT `0.420%`、XJTU `1.278%`、TJU `1.522%`、HUST `1.683%`）；单调性违背降至 **`37.37%`**；训练耗时仅 **`92.8s`**（比二阶 PINN-Mamba 快 **5.1×**） | [Gu & Dao, arXiv 2023](https://arxiv.org/abs/2312.00752)；[Wang et al., Nature Commun. 2024](https://doi.org/10.1038/s41467-024-48779-z) |
+| **跨化学体系迁移与域适应（B4）**（源域 HUST+MIT+XJTU 257 芯 → 整库留出 TJU 130 芯） | Zero-shot 迁移（`11.55%`）、CORAL 无监督域适应（`16.27%`） | **Few-shot 微调（[`train_transfer.py`](../scripts/train/train_transfer.py)）** | 仅用 3 颗目标域电芯微调即把未见 NCA/NCM 体系 MAPE 从 `11.55%` 压降至 **`3.69%`**，5 颗电芯进一步压降至 **`2.65%`** | [Wang et al., Nature Commun. 2024](https://doi.org/10.1038/s41467-024-48779-z)；[TJU Zenodo 6405084](https://zenodo.org/record/6405084) |
 | **日历老化标定** | 忽略日历退化或静置常数 | **Stanford Arrhenius 分化学体系模型** | NMC 拟合 **`R² = 0.9848`**，LFP **`R² = 0.9622`**；全年 365 天实测显示深圳高温下日历衰减占总 SOH 衰减的 **54%–58%**（`2.03–2.06 pt` 对比循环 `1.45–1.77 pt`） | [Lam et al., Joule 2025](https://doi.org/10.1016/j.joule.2024.11.013)；[Schmalstieg et al., J. Power Sources 2014](https://doi.org/10.1016/j.jpowsour.2014.02.012) |
 | **动态电热 + 析锂 + 延迟观测闭环** | 静态库仑计数 + 出厂铭牌内阻 | **2RC-ECM + 析锂延迟池 + Dual-EKF** | 在实测 PJM+UrbanEV 全动态压力工况 `A6` 下，传统无护盾 Rolling-MILP 产生 `5.55 kWh` 缺口与 `-940.14` 综合代价，耦合 Dual-EKF 与动态护盾后恢复至 **`0.00 kWh` 缺口**、综合代价压降 **60.5%**（`-371.46`） | [Plett, J. Power Sources 2004](https://doi.org/10.1016/j.jpowsour.2004.02.033)；[Lin et al., J. Power Sources 2014](https://doi.org/10.1016/j.jpowsour.2014.01.097)；[Yang et al. 2018](https://doi.org/10.1016/j.jpowsour.2018.05.073)；[Waldmann et al. 2018](https://doi.org/10.1016/j.jpowsour.2018.02.063) |
 
