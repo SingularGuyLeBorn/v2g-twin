@@ -50,7 +50,7 @@ from ..battery.sensor_measurement_model import (
 )
 from ..flexibility.flex_contracts import DayAheadEnvelope, FlexBox, ServiceFlexBox
 from ..flexibility.flex_definition import FlexSpec, is_ev_present
-from .agc_and_bess import compute_pjm_performance_score, make_synthetic_agc_signal, step_4s_agc_replay
+from .agc_and_bess import compute_pjm_performance_score, make_synthetic_agc_signal, step_4s_agc_replay, step_4s_agc_replay
 from .annual_data_loader import AnnualDataset
 from .edge_workload import (
     ZEAConfig,
@@ -637,18 +637,22 @@ class AnnualCoupledDispatchEnv:
         vfc_unit = 0.5 * (a[:, 3] + 1.0) * self._vfc_cap
         return self.step_physical_setpoints(np.column_stack([ev_kw, sv_unit, mig_unit, vfc_unit]))
 
-    def privileged_context(self) -> PrivilegedContext:
-        """仅训练期教师可用：导出当前真实电池隐状态与未来真值窗口。"""
+    def privileged_context(self, horizon_slots: int = 6) -> PrivilegedContext:
+        """仅训练期/Oracle 上界可用：导出当前真实电池隐状态与未来真值窗口。"""
         assert self._battery_true is not None
         t = self._day_idx * 24 + min(self._hour_idx, 23)
         n_total_h = self.dataset.n_days * 24
-        t_end = min(n_total_h, t + 6)
+        t_end = min(n_total_h, t + max(1, int(horizon_slots)))
         sl = slice(t, t_end)
         return PrivilegedContext(
             battery_true=copy.deepcopy(self._battery_true),
             future_ev_arrival_true=self.dataset.ev_arrival_kwh.reshape(n_total_h, self.n_zones)[sl].copy(),
             future_pv_true=self.dataset.pv_output_kw.reshape(n_total_h)[sl].copy(),
             future_load_true=self.dataset.feeder_load_mult.reshape(n_total_h)[sl].copy(),
+            future_fdl_true=self.dataset.fdl_arrival_unit.reshape(n_total_h, self.n_zones)[sl].copy(),
+            future_bdl_true=self.dataset.bdl_arrival_unit.reshape(n_total_h, self.n_zones)[sl].copy(),
+            future_idl_true=self.dataset.idl_arrival_unit.reshape(n_total_h, self.n_zones)[sl].copy(),
+            future_bg_load_true=self.dataset.zonal_bg_load_kw.reshape(n_total_h, self.n_zones)[sl].copy(),
         )
 
     def snapshot(self) -> Dict[str, Any]:
@@ -739,6 +743,11 @@ class SingleStationDispatchEnv:
         aging_spec: Optional[BatteryAgingSpec] = None,
         calendar_law: Optional[CalendarAgingLaw] = None,
         noise_spec: Optional[MeasurementNoiseSpec] = None,
+        use_4s_micro_replay: bool = False,
+        ev_ramp_kw_per_s: float = 1e6,
+        agc_deadband: float = 0.0,
+        bess_power_kw: float = 0.0,
+        bess_kwh: float = 0.0,
     ) -> None:
         self.spec = spec
         self.feeder = feeder
@@ -755,6 +764,13 @@ class SingleStationDispatchEnv:
         self.fidelity_cfg = BatteryFidelityConfig()
         self.noise_spec = noise_spec or MeasurementNoiseSpec()
         self.sensor_channel = BatterySensorChannel(self.noise_spec, fidelity="per_ev")
+        self.use_4s_micro_replay = bool(use_4s_micro_replay)
+        self.ev_ramp_kw_per_s = float(ev_ramp_kw_per_s)
+        self.agc_deadband = float(agc_deadband)
+        self.bess_power_kw = float(bess_power_kw)
+        self.bess_kwh = float(bess_kwh)
+        self._bess_energy_kwh = 0.5 * self.bess_kwh
+        self._ev_last_4s_kw = 0.0
 
         self._rng = np.random.default_rng(int(spec.seed))
         self._n_steps = 96
@@ -776,6 +792,8 @@ class SingleStationDispatchEnv:
             self._rng = np.random.default_rng(int(seed))
         self._step_idx = 0
         self._prev_agc = 0.0
+        self._bess_energy_kwh = 0.5 * self.bess_kwh
+        self._ev_last_4s_kw = 0.0
         self._states_true = [create_initial_battery_state_true(u, electrical_spec=self.e_spec) for u in self.units]
         self._p_prev = np.zeros(len(self.units), dtype=np.float64)
         self.battery_observer.reset(self.units)
@@ -922,13 +940,36 @@ class SingleStationDispatchEnv:
         )
         inv_norm = float(np.linalg.norm(np.array([base_kw, up_kw, dn_kw]) - a_raw))
 
-        # 从 4s AGC 信号计算实际调节需求
+        # 从 4s AGC 信号计算实际调节需求（可选启用 4s 微步爬坡限幅/死区/BESS 混储重放）
         s0, s1 = self._step_idx * 225, (self._step_idx + 1) * 225
-        agc_slice = self._agc_signal[s0:s1]
+        agc_raw = self._agc_signal[s0:s1]
+        agc_slice = np.where(np.abs(agc_raw) < self.agc_deadband, 0.0, agc_raw) if self.agc_deadband > 0.0 else agc_raw
         agc_mean = float(np.mean(agc_slice))
         self._prev_agc = agc_mean
         p_req, _, _ = activate_agc_reserve(base_kw, up_kw, dn_kw, agc_mean)
         p_exec_total = float(np.clip(p_req, lo_kw, hi_kw))
+        micro_reversals = 0
+        ev_4s_throughput_kwh = 0.0
+        replay_perf_override: Optional[float] = None
+        if self.use_4s_micro_replay:
+            scores_4s, self._ev_last_4s_kw, self._bess_energy_kwh, ev_seq_raw = step_4s_agc_replay(
+                base_kw=base_kw,
+                up_kw=up_kw,
+                dn_kw=dn_kw,
+                agc_slice=agc_slice,
+                ev_prev_kw=self._ev_last_4s_kw,
+                ramp_kw_per_s=self.ev_ramp_kw_per_s,
+                bess_power_kw=self.bess_power_kw,
+                bess_kwh=self.bess_kwh,
+                bess_e=self._bess_energy_kwh,
+                return_ev_seq=True,
+            )
+            replay_perf_override = float(scores_4s["perf_score"])
+            ev_seq_4s = np.clip(ev_seq_raw, lo_kw, hi_kw)
+            ev_4s_throughput_kwh = float(np.sum(np.abs(ev_seq_4s)) * (4.0 / 3600.0))
+            signs = np.sign(np.where(np.abs(ev_seq_4s) < 0.5, 0.0, ev_seq_4s))
+            micro_reversals = int(np.sum(signs[1:] * signs[:-1] < 0))
+            p_exec_total = float(np.clip(np.mean(ev_seq_4s), lo_kw, hi_kw))
 
         # 均分给在场 EV 并推进真实电热老化状态
         present_idx = [i for i, u in enumerate(self.units) if is_ev_present(u, self._step_idx)]
@@ -984,6 +1025,7 @@ class SingleStationDispatchEnv:
             np.full_like(agc_slice, p_exec_total),
             reserve_kw=max(up_kw, dn_kw),
         )
+        perf_val = float(replay_perf_override) if replay_perf_override is not None else float(perf_dict["perf_score"])
         total_cost = float(mkt_cost - reserve_rev + deg_cost + viol_cost + shortfall_cost)
         reward = -total_cost - float(self.spec.projection.intervention_price_lambda) * (inv_norm ** 2)
 
@@ -998,7 +1040,9 @@ class SingleStationDispatchEnv:
             "deg_cost": deg_cost,
             "viol_cost": viol_cost,
             "v_min": float(grid_res.v_min),
-            "perf_score": float(perf_dict["perf_score"]),
+            "perf_score": perf_val,
+            "micro_reversals": micro_reversals,
+            "ev_4s_throughput_kwh": ev_4s_throughput_kwh,
         }
 
     def snapshot(self) -> Dict[str, Any]:

@@ -99,6 +99,7 @@ def train_annual_opd_student(
     val_days: Sequence[int],
     n_episodes: int = 36,
     opd_mode: str = "opd",  # "opd" (DAgger 在轨特权教师蒸馏) | "bc" (纯离线行为克隆)
+    teacher_action_mode: str = "physical",  # "physical" | "rl_norm"
     seed: int = 0,
 ) -> Tuple[AnnualOPDStudentPolicy, Dict[str, Any]]:
     """训练全年栈 OPD 蒸馏学生并导出纯 NumPy 边缘策略（支持特权教师）。"""
@@ -110,8 +111,8 @@ def train_annual_opd_student(
     obs0 = env.reset_annual(start_day_idx=int(train_days[0]), seed=int(seed))
     obs_dim = obs0.global_vec.shape[0]
     act_dim = 4 * env.n_zones
-    net = _MLPStudentNet(obs_dim, act_dim, hidden=192).to(dev)
-    opt = torch.optim.Adam(net.parameters(), lr=5e-4)
+    net = _MLPStudentNet(obs_dim, act_dim, hidden=256).to(dev)
+    opt = torch.optim.Adam(net.parameters(), lr=8e-4)
     norm = RunningObsNormalizer(obs_dim)
     anchor_pol = ParametricCausalPolicy(env.zeas, output_mode="rl_norm")
 
@@ -121,8 +122,12 @@ def train_annual_opd_student(
 
     def _teacher_norm_target(obs_cur: Observation) -> np.ndarray:
         if hasattr(teacher_policy, "set_privileged_context"):
-            teacher_policy.set_privileged_context(env.privileged_context())
+            teacher_policy.set_privileged_context(
+                env.privileged_context(horizon_slots=getattr(teacher_policy, "horizon_slots", 12))
+            )
         p_t = np.asarray(teacher_policy.act(obs_cur), dtype=np.float64)
+        if teacher_action_mode == "rl_norm":
+            return np.clip(p_t.reshape(-1), -1.0, 1.0).astype(np.float32)
         da = obs_cur.day_ahead_slot
         vfc_cap = np.array([z.max_vfc_support_unit for z in env.zeas], dtype=np.float64)
         d_ev = p_t[:, 0] - da["p_ref_ch"]
@@ -133,11 +138,12 @@ def train_annual_opd_student(
         u3 = 2.0 * (p_t[:, 3] / np.maximum(vfc_cap, 1e-3)) - 1.0
         return np.clip(np.column_stack([u0, u1, u2, u3]), -1.0, 1.0).reshape(-1).astype(np.float32)
 
-    # 先用因果教师轨迹预热缓冲
-    for d in rng.choice(tr_arr, size=min(14, len(tr_arr)), replace=False):
+    # 先用因果教师轨迹预热缓冲并更新归一化统计量
+    for d in rng.choice(tr_arr, size=min(16, len(tr_arr)), replace=False):
         obs = env.reset_annual(start_day_idx=int(d), seed=int(seed) + int(d))
         done = False
         while not done:
+            norm.update(obs.global_vec)
             u_tgt = _teacher_norm_target(obs) if teacher_policy is not None else anchor_pol.compute_norm_action(obs).reshape(-1).astype(np.float32)
             buf_s.append(obs.global_vec.copy())
             buf_u.append(u_tgt)
@@ -152,18 +158,21 @@ def train_annual_opd_student(
             loss = F.smooth_l1_loss(pred, bu_all[idx], beta=0.04)
             opt.zero_grad(); loss.backward(); opt.step()
 
-    _fit(450)
+    _fit(500)
 
     def _eval_val(weights: Dict[str, np.ndarray]) -> float:
         pol = AnnualOPDStudentPolicy(weights, env.n_zones)
         tot = 0.0
+        last_bdl = 0.0
+        env.reset_annual(start_day_idx=int(val_days[0]), seed=int(seed) + int(val_days[0]))
         for vd in val_days:
-            o = env.reset_annual(start_day_idx=int(vd), seed=int(seed) + int(vd))
+            o = env.reset_day(int(vd))
             done = False
             while not done:
                 o, _, done, _, info = env.step_rl_action(pol.act(o))
                 tot -= float(info["total_cost"])
-        return tot / float(max(1, len(val_days)))
+                last_bdl = float(info["bdl_backlog"])
+        return (tot - last_bdl * env.spec.ledger.c_bdl_backlog_cny * 72.0) / float(max(1, len(val_days)))
 
     if opd_mode.lower() == "bc":
         _fit(180)

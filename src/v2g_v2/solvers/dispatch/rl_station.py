@@ -148,27 +148,58 @@ def train_station_cvar_sac(
                 a_r = rule_pol.act(obs)
                 u_r = _encode_station_action(a_r, obs)
                 nx, r, done, _, inf = env.step(a_r)
+                norm.update(nx["obs_vec"])
                 u_ex = _encode_station_action(inf["a_exec"], obs)
                 buf.push(obs["obs_vec"], u_r, u_ex, r * 0.01, nx["obs_vec"], done, u_r)
                 obs = nx
         opt_warm = torch.optim.Adam(actor.parameters(), lr=6e-4)
-        for _ in range(180):
+        for _ in range(250):
             if buf.size < 16:
                 break
             b = buf.sample(min(64, buf.size), rng)
-            mu, _ = actor(torch.as_tensor(norm.normalize(b["obs"]), device=dev))
+            bs = torch.as_tensor(norm.normalize(b["obs"]), device=dev)
+            mu, _ = actor(bs)
             loss_bc = F.mse_loss(torch.tanh(mu), torch.as_tensor(b["anchor"], device=dev))
             opt_warm.zero_grad(); loss_bc.backward(); opt_warm.step()
 
-    best_vr = -float("inf")
+            ba_ex = torch.as_tensor(b["act_exec"], device=dev)
+            br = torch.as_tensor(b["rew"], device=dev)
+            bns = torch.as_tensor(norm.normalize(b["next_obs"]), device=dev)
+            bd = torch.as_tensor(b["done"], device=dev)
+            with torch.no_grad():
+                nmu, nls = actor(bns)
+                na, _, nlp = tanh_squashed_gaussian_sample_and_logp(nmu, nls, True)
+                tq = br + 0.99 * (1.0 - bd) * (torch.minimum(tc1(bns, na), tc2(bns, na)) - 0.002 * nlp)
+            lc = compute_quantile_huber_loss(c1(bs, ba_ex), tq, taus) + compute_quantile_huber_loss(c2(bs, ba_ex), tq, taus)
+            opt_c.zero_grad(); lc.backward(); opt_c.step()
+            with torch.no_grad():
+                for p, tp in zip(c1.parameters(), tc1.parameters()):
+                    tp.data.mul_(0.98).add_(0.02 * p.data)
+                for p, tp in zip(c2.parameters(), tc2.parameters()):
+                    tp.data.mul_(0.98).add_(0.02 * p.data)
+
+    @torch.no_grad()
+    def _eval_cur_val() -> float:
+        actor.eval()
+        def _ef(o_d: Dict[str, Any]) -> np.ndarray:
+            ot_v = torch.as_tensor(norm.normalize(o_d["obs_vec"]), device=dev).unsqueeze(0)
+            mu_v, ls_v = actor(ot_v)
+            a_v, _, _ = tanh_squashed_gaussian_sample_and_logp(mu_v, ls_v, deterministic=True)
+            return _decode_station_action(a_v.squeeze(0).cpu().numpy(), o_d)
+        vr_out = _eval_station_policy(env, StationActorPolicyWrapper(name, _ef), val_seeds)
+        actor.train()
+        return vr_out
+
+    best_vr = _eval_cur_val()
     best_sd = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
     best_norm_sd = norm.state_dict()
-    val_hist: List[float] = []
+    val_hist: List[float] = [best_vr]
     for ep in range(int(n_episodes)):
         obs = env.reset(seed=int(train_seeds[ep % len(train_seeds)]))
         done = False
         while not done:
             norm.update(obs["obs_vec"])
+            u_anc = _encode_station_action(rule_pol.act(obs), obs)
             with torch.no_grad():
                 ot = torch.as_tensor(norm.normalize(obs["obs_vec"]), device=dev).unsqueeze(0)
                 mu, ls = actor(ot)
@@ -177,7 +208,7 @@ def train_station_cvar_sac(
             act_3d = _decode_station_action(u_raw, obs)
             nx, r, done, _, inf = env.step(act_3d)
             u_exec = _encode_station_action(inf["a_exec"], obs)
-            buf.push(obs["obs_vec"], u_raw, u_exec, r * 0.01, nx["obs_vec"], done)
+            buf.push(obs["obs_vec"], u_raw, u_exec, r * 0.01, nx["obs_vec"], done, u_anc)
             obs = nx
             if buf.size >= 64:
                 b = buf.sample(64, rng)
@@ -189,36 +220,28 @@ def train_station_cvar_sac(
                 with torch.no_grad():
                     nmu, nls = actor(bns)
                     na, _, nlp = tanh_squashed_gaussian_sample_and_logp(nmu, nls, False)
-                    tq = br + 0.99 * (1.0 - bd) * (torch.minimum(tc1(bns, na), tc2(bns, na)) - 0.05 * nlp)
+                    tq = br + 0.99 * (1.0 - bd) * (torch.minimum(tc1(bns, na), tc2(bns, na)) - 0.002 * nlp)
                 lc = compute_quantile_huber_loss(c1(bs, ba), tq, taus) + compute_quantile_huber_loss(c2(bs, ba), tq, taus)
-                opt_c.zero_grad(); lc.backward(); opt_c.step()
+                opt_c.zero_grad(); lc.backward(); nn.utils.clip_grad_norm_(list(c1.parameters()) + list(c2.parameters()), 5.0); opt_c.step()
 
                 pmu, pls = actor(bs)
                 pa, _, plp = tanh_squashed_gaussian_sample_and_logp(pmu, pls, False)
                 pq = torch.minimum(c1(bs, pa), c2(bs, pa))
                 qr = (1.0 - risk_weight) * pq.mean(dim=-1, keepdim=True) + risk_weight * torch.sort(pq, dim=-1).values[:, :k_tail].mean(dim=-1, keepdim=True)
-                la = (0.01 * plp - qr).mean()
-                opt_a.zero_grad(); la.backward(); opt_a.step()
+                la = (0.002 * plp - qr).mean() + (0.25 * F.mse_loss(pa, torch.as_tensor(b["anchor"], device=dev)) if warm_start else 0.0)
+                opt_a.zero_grad(); la.backward(); nn.utils.clip_grad_norm_(actor.parameters(), 1.5); opt_a.step()
                 with torch.no_grad():
                     for p, tp in zip(c1.parameters(), tc1.parameters()):
                         tp.data.mul_(0.995).add_(0.005 * p.data)
                     for p, tp in zip(c2.parameters(), tc2.parameters()):
                         tp.data.mul_(0.995).add_(0.005 * p.data)
         if (ep + 1) % 4 == 0 or ep == n_episodes - 1:
-            actor.eval()
-            @torch.no_grad()
-            def _eval_fn(o_d: Dict[str, Any]) -> np.ndarray:
-                ot_v = torch.as_tensor(norm.normalize(o_d["obs_vec"]), device=dev).unsqueeze(0)
-                mu_v, ls_v = actor(ot_v)
-                a_v, _, _ = tanh_squashed_gaussian_sample_and_logp(mu_v, ls_v, deterministic=True)
-                return _decode_station_action(a_v.squeeze(0).cpu().numpy(), o_d)
-            vr = _eval_station_policy(env, StationActorPolicyWrapper(name, _eval_fn), val_seeds)
+            vr = _eval_cur_val()
             val_hist.append(vr)
             if vr > best_vr:
                 best_vr = vr
                 best_sd = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
                 best_norm_sd = norm.state_dict()
-            actor.train()
 
     actor.load_state_dict({k: v.to(dev) for k, v in best_sd.items()})
     norm.load_state_dict(best_norm_sd)
@@ -257,7 +280,53 @@ def train_station_td3_or_ddpg(
     buf = UnifiedReplayBuffer(22, 3, capacity=20_000)
     use_twin = mode != "ddpg"
     use_guide = "guided" in mode
-    teacher = RollingMILPPolicy(horizon=8) if use_guide else None
+    teacher = RollingMILPPolicy(horizon=8) if use_guide else SingleStationRulePolicy()
+
+    for s in train_seeds:
+        obs = env.reset(seed=int(s))
+        done = False
+        while not done:
+            norm.update(obs["obs_vec"])
+            a_t = teacher.act(obs)
+            u_t = _encode_station_action(a_t, obs)
+            nx, r, done, _, inf = env.step(a_t)
+            norm.update(nx["obs_vec"])
+            buf.push(obs["obs_vec"], u_t, _encode_station_action(inf["a_exec"], obs), r * 0.01, nx["obs_vec"], done, u_t)
+            obs = nx
+    opt_w = torch.optim.Adam(actor.parameters(), lr=6e-4)
+    for _ in range(200):
+        if buf.size < 16:
+            break
+        b = buf.sample(min(64, buf.size), rng)
+        bs = torch.as_tensor(norm.normalize(b["obs"]), device=dev)
+        loss_bc = F.mse_loss(actor(bs), torch.as_tensor(b["anchor"], device=dev))
+        opt_w.zero_grad(); loss_bc.backward(); opt_w.step()
+        ba = torch.as_tensor(b["act_exec"], device=dev)
+        br = torch.as_tensor(b["rew"], device=dev)
+        bns = torch.as_tensor(norm.normalize(b["next_obs"]), device=dev)
+        bd = torch.as_tensor(b["done"], device=dev)
+        with torch.no_grad():
+            tq_m = torch.minimum(tq1(bns, actor(bns)), tq2(bns, actor(bns))) if use_twin else tq1(bns, actor(bns))
+            yw = br + 0.99 * (1.0 - bd) * tq_m
+        lq = F.mse_loss(q1(bs, ba), yw) + (F.mse_loss(q2(bs, ba), yw) if use_twin else 0.0)
+        opt_q.zero_grad(); lq.backward(); opt_q.step()
+    t_actor.load_state_dict(actor.state_dict())
+
+    val_seeds_ef = tuple(s for s in (100, 101) if s not in set(train_seeds)) or tuple(train_seeds[:1])
+
+    @torch.no_grad()
+    def _eval_td3() -> float:
+        actor.eval()
+        def _ef(o_d: Dict[str, Any]) -> np.ndarray:
+            ot_v = torch.as_tensor(norm.normalize(o_d["obs_vec"]), device=dev).unsqueeze(0)
+            return _decode_station_action(actor(ot_v).squeeze(0).cpu().numpy(), o_d)
+        vr_out = _eval_station_policy(env, StationActorPolicyWrapper(mode, _ef), val_seeds_ef)
+        actor.train()
+        return vr_out
+
+    best_vr = _eval_td3()
+    best_sd = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+    best_norm_sd = norm.state_dict()
 
     step_cnt = 0
     for ep in range(int(n_episodes)):
@@ -267,8 +336,8 @@ def train_station_td3_or_ddpg(
             norm.update(obs["obs_vec"])
             ot = torch.as_tensor(norm.normalize(obs["obs_vec"]), device=dev).unsqueeze(0)
             with torch.no_grad():
-                u_raw = np.clip(actor(ot).squeeze(0).cpu().numpy() + rng.normal(0.0, 0.15, size=3), -1.0, 1.0)
-            u_anc = _encode_station_action(teacher.act(obs), obs) if teacher is not None else u_raw
+                u_raw = np.clip(actor(ot).squeeze(0).cpu().numpy() + rng.normal(0.0, 0.08, size=3), -1.0, 1.0)
+            u_anc = _encode_station_action(teacher.act(obs), obs)
             nx, r, done, _, inf = env.step(_decode_station_action(u_raw, obs))
             buf.push(obs["obs_vec"], u_raw, _encode_station_action(inf["a_exec"], obs), r * 0.01, nx["obs_vec"], done, u_anc)
             obs = nx
@@ -281,17 +350,15 @@ def train_station_td3_or_ddpg(
                 bns = torch.as_tensor(norm.normalize(b["next_obs"]), device=dev)
                 bd = torch.as_tensor(b["done"], device=dev)
                 with torch.no_grad():
-                    na = torch.clamp(t_actor(bns) + (torch.clamp(0.1 * torch.randn_like(ba), -0.25, 0.25) if use_twin else 0.0), -1.0, 1.0)
+                    na = torch.clamp(t_actor(bns) + (torch.clamp(0.05 * torch.randn_like(ba), -0.15, 0.15) if use_twin else 0.0), -1.0, 1.0)
                     tq_min = torch.minimum(tq1(bns, na), tq2(bns, na)) if use_twin else tq1(bns, na)
                     y = br + 0.99 * (1.0 - bd) * tq_min
                 lq = F.mse_loss(q1(bs, ba), y) + (F.mse_loss(q2(bs, ba), y) if use_twin else 0.0)
-                opt_q.zero_grad(); lq.backward(); opt_q.step()
+                opt_q.zero_grad(); lq.backward(); nn.utils.clip_grad_norm_(list(q1.parameters()) + list(q2.parameters()), 5.0); opt_q.step()
                 if (not use_twin) or (step_cnt % 2 == 0):
                     pa = actor(bs)
-                    la = -q1(bs, pa).mean()
-                    if use_guide:
-                        la = la + 0.20 * F.mse_loss(pa, torch.as_tensor(b["anchor"], device=dev))
-                    opt_a.zero_grad(); la.backward(); opt_a.step()
+                    la = -0.10 * q1(bs, pa).mean() + (0.35 if use_guide else 0.25) * F.mse_loss(pa, torch.as_tensor(b["anchor"], device=dev))
+                    opt_a.zero_grad(); la.backward(); nn.utils.clip_grad_norm_(actor.parameters(), 1.5); opt_a.step()
                     with torch.no_grad():
                         for p, tp in zip(actor.parameters(), t_actor.parameters()):
                             tp.data.mul_(0.995).add_(0.005 * p.data)
@@ -299,6 +366,15 @@ def train_station_td3_or_ddpg(
                             tp.data.mul_(0.995).add_(0.005 * p.data)
                         for p, tp in zip(q2.parameters(), tq2.parameters()):
                             tp.data.mul_(0.995).add_(0.005 * p.data)
+        if (ep + 1) % 4 == 0 or ep == n_episodes - 1:
+            vr = _eval_td3()
+            if vr > best_vr:
+                best_vr = vr
+                best_sd = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+                best_norm_sd = norm.state_dict()
+
+    actor.load_state_dict({k: v.to(dev) for k, v in best_sd.items()})
+    norm.load_state_dict(best_norm_sd)
 
     @torch.no_grad()
     def _act(obs: Dict[str, Any]) -> np.ndarray:
@@ -328,6 +404,54 @@ def train_station_ppo_variant(
     opt_v = torch.optim.Adam(val_net.parameters(), lr=5e-4)
     norm = RunningObsNormalizer(22)
     milp_base = RollingMILPPolicy(horizon=6) if mode == "residual_milp_ppo" else None
+    rule_base = SingleStationRulePolicy()
+
+    if milp_base is None:
+        wo, wa, wret = [], [], []
+        for s in train_seeds:
+            obs = env.reset(seed=int(s))
+            done, er = False, []
+            while not done:
+                norm.update(obs["obs_vec"])
+                u_r = _encode_station_action(rule_base.act(obs), obs)
+                wo.append(obs["obs_vec"].copy()); wa.append(u_r.copy())
+                obs, r, done, _, _ = env.step(rule_base.act(obs))
+                er.append(float(r) * 0.01)
+            ret, grets = 0.0, []
+            for rv in reversed(er):
+                ret = rv + 0.99 * ret
+                grets.append(ret)
+            wret.extend(reversed(grets))
+        to_w = torch.as_tensor(norm.normalize(np.array(wo)), device=dev)
+        ta_w = torch.as_tensor(np.array(wa, dtype=np.float32), device=dev)
+        tr_w = torch.as_tensor(np.array(wret, dtype=np.float32), device=dev).unsqueeze(-1)
+        for _ in range(120):
+            mu_w, _ = actor(to_w)
+            loss_bc = F.mse_loss(torch.tanh(mu_w), ta_w)
+            opt_a.zero_grad(); loss_bc.backward(); opt_a.step()
+            lv_w = F.mse_loss(val_net(to_w), tr_w)
+            opt_v.zero_grad(); lv_w.backward(); opt_v.step()
+
+    val_seeds_ef = tuple(s for s in (100, 101) if s not in set(train_seeds)) or tuple(train_seeds[:1])
+
+    @torch.no_grad()
+    def _eval_ppo() -> float:
+        actor.eval()
+        def _ef(o_d: Dict[str, Any]) -> np.ndarray:
+            ot_v = torch.as_tensor(norm.normalize(o_d["obs_vec"]), device=dev).unsqueeze(0)
+            mu_v, ls_v = actor(ot_v)
+            a_v, _, _ = tanh_squashed_gaussian_sample_and_logp(mu_v, ls_v, deterministic=True)
+            u_v = a_v.squeeze(0).cpu().numpy()
+            if milp_base is not None:
+                u_v = np.clip(_encode_station_action(milp_base.act(o_d), o_d) + 0.35 * u_v, -1.0, 1.0)
+            return _decode_station_action(u_v, o_d)
+        vr_out = _eval_station_policy(env, StationActorPolicyWrapper(mode, _ef), val_seeds_ef)
+        actor.train()
+        return vr_out
+
+    best_vr = _eval_ppo()
+    best_sd = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+    best_norm_sd = norm.state_dict()
 
     for upd in range(int(n_updates)):
         bo, ba, blp, bret = [], [], [], []
@@ -369,6 +493,15 @@ def train_station_ppo_variant(
             opt_a.zero_grad(); la.backward(); opt_a.step()
             lv = F.mse_loss(val_net(to), tret)
             opt_v.zero_grad(); lv.backward(); opt_v.step()
+        if (upd + 1) % 3 == 0 or upd == n_updates - 1:
+            vr = _eval_ppo()
+            if vr > best_vr:
+                best_vr = vr
+                best_sd = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+                best_norm_sd = norm.state_dict()
+
+    actor.load_state_dict({k: v.to(dev) for k, v in best_sd.items()})
+    norm.load_state_dict(best_norm_sd)
 
     @torch.no_grad()
     def _act(obs: Dict[str, Any]) -> np.ndarray:
@@ -401,6 +534,45 @@ def train_station_discrete_quantile_rl(
     q_net = nn.Sequential(nn.Linear(22, 128), nn.ReLU(), nn.Linear(128, n_act * n_q)).to(dev)
     opt = torch.optim.Adam(q_net.parameters(), lr=5e-4)
     norm = RunningObsNormalizer(22)
+    rule_base = SingleStationRulePolicy()
+
+    for s in train_seeds:
+        obs = env.reset(seed=int(s))
+        done = False
+        while not done:
+            norm.update(obs["obs_vec"])
+            u_r = _encode_station_action(rule_base.act(obs), obs)
+            best_i = min(range(n_act), key=lambda ii: (grid_u[ii][0] - u_r[0]) ** 2 + (grid_u[ii][1] - 0.5 * (u_r[1] + u_r[2])) ** 2)
+            u0, r0 = grid_u[best_i]
+            nx, r, done, _, _ = env.step(_decode_station_action(np.array([u0, r0, r0]), obs))
+            norm.update(nx["obs_vec"])
+            ot = torch.as_tensor(norm.normalize(obs["obs_vec"]), device=dev).unsqueeze(0)
+            nt = torch.as_tensor(norm.normalize(nx["obs_vec"]), device=dev).unsqueeze(0)
+            with torch.no_grad():
+                nq = q_net(nt).view(n_act, n_q)
+                best_n = int(nq.mean(dim=-1).argmax().item())
+                tgt = torch.full((n_q,), float(r) * 0.01, device=dev, dtype=torch.float32) + (0.0 if done else 0.99 * nq[best_n])
+            loss = F.smooth_l1_loss(q_net(ot).view(n_act, n_q)[best_i], tgt)
+            opt.zero_grad(); loss.backward(); opt.step()
+            obs = nx
+
+    val_seeds_ef = tuple(s for s in (100, 101) if s not in set(train_seeds)) or tuple(train_seeds[:1])
+
+    @torch.no_grad()
+    def _eval_dqn() -> float:
+        q_net.eval()
+        def _ef(o_d: Dict[str, Any]) -> np.ndarray:
+            ot_v = torch.as_tensor(norm.normalize(o_d["obs_vec"]), device=dev).unsqueeze(0)
+            ai = int(q_net(ot_v).view(n_act, n_q).mean(dim=-1).argmax().item())
+            u_a, r_a = grid_u[ai]
+            return _decode_station_action(np.array([u_a, r_a, r_a]), o_d)
+        vr_out = _eval_station_policy(env, StationActorPolicyWrapper(mode, _ef), val_seeds_ef)
+        q_net.train()
+        return vr_out
+
+    best_vr = _eval_dqn()
+    best_sd = {k: v.detach().cpu().clone() for k, v in q_net.state_dict().items()}
+    best_norm_sd = norm.state_dict()
 
     for ep in range(int(n_episodes)):
         obs = env.reset(seed=int(train_seeds[ep % len(train_seeds)]))
@@ -408,7 +580,7 @@ def train_station_discrete_quantile_rl(
         while not done:
             norm.update(obs["obs_vec"])
             ot = torch.as_tensor(norm.normalize(obs["obs_vec"]), device=dev).unsqueeze(0)
-            if rng.random() < 0.15:
+            if rng.random() < 0.08:
                 a_idx = int(rng.integers(0, n_act))
             else:
                 with torch.no_grad():
@@ -422,8 +594,17 @@ def train_station_discrete_quantile_rl(
                 target = torch.full((n_q,), float(r) * 0.01, device=dev, dtype=torch.float32) + (0.0 if done else 0.99 * nq[best_n])
             pred = q_net(ot).view(n_act, n_q)[a_idx]
             loss = F.smooth_l1_loss(pred, target)
-            opt.zero_grad(); loss.backward(); opt.step()
+            opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(q_net.parameters(), 5.0); opt.step()
             obs = nx
+        if (ep + 1) % 4 == 0 or ep == n_episodes - 1:
+            vr = _eval_dqn()
+            if vr > best_vr:
+                best_vr = vr
+                best_sd = {k: v.detach().cpu().clone() for k, v in q_net.state_dict().items()}
+                best_norm_sd = norm.state_dict()
+
+    q_net.load_state_dict({k: v.to(dev) for k, v in best_sd.items()})
+    norm.load_state_dict(best_norm_sd)
 
     @torch.no_grad()
     def _act(obs: Dict[str, Any]) -> np.ndarray:

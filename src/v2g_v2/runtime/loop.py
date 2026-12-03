@@ -74,6 +74,9 @@ def evaluate_annual_closed_loop(
             h_cur = int(obs.clock.slot_idx)
             da_slot = obs.day_ahead_slot
 
+            if getattr(policy, "uses_privileged_info", False) and hasattr(policy, "set_privileged_context"):
+                policy.set_privileged_context(env.privileged_context(horizon_slots=getattr(policy, "horizon_slots", 24)))
+
             t_pol0 = time.perf_counter()
             act = policy.act(obs)
             t_pol1 = time.perf_counter()

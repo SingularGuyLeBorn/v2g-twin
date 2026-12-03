@@ -298,15 +298,19 @@ def _norm_a_from_exec(a_exec: np.ndarray, obs: Observation, zeas: List[ZEAConfig
 
 
 def _eval_annual_val_cost(env: AnnualCoupledDispatchEnv, agent: Any, val_days: Sequence[int], seed: int) -> float:
-    """在独立验证日评估当前确定性策略（采用冻结的观测归一化统计量）。"""
+    """在独立验证日连续评估当前确定性策略（保留跨日队列积压以匹配长程运行）。"""
     tot = 0.0
+    last_bdl = 0.0
+    env.reset_annual(start_day_idx=int(val_days[0]), init_soh=0.97, seed=int(seed) + int(val_days[0]))
     for vd in val_days:
-        o = env.reset_annual(start_day_idx=int(vd), init_soh=0.97, seed=int(seed) + int(vd))
+        o = env.reset_day(int(vd))
         done = False
         while not done:
             o, _, done, _, info = env.step_rl_action(agent.act(o))
             tot += float(info["total_cost"])
-    return tot / float(max(1, len(val_days)))
+            last_bdl = float(info["bdl_backlog"])
+    n_d = float(max(1, len(val_days)))
+    return (tot + last_bdl * env.spec.ledger.c_bdl_backlog_cny * 24.0) / n_d
 
 
 def train_annual_cvar_sac(
@@ -440,7 +444,7 @@ def train_annual_cvar_sac(
                         tp.data.mul_(0.995).add_(0.005 * p.data)
 
         agent.train_history.append({"episode": ep + 1, "daily_cost": ep_cost})
-        if val_days and ((ep + 1) % 8 == 0 or ep == n_episodes - 1):
+        if val_days and ((ep + 1) % 4 == 0 or ep == n_episodes - 1):
             vc = _eval_annual_val_cost(env, agent, val_days, seed)
             if vc < best_val_cost:
                 best_val_cost = vc
@@ -600,10 +604,10 @@ def train_annual_td3(
     buf = UnifiedReplayBuffer(obs_dim, act_dim, capacity=60_000)
     anchor_pol = ParametricCausalPolicy(env.zeas, output_mode="rl_norm")
     tr_arr = np.asarray(list(train_days), dtype=int)
-    rew_scale = 1e-4
+    rew_scale = 1e-3
 
-    # 因果锚定预热
-    for d in rng.choice(tr_arr, size=min(14, len(tr_arr)), replace=False):
+    # 因果锚定预热（同步预热 Actor 与双 Critic）
+    for d in rng.choice(tr_arr, size=min(16, len(tr_arr)), replace=False):
         obs = env.reset_annual(start_day_idx=int(d), seed=int(seed) + int(d))
         done = False
         while not done:
@@ -614,7 +618,7 @@ def train_annual_td3(
             buf.push(obs.global_vec, anc, _norm_a_from_exec(info["a_exec"], obs, env.zeas).reshape(-1), rew * rew_scale, nx.global_vec, done, anc)
             obs = nx
     opt_warm_td3 = torch.optim.Adam(agent.actor.parameters(), lr=6e-4)
-    for _ in range(360):
+    for _ in range(450):
         b = buf.sample(min(batch_size, buf.size), rng)
         bs = torch.as_tensor(agent.norm.normalize(b["obs"]), device=dev)
         loss_bc = F.mse_loss(agent.actor(bs), torch.as_tensor(b["anchor"], device=dev))
@@ -627,7 +631,7 @@ def train_annual_td3(
         with torch.no_grad():
             y = br + gamma * (1.0 - bd) * torch.minimum(tq1(bns, agent.actor(bns)), tq2(bns, agent.actor(bns)))
         lq = F.mse_loss(q1(bs, ba_ex), y) + F.mse_loss(q2(bs, ba_ex), y)
-        opt_q.zero_grad(); lq.backward(); opt_q.step()
+        opt_q.zero_grad(); lq.backward(); nn.utils.clip_grad_norm_(list(q1.parameters()) + list(q2.parameters()), 5.0); opt_q.step()
         with torch.no_grad():
             for p, tp in zip(q1.parameters(), tq1.parameters()):
                 tp.data.mul_(0.98).add_(0.02 * p.data)
@@ -640,14 +644,16 @@ def train_annual_td3(
     step_cnt = 0
 
     for ep in range(int(n_episodes)):
-        obs = env.reset_annual(start_day_idx=int(tr_arr[ep % len(tr_arr)]), seed=int(seed) * 10 + ep)
+        d_ep = int(tr_arr[int(rng.integers(0, len(tr_arr)))])
+        obs = env.reset_annual(start_day_idx=d_ep, init_soh=float(rng.uniform(0.91, 0.985)), seed=int(seed) * 10 + ep)
+        noise_std = max(0.02, 0.06 * (1.0 - float(ep) / max(1.0, float(n_episodes))))
         done = False
         while not done:
             agent.norm.update(obs.global_vec)
             anc = anchor_pol.compute_norm_action(obs).reshape(-1)
             with torch.no_grad():
                 ot = torch.as_tensor(agent.norm.normalize(obs.global_vec), device=dev).unsqueeze(0)
-                a_raw = np.clip(agent.actor(ot).squeeze(0).cpu().numpy() + rng.normal(0.0, 0.10, size=act_dim), -1.0, 1.0)
+                a_raw = np.clip(agent.actor(ot).squeeze(0).cpu().numpy() + rng.normal(0.0, noise_std, size=act_dim), -1.0, 1.0)
             nx, rew, done, _, info = env.step_rl_action(a_raw.reshape(env.n_zones, 4))
             a_exec = _norm_a_from_exec(info["a_exec"], obs, env.zeas).reshape(-1)
             buf.push(obs.global_vec, a_raw, a_exec, rew * rew_scale, nx.global_vec, done, anc)
@@ -661,14 +667,14 @@ def train_annual_td3(
                 bns = torch.as_tensor(agent.norm.normalize(b["next_obs"]), device=dev)
                 bd = torch.as_tensor(b["done"], device=dev)
                 with torch.no_grad():
-                    na = torch.clamp(t_actor(bns) + torch.clamp(0.08 * torch.randn_like(ba), -0.20, 0.20), -1.0, 1.0)
+                    na = torch.clamp(t_actor(bns) + torch.clamp(0.04 * torch.randn_like(ba), -0.10, 0.10), -1.0, 1.0)
                     y = br + gamma * (1.0 - bd) * torch.minimum(tq1(bns, na), tq2(bns, na))
                 lq = F.mse_loss(q1(bs, ba), y) + F.mse_loss(q2(bs, ba), y)
                 opt_q.zero_grad(); lq.backward(); nn.utils.clip_grad_norm_(list(q1.parameters()) + list(q2.parameters()), 5.0); opt_q.step()
                 if step_cnt % 2 == 0:
                     pa = agent.actor(bs)
-                    la = -q1(bs, pa).mean() + 0.35 * F.mse_loss(pa, torch.as_tensor(b["anchor"], device=dev))
-                    opt_a.zero_grad(); la.backward(); nn.utils.clip_grad_norm_(agent.actor.parameters(), 1.5); opt_a.step()
+                    la = -0.02 * q1(bs, pa).mean() + 0.50 * F.mse_loss(pa, torch.as_tensor(b["anchor"], device=dev))
+                    opt_a.zero_grad(); la.backward(); nn.utils.clip_grad_norm_(agent.actor.parameters(), 1.0); opt_a.step()
                     with torch.no_grad():
                         for p, tp in zip(agent.actor.parameters(), t_actor.parameters()):
                             tp.data.mul_(0.995).add_(0.005 * p.data)
@@ -676,7 +682,7 @@ def train_annual_td3(
                             tp.data.mul_(0.995).add_(0.005 * p.data)
                         for p, tp in zip(q2.parameters(), tq2.parameters()):
                             tp.data.mul_(0.995).add_(0.005 * p.data)
-        if val_days and ((ep + 1) % 8 == 0 or ep == n_episodes - 1):
+        if val_days and ((ep + 1) % 4 == 0 or ep == n_episodes - 1):
             vc = _eval_annual_val_cost(env, agent, val_days, seed)
             if vc < best_vc:
                 best_vc = vc

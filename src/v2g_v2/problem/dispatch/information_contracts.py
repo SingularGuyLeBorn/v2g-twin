@@ -77,3 +77,7 @@ class PrivilegedContext:
     future_ev_arrival_true: Optional[np.ndarray] = None
     future_pv_true: Optional[np.ndarray] = None
     future_load_true: Optional[np.ndarray] = None
+    future_fdl_true: Optional[np.ndarray] = None
+    future_bdl_true: Optional[np.ndarray] = None
+    future_idl_true: Optional[np.ndarray] = None
+    future_bg_load_true: Optional[np.ndarray] = None

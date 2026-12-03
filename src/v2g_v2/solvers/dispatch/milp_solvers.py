@@ -536,11 +536,35 @@ class AnnualRollingMILPPolicy:
             float(fw.pv_forecast_kw[k_f]),
         )
 
+    def _select_arrivals(
+        self,
+        obs: Observation,
+        h: int,
+        k_f: int,
+        ev_now: np.ndarray,
+        bdl_now: np.ndarray,
+        svc_now: np.ndarray,
+        zi: int,
+    ) -> Tuple[float, float, float, float, float]:
+        fw = obs.forecast_window
+        bg_kw = float(obs.raw_telemetry_norm[zi, 4] * 120.0)
+        if h == 0 or fw is None:
+            ev_need = float(ev_now[zi])
+        else:
+            ev_need = float(fw.ev_arrival_forecast_kwh[k_f, zi])
+        fdl_h = float(svc_now[zi] * 0.4) if fw is None else float(fw.fdl_forecast_unit[k_f, zi])
+        idl_h = float(svc_now[zi] * 0.3) if fw is None else float(fw.idl_forecast_unit[k_f, zi])
+        bdl_h = float(bdl_now[zi]) if fw is None else float(fw.bdl_forecast_unit[k_f, zi])
+        return ev_need, fdl_h, idl_h, bdl_h, bg_kw
+
     def act(self, obs: Observation) -> np.ndarray:
         """使用 HiGHS MILP 求解全网 H 步分段老化耦合调度，返回首步物理设定点 (Z, 4)。"""
         Z = len(self.zeas)
         fw = obs.forecast_window
-        H = min(self.horizon_slots, int(fw.buy_price_cny_kwh.shape[0]) if fw is not None else 1)
+        avail_h = int(fw.buy_price_cny_kwh.shape[0]) if fw is not None else 1
+        if getattr(self, "_priv", None) is not None and self._priv.future_pv_true is not None:
+            avail_h = max(avail_h, int(len(self._priv.future_pv_true)))
+        H = min(self.horizon_slots, avail_h)
         da = obs.day_ahead_slot
         flex = obs.battery_flex
         est = obs.battery_est
@@ -616,10 +640,7 @@ class AnnualRollingMILPPolicy:
                 sv_lo = float(max(0.0, da["s_ref"][zi] - da["r_down_sv"][zi]))
                 sv_hi = float(max(sv_lo, min(da["u_sv_hi"][zi], da["s_ref"][zi] + da["r_up_sv"][zi])))
 
-                ev_need = float(ev_now[zi]) if (h == 0 or fw is None) else float(fw.ev_arrival_forecast_kwh[k_f, zi])
-                fdl_h = float(svc_now[zi] * 0.4) if fw is None else float(fw.fdl_forecast_unit[k_f, zi])
-                idl_h = float(svc_now[zi] * 0.3) if fw is None else float(fw.idl_forecast_unit[k_f, zi])
-                bdl_h = float(bdl_now[zi]) if fw is None else float(fw.bdl_forecast_unit[k_f, zi])
+                ev_need, fdl_h, idl_h, bdl_h, bg_kw = self._select_arrivals(obs, h, k_f, ev_now, bdl_now, svc_now, zi)
 
                 p_pos_hi = max(0.0, ev_hi)
                 p_neg_hi = max(0.0, -ev_lo)
@@ -649,7 +670,6 @@ class AnnualRollingMILPPolicy:
                     ent_bdl.append((_v(h - 1, zi, 7), 1.0))
                 _add_le(ent_bdl, -(fi_need + bdl_need))
 
-                bg_kw = float(obs.raw_telemetry_norm[zi, 4] * 120.0)
                 _add_le(
                     [(_v(h, zi, 0), 1.0), (_v(h, zi, 1), -1.0), (_v(h, zi, 3), rho_sv), (_v(h, zi, 5), kv)],
                     float(da["u_tot"][zi]) - bg_kw - float(idle_vec[zi]),
@@ -688,6 +708,30 @@ class AnnualOracleMILPPolicy(AnnualRollingMILPPolicy):
     def set_privileged_context(self, priv: PrivilegedContext) -> None:
         """离线基准上界评测阶段显式注入特权上下文。"""
         self._priv = priv
+
+    def _select_arrivals(
+        self,
+        obs: Observation,
+        h: int,
+        k_f: int,
+        ev_now: np.ndarray,
+        bdl_now: np.ndarray,
+        svc_now: np.ndarray,
+        zi: int,
+    ) -> Tuple[float, float, float, float, float]:
+        ev_need, fdl_h, idl_h, bdl_h, bg_kw = super()._select_arrivals(obs, h, k_f, ev_now, bdl_now, svc_now, zi)
+        if self._priv is not None:
+            if self._priv.future_ev_arrival_true is not None and h < len(self._priv.future_ev_arrival_true):
+                ev_need = float(self._priv.future_ev_arrival_true[h, zi])
+            if self._priv.future_fdl_true is not None and h < len(self._priv.future_fdl_true):
+                fdl_h = float(self._priv.future_fdl_true[h, zi])
+            if self._priv.future_idl_true is not None and h < len(self._priv.future_idl_true):
+                idl_h = float(self._priv.future_idl_true[h, zi])
+            if self._priv.future_bdl_true is not None and h < len(self._priv.future_bdl_true):
+                bdl_h = float(self._priv.future_bdl_true[h, zi])
+            if self._priv.future_bg_load_true is not None and h < len(self._priv.future_bg_load_true):
+                bg_kw = float(self._priv.future_bg_load_true[h, zi])
+        return ev_need, fdl_h, idl_h, bdl_h, bg_kw
 
     def _select_forecasts(self, obs: Observation, k_f: int) -> Tuple[float, float, float, float]:
         buy_p, sell_p, lm, pv = super()._select_forecasts(obs, k_f)

@@ -165,6 +165,7 @@ class TwoStageZEASafetyShield:
     max_branch_loading: float = 1.00
     c_dev_ev_cny_kwh: float = 0.22
     c_dev_sv_cny_unit: float = 0.018
+    ac_voltage_margin_pu: float = 0.0
 
     def __post_init__(self) -> None:
         self._solver = LinDistFlowSolver(self.feeder)
@@ -193,12 +194,13 @@ class TwoStageZEASafetyShield:
         bus_inj_map = {z.feeder_bus_idx: float(ctrl_inj_kw[i]) for i, z in enumerate(self.zeas)}
         grid_res: GridResult = self._solver.solve_multi(p_by_bus=bus_inj_map, load_mult=load_mult, pv_kw=pv_kw)
 
+        v_min_eff = float(self.v_min_pu) + float(self.ac_voltage_margin_pu)
         s2_trig = False
-        if grid_res.v_min < self.v_min_pu or grid_res.max_loading > self.max_branch_loading:
+        if grid_res.v_min < v_min_eff or grid_res.max_loading > self.max_branch_loading:
             s2_trig = True
             n_zones = len(self.zeas)
             for iter_idx in range(8):
-                v_viol = max(0.0, self.v_min_pu - grid_res.v_min)
+                v_viol = max(0.0, v_min_eff - grid_res.v_min)
                 l_viol = max(0.0, grid_res.max_loading - self.max_branch_loading)
                 if v_viol <= 1e-6 and l_viol <= 1e-6:
                     break
@@ -222,7 +224,7 @@ class TwoStageZEASafetyShield:
                 if v_viol > 1e-6:
                     worst_bus = int(np.argmin(grid_res.v_pu))
                     sens_v2_per_kw = self._solver.compute_voltage_sensitivity_v2_per_kw(worst_bus, self._zea_buses)
-                    dv2_needed = max(0.0, (self.v_min_pu + 5e-4) ** 2 - float(grid_res.v_pu[worst_bus]) ** 2)
+                    dv2_needed = max(0.0, (v_min_eff + 5e-4) ** 2 - float(grid_res.v_pu[worst_bus]) ** 2)
                     sens_norm = sens_v2_per_kw / float(np.max(sens_v2_per_kw))
                     req_eff_kw = dv2_needed / float(np.max(sens_v2_per_kw)) + 25.0
                     c_ev_rel = (

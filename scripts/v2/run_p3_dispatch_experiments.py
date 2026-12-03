@@ -20,6 +20,7 @@ from v2g_v2.problem.battery import (
 )
 from v2g_v2.problem.dispatch import (
     AnnualCoupledDispatchEnv,
+    ConstraintSpec,
     ProblemSpec,
     SingleStationDispatchEnv,
     build_reinforced_ieee33_spec,
@@ -40,6 +41,7 @@ from v2g_v2.solvers.dispatch import (
     CausalAGCReserveMaxMILPPolicy,
     DistributedADMMPolicy,
     ExactDistFlowMILPPolicy,
+    ExactTrajectoryCeilingSolver,
     GridAwareMPCPolicy,
     KFRollingPolicy,
     NetworkCoupledMPCPolicy,
@@ -79,18 +81,29 @@ from v2g_v2.solvers.flexibility import (
     project_action_joint_reserve,
     synthesize_day_ahead_envelope,
 )
-from v2g_v2.solvers.network import LinDistFlowSolver
+from v2g_v2.solvers.network import LinDistFlowSolver, solve_ac_multi
 
 
 OUT_DIR = RESULTS_DIR / "v2" / "p3_dispatch"
 
 
-def _build_annual_env(case: str = "B", n_zones: int = 10, seed: int = 0) -> AnnualCoupledDispatchEnv:
+def _build_annual_env(
+    case: str = "B",
+    n_zones: int = 10,
+    seed: int = 0,
+    audit_ac_power_flow: bool = False,
+    ac_voltage_margin_pu: float = 0.0,
+) -> AnnualCoupledDispatchEnv:
     ds = load_annual_dataset(n_zones=n_zones)
     zeas = build_scaled_zea_configs(n_zones)
     feeder = build_reinforced_ieee33_spec([z.feeder_bus_idx for z in zeas])
     solver = LinDistFlowSolver(feeder)
-    spec = make_annual_case_spec(case=case, n_zones=n_zones, seed=seed)
+    spec = make_annual_case_spec(
+        case=case,
+        n_zones=n_zones,
+        seed=seed,
+        audit_ac_power_flow=audit_ac_power_flow,
+    )
     return AnnualCoupledDispatchEnv(
         dataset=ds,
         spec=spec,
@@ -100,12 +113,26 @@ def _build_annual_env(case: str = "B", n_zones: int = 10, seed: int = 0) -> Annu
         flex_solver=AggregateFleetFlexSolver(zeas=zeas),
         envelope_fn=synthesize_day_ahead_envelope,
         belief_filter=ZEAKalmanBeliefFilter(n_zones=n_zones),
-        shield=TwoStageZEASafetyShield(zeas=zeas, feeder=feeder),
+        shield=TwoStageZEASafetyShield(
+            zeas=zeas,
+            feeder=feeder,
+            ac_voltage_margin_pu=ac_voltage_margin_pu,
+        ),
+        ac_auditor=solve_ac_multi if audit_ac_power_flow else None,
         zeas=zeas,
     )
 
 
-def _build_station_env(feeder, solver, seed: int = 0) -> SingleStationDispatchEnv:
+def _build_station_env(
+    feeder,
+    solver,
+    seed: int = 0,
+    use_4s_micro_replay: bool = False,
+    ev_ramp_kw_per_s: float = 1e6,
+    agc_deadband: float = 0.0,
+    bess_power_kw: float = 0.0,
+    bess_kwh: float = 0.0,
+) -> SingleStationDispatchEnv:
     spec = ProblemSpec(timebase="15min", fidelity="per_ev", horizon_days=1, n_zones=1, seed=seed)
     e_spec, a_spec, f_spec = BatteryElectricalSpec(), BatteryAgingSpec(), FlexSpec()
 
@@ -123,6 +150,11 @@ def _build_station_env(feeder, solver, seed: int = 0) -> SingleStationDispatchEn
         spec=spec, feeder=feeder, feeder_solver=solver,
         battery_observer=EKFVoltageObserver(units),
         flex_fn=_flex_fn, reserve_projector=project_action_joint_reserve, units=units,
+        use_4s_micro_replay=use_4s_micro_replay,
+        ev_ramp_kw_per_s=ev_ramp_kw_per_s,
+        agc_deadband=agc_deadband,
+        bess_power_kw=bess_power_kw,
+        bess_kwh=bess_kwh,
     )
 
 
@@ -143,52 +175,103 @@ def run_p3_e1_annual_benchmark() -> Dict[str, Any]:
         ("G-MPC", GridAwareMPCPolicy(env.zeas, env.spec, horizon_slots=3), "physical"),
         ("Net-MPC", NetworkCoupledMPCPolicy(env.zeas, env.feeder, env.spec, horizon_slots=2), "physical"),
         ("Rolling-MILP", AnnualRollingMILPPolicy(env.zeas, env.feeder, env.spec, horizon_slots=2), "physical"),
+        ("Oracle-MILP (Bound)", AnnualOracleMILPPolicy(env.zeas, env.feeder, env.spec, horizon_slots=12), "physical"),
     ]
     results: Dict[str, Dict[str, Any]] = {}
     for label, pol, mode in fixed_pols:
         res = evaluate_annual_closed_loop(env, pol, test_days, reset_annual=True, seed=0, action_mode=mode, split_label="unseen_106d")
         res["policy"] = label
         results[label] = res
-        print(f"  {label:18s} cost={res['summary']['mean_daily_cost']:9.1f} CVaR90={res['summary']['cvar90_daily_cost']:9.1f} viol={res['summary']['feeder_viol_pct']:.2f}% pi={res['summary']['policy_ms_mean']:.3f}ms")
+        priv_tag = " [Oracle]" if res["uses_privileged_info"] else ""
+        print(f"  {label:20s} cost={res['summary']['mean_daily_cost']:9.1f} CVaR90={res['summary']['cvar90_daily_cost']:9.1f} viol={res['summary']['feeder_viol_pct']:.2f}% pi={res['summary']['policy_ms_mean']:.3f}ms{priv_tag}")
 
-    print("[P3-E1] 2/4 训练 Network-EA (CMA-ES) 与 OPD-Distill (纯 NumPy 学生)...")
+    print("[P3-E1] 2/4 训练 Network-EA (CMA-ES) 与 多种子安全 RL (TD3 / PPO / CVaR-SAC / GNN-MAPPO)...")
     ea_pol, ea_meta = train_network_ea(env, train_days, method="cmaes", pop_size=8, n_iters=6, n_eval_days=4, seed=0)
     res_ea = evaluate_annual_closed_loop(env, ea_pol, test_days, reset_annual=True, seed=0, action_mode="physical", split_label="unseen_106d")
     res_ea["policy"] = "Network-EA"
     results["Network-EA"] = res_ea
-    print(f"  Network-EA         cost={res_ea['summary']['mean_daily_cost']:9.1f} pi={res_ea['summary']['policy_ms_mean']:.3f}ms")
+    print(f"  Network-EA           cost={res_ea['summary']['mean_daily_cost']:9.1f} pi={res_ea['summary']['policy_ms_mean']:.3f}ms")
 
-    opd_teacher = AnnualRollingMILPPolicy(env.zeas, env.feeder, env.spec, horizon_slots=2)
-    opd_pol, opd_meta = train_annual_opd_student(env, opd_teacher, train_days, val_days, n_episodes=18, opd_mode="opd", seed=0)
-    res_opd = evaluate_annual_closed_loop(env, opd_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
-    res_opd["policy"] = "OPD-Distill"
-    results["OPD-Distill"] = res_opd
-    print(f"  OPD-Distill        cost={res_opd['summary']['mean_daily_cost']:9.1f} pi={res_opd['summary']['policy_ms_mean']:.3f}ms")
-
-    print("[P3-E1] 3/4 训练深度学习安全 RL (Centralized-TD3 / Centralized-PPO / CVaR-SAC / GNN-MAPPO)...")
-    td3_pol = train_annual_td3(env, train_days, n_episodes=32, batch_size=128, val_days=val_days[:4], seed=0, prefer_cuda=True)
+    td3_pol = train_annual_td3(env, train_days, n_episodes=48, batch_size=128, val_days=val_days, seed=0, prefer_cuda=True)
     res_td3 = evaluate_annual_closed_loop(env, td3_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
     res_td3["policy"] = "Centralized-TD3"
     results["Centralized-TD3"] = res_td3
 
-    ppo_pol = train_annual_ppo(env, train_days, n_updates=12, episodes_per_update=4, val_days=val_days[:4], seed=0, prefer_cuda=True)
-    res_ppo = evaluate_annual_closed_loop(env, ppo_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
-    res_ppo["policy"] = "Centralized-PPO"
-    results["Centralized-PPO"] = res_ppo
+    rl_seeds = (0, 1, 2)
+    multi_seed_stats: Dict[str, Dict[str, Any]] = {}
 
-    sac_pol = train_annual_cvar_sac(env, train_days, n_episodes=48, batch_size=128, use_warm_start=True, val_days=val_days[:4], seed=0, prefer_cuda=True)
-    res_sac = evaluate_annual_closed_loop(env, sac_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
-    res_sac["policy"] = "CVaR-SAC"
-    results["CVaR-SAC"] = res_sac
+    ppo_runs: List[Dict[str, Any]] = []
+    ppo_pol = None
+    for s in rl_seeds:
+        pol_s = train_annual_ppo(env, train_days, n_updates=12, episodes_per_update=4, val_days=val_days, seed=s, prefer_cuda=True)
+        res_s = evaluate_annual_closed_loop(env, pol_s, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
+        ppo_runs.append({"seed": s, "mean_daily_cost": res_s["summary"]["mean_daily_cost"], "cvar90": res_s["summary"]["cvar90_daily_cost"]})
+        if s == 0:
+            ppo_pol = pol_s
+            res_s["policy"] = "Centralized-PPO"
+            results["Centralized-PPO"] = res_s
+    multi_seed_stats["Centralized-PPO"] = {
+        "seeds": list(rl_seeds),
+        "runs": ppo_runs,
+        "cost_mean": float(np.mean([r["mean_daily_cost"] for r in ppo_runs])),
+        "cost_std": float(np.std([r["mean_daily_cost"] for r in ppo_runs])),
+        "cvar90_mean": float(np.mean([r["cvar90"] for r in ppo_runs])),
+        "cvar90_std": float(np.std([r["cvar90"] for r in ppo_runs])),
+    }
 
-    gnn_pol = train_annual_gnn_mappo(env, train_days, n_updates=14, episodes_per_update=4, seed=0, prefer_cuda=True)
-    res_gnn = evaluate_annual_closed_loop(env, gnn_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
-    res_gnn["policy"] = "GNN-MAPPO"
-    results["GNN-MAPPO"] = res_gnn
+    sac_runs: List[Dict[str, Any]] = []
+    sac_pol = None
+    for s in rl_seeds:
+        pol_s = train_annual_cvar_sac(env, train_days, n_episodes=48, batch_size=128, use_warm_start=True, val_days=val_days, seed=s, prefer_cuda=True)
+        res_s = evaluate_annual_closed_loop(env, pol_s, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
+        sac_runs.append({"seed": s, "mean_daily_cost": res_s["summary"]["mean_daily_cost"], "cvar90": res_s["summary"]["cvar90_daily_cost"]})
+        if s == 0:
+            sac_pol = pol_s
+            res_s["policy"] = "CVaR-SAC"
+            results["CVaR-SAC"] = res_s
+    multi_seed_stats["CVaR-SAC"] = {
+        "seeds": list(rl_seeds),
+        "runs": sac_runs,
+        "cost_mean": float(np.mean([r["mean_daily_cost"] for r in sac_runs])),
+        "cost_std": float(np.std([r["mean_daily_cost"] for r in sac_runs])),
+        "cvar90_mean": float(np.mean([r["cvar90"] for r in sac_runs])),
+        "cvar90_std": float(np.std([r["cvar90"] for r in sac_runs])),
+    }
+
+    gnn_runs: List[Dict[str, Any]] = []
+    gnn_pol = None
+    for s in rl_seeds:
+        pol_s = train_annual_gnn_mappo(env, train_days, n_updates=14, episodes_per_update=4, seed=s, prefer_cuda=True)
+        res_s = evaluate_annual_closed_loop(env, pol_s, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
+        gnn_runs.append({"seed": s, "mean_daily_cost": res_s["summary"]["mean_daily_cost"], "cvar90": res_s["summary"]["cvar90_daily_cost"]})
+        if s == 0:
+            gnn_pol = pol_s
+            res_s["policy"] = "GNN-MAPPO"
+            results["GNN-MAPPO"] = res_s
+    multi_seed_stats["GNN-MAPPO"] = {
+        "seeds": list(rl_seeds),
+        "runs": gnn_runs,
+        "cost_mean": float(np.mean([r["mean_daily_cost"] for r in gnn_runs])),
+        "cost_std": float(np.std([r["mean_daily_cost"] for r in gnn_runs])),
+        "cvar90_mean": float(np.mean([r["cvar90"] for r in gnn_runs])),
+        "cvar90_std": float(np.std([r["cvar90"] for r in gnn_runs])),
+    }
+
+    assert sac_pol is not None and gnn_pol is not None and ppo_pol is not None
+
+    print("[P3-E1] 3/4 以 Oracle-MILP 为特权教师训练纯 NumPy OPD-Distill 学生...")
+    opd_teacher = AnnualOracleMILPPolicy(env.zeas, env.feeder, env.spec, horizon_slots=6)
+    opd_pol, opd_meta = train_annual_opd_student(
+        env, opd_teacher, train_days, val_days, n_episodes=30, opd_mode="opd", teacher_action_mode="physical", seed=0
+    )
+    res_opd = evaluate_annual_closed_loop(env, opd_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d")
+    res_opd["policy"] = "OPD-Distill"
+    results["OPD-Distill"] = res_opd
+    print(f"  OPD-Distill          cost={res_opd['summary']['mean_daily_cost']:9.1f} pi={res_opd['summary']['policy_ms_mean']:.3f}ms")
 
     for k in ("Centralized-TD3", "Centralized-PPO", "CVaR-SAC", "GNN-MAPPO"):
         s = results[k]["summary"]
-        print(f"  {k:18s} cost={s['mean_daily_cost']:9.1f} CVaR90={s['cvar90_daily_cost']:9.1f} viol={s['feeder_viol_pct']:.2f}% shield={s['shield_trig_pct']:.1f}% pi={s['policy_ms_mean']:.3f}ms")
+        print(f"  {k:20s} cost={s['mean_daily_cost']:9.1f} CVaR90={s['cvar90_daily_cost']:9.1f} viol={s['feeder_viol_pct']:.2f}% bdl={s['mean_bdl_backlog']:.1f} pi={s['policy_ms_mean']:.3f}ms")
 
     # 保存主方法 checkpoint
     ckpt_dir = OUT_DIR / "ckpt"
@@ -200,6 +283,7 @@ def run_p3_e1_annual_benchmark() -> Dict[str, Any]:
     rows = build_benchmark_rows(results, baseline_key="KF-Rolling")
     out = {
         "rows": rows,
+        "multi_seed_stats": multi_seed_stats,
         "train_curves": {
             "CVaR-SAC": sac_pol.train_history,
             "GNN-MAPPO": gnn_pol.train_history,
@@ -327,8 +411,92 @@ def run_p3_e3_single_station() -> Dict[str, Any]:
         "policy_ms_mean": float(np.mean([r["policy_ms_mean"] for r in oracle_recs])),
     })
 
+    # 基于真实物理轨迹搜索的全局上界（ExactTrajectoryCeilingSolver，以 CMA-ES 轨迹为初值）
+    ceil_rews = []
+    for s in eval_seeds:
+        c_res = ExactTrajectoryCeilingSolver(seed=s, step_stride=4, n_grid=5).solve(env, ea_p)
+        ceil_rews.append(float(c_res["reward"]))
+    rows.append({
+        "policy": "Exact-Ceiling (Bound)",
+        "style": "embedded",
+        "uses_privileged_info": True,
+        "mean_reward": float(np.mean(ceil_rews)),
+        "mean_deg_cost": float("nan"),
+        "mean_perf_score": float("nan"),
+        "v_min": float(rows[0]["v_min"]),
+        "policy_ms_mean": 0.0,
+    })
+    print(f"  [15min Exact-Ceiling (Bound)] rew={rows[-1]['mean_reward']:8.2f}")
+
     out = {"rows": rows, "eval_seeds": eval_seeds, "train_seeds": train_seeds}
     (OUT_DIR / "p3_e3_single_station.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def run_p3_e4_protection_and_ac(sac_pol: Any) -> Dict[str, Any]:
+    """P3-E4：4s AGC 微重放电池保护消融（爬坡限幅 + 死区 + 混储 BESS）及精确 AC 电压裕度审计。"""
+    zeas = build_scaled_zea_configs(10)
+    feeder = build_reinforced_ieee33_spec([z.feeder_bus_idx for z in zeas])
+    solver = LinDistFlowSolver(feeder)
+    eval_seeds = [100, 101, 102]
+    pol_rule = SingleStationRulePolicy()
+
+    agc_modes = [
+        ("Direct-4s", 1e6, 0.0, 0.0, 0.0),
+        ("Ramp+Deadband-4s", 1.5, 0.08, 0.0, 0.0),
+        ("Hybrid-BESS+Ramp+Deadband-4s", 1.5, 0.08, 35.0, 10.0),
+    ]
+    agc_rows = []
+    for label, ramp, db, b_kw, b_kwh in agc_modes:
+        env_m = _build_station_env(
+            feeder, solver, seed=0,
+            use_4s_micro_replay=True,
+            ev_ramp_kw_per_s=ramp,
+            agc_deadband=db,
+            bess_power_kw=b_kw,
+            bess_kwh=b_kwh,
+        )
+        rews, perfs, revs, thr = [], [], [], []
+        for s in eval_seeds:
+            obs = env_m.reset(seed=s)
+            done = False
+            ep_r = 0.0
+            ep_rev = 0
+            ep_thr = 0.0
+            ep_p = []
+            while not done:
+                obs, r, done, _, inf = env_m.step(pol_rule.act(obs))
+                ep_r += float(r)
+                ep_rev += int(inf["micro_reversals"])
+                ep_thr += float(inf["ev_4s_throughput_kwh"])
+                ep_p.append(float(inf["perf_score"]))
+            rews.append(ep_r); revs.append(ep_rev); thr.append(ep_thr); perfs.append(float(np.mean(ep_p)))
+        agc_rows.append({
+            "mode": label,
+            "mean_reward": float(np.mean(rews)),
+            "mean_perf_score": float(np.mean(perfs)),
+            "mean_micro_reversals": float(np.mean(revs)),
+            "mean_ev_4s_throughput_kwh": float(np.mean(thr)),
+        })
+        print(f"  [4s Prot {label:28s}] rev={agc_rows[-1]['mean_micro_reversals']:6.1f} thr={agc_rows[-1]['mean_ev_4s_throughput_kwh']:6.2f}kWh perf={agc_rows[-1]['mean_perf_score']:.3f}")
+
+    test_days = list(range(259, 365))
+    ac_rows = []
+    for margin in (0.0, 0.002):
+        env_ac = _build_annual_env(case="B", n_zones=10, seed=0, audit_ac_power_flow=True, ac_voltage_margin_pu=margin)
+        r_sac_ac = evaluate_annual_closed_loop(env_ac, sac_pol, test_days, reset_annual=True, seed=0, action_mode="rl_norm", split_label="unseen_106d_ac")
+        ac_rows.append({
+            "policy": "CVaR-SAC",
+            "ac_voltage_margin_pu": margin,
+            "mean_daily_cost": r_sac_ac["summary"]["mean_daily_cost"],
+            "feeder_viol_pct": r_sac_ac["summary"]["feeder_viol_pct"],
+            "ac_viol_pct": r_sac_ac["summary"]["ac_viol_pct"],
+            "ac_max_voltage_diff": r_sac_ac["summary"]["ac_max_voltage_diff"],
+        })
+        print(f"  [AC Audit margin={margin:.3f}] cost={ac_rows[-1]['mean_daily_cost']:.1f} LDF_viol={ac_rows[-1]['feeder_viol_pct']:.2f}% AC_viol={ac_rows[-1]['ac_viol_pct']:.2f}%")
+
+    out = {"agc_4s_protection": agc_rows, "ac_margin_audit_106d": ac_rows}
+    (OUT_DIR / "p3_e4_protection_and_ac.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     return out
 
 
@@ -337,20 +505,37 @@ def main() -> None:
     e1 = run_p3_e1_annual_benchmark()
     e2 = run_p3_e2_zero_shot_and_cases(e1["gnn_agent"], e1["sac_agent"])
     e3 = run_p3_e3_single_station()
+    e4 = run_p3_e4_protection_and_ac(e1["sac_agent"])
 
     # 写入精炼人类可读 Markdown 摘要
     lines = ["# P3 调度算法家族完整基准摘要\n", "## 1. 全年 10-ZEA 未见 106 天 (Case B)\n"]
+    oracle_row = next((r for r in e1["rows"] if r["uses_privileged_info"]), None)
     for r in sorted(e1["rows"], key=lambda x: x["mean_daily_cost"]):
         ci = r.get("paired_vs_baseline", {})
         ci_txt = f" | vs KF 降本 {ci.get('mean_cost_reduction', 0.0):+.1f} (p={ci.get('p_wilcoxon', 1.0):.2e})" if ci else ""
-        lines.append(f"- **{r['policy']}** [{r['style']}]: 日均={r['mean_daily_cost']:.1f}, CVaR90={r['cvar90_daily_cost']:.1f}, 越限={r['feeder_viol_pct']:.2f}%, 推理={r['policy_ms_mean']:.3f} ms{ci_txt}")
-    lines.append("\n## 2. GNN-MAPPO 零样本跨区域规模 Z 泛化 (30 天)\n")
+        priv_tag = " [Oracle上界]" if r["uses_privileged_info"] else ""
+        lines.append(f"- **{r['policy']}** [{r['style']}]{priv_tag}: 日均={r['mean_daily_cost']:.1f}, CVaR90={r['cvar90_daily_cost']:.1f}, 越限={r['feeder_viol_pct']:.2f}%, 推理={r['policy_ms_mean']:.3f} ms{ci_txt}")
+    if oracle_row is not None:
+        best_non = min((r for r in e1["rows"] if not r["uses_privileged_info"]), key=lambda x: x["mean_daily_cost"])
+        gap_pct = 100.0 * (best_non["mean_daily_cost"] - oracle_row["mean_daily_cost"]) / max(oracle_row["mean_daily_cost"], 1.0)
+        lines.append(f"\n> **最优可部署方法 ({best_non['policy']}) 相对全知 Oracle-MILP 上界 Optimality Gap**: `{gap_pct:+.2f}%`\n")
+
+    lines.append("\n## 2. 多种子置信统计 (Seeds 0, 1, 2)\n")
+    for k, ms in e1["multi_seed_stats"].items():
+        lines.append(f"- **{k}**: 日均={ms['cost_mean']:.1f} ± {ms['cost_std']:.1f}, CVaR90={ms['cvar90_mean']:.1f} ± {ms['cvar90_std']:.1f}")
+
+    lines.append("\n## 3. GNN-MAPPO 零样本跨区域规模 Z 泛化 (30 天)\n")
     for z in e2["z_scaling"]:
         lines.append(f"- Z={z['n_zones']}: KF={z['kf_mean_cost']:.1f} vs GNN-MAPPO={z['gnn_mean_cost']:.1f}, viol={z['gnn_viol_pct']:.2f}%, 推理={z['gnn_policy_ms']:.3f} ms")
-    lines.append("\n## 3. 单站 15 min 栈对照 (Test Seeds 100-102)\n")
+    lines.append("\n## 4. 单站 15 min 栈对照 (Test Seeds 100-102)\n")
     for r in sorted(e3["rows"], key=lambda x: -x["mean_reward"]):
         priv_tag = " [Oracle上界]" if r["uses_privileged_info"] else ""
         lines.append(f"- **{r['policy']}**{priv_tag}: Reward={r['mean_reward']:.2f}, Deg={r['mean_deg_cost']:.2f}, Perf={r['mean_perf_score']:.3f}, 推理={r['policy_ms_mean']:.3f} ms")
+    lines.append("\n## 5. 4s AGC 电池保护与 AC 裕度审计\n")
+    for ar in e4["agc_4s_protection"]:
+        lines.append(f"- **{ar['mode']}**: 4s 反转={ar['mean_micro_reversals']:.1f}, EV 4s 吞吐={ar['mean_ev_4s_throughput_kwh']:.2f} kWh, Perf={ar['mean_perf_score']:.3f}")
+    for ac in e4["ac_margin_audit_106d"]:
+        lines.append(f"- **AC 审计 (margin={ac['ac_voltage_margin_pu']:.3f} p.u.)**: 日均={ac['mean_daily_cost']:.1f}, AC 越限={ac['ac_viol_pct']:.2f}%, 最大偏差={ac['ac_max_voltage_diff']:.5f} p.u.")
     (OUT_DIR / "p3_summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"[P3 实验完成] 全部 JSON 与摘要已保存至: {OUT_DIR}")
 

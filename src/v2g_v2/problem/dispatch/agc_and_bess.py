@@ -63,21 +63,33 @@ def step_4s_agc_replay(
     bess_kwh: float = 0.0,
     bess_e: float = 0.0,
     dt_s: float = 4.0,
-) -> Tuple[Dict[str, float], float, float]:
+    return_ev_seq: bool = False,
+) -> Tuple[Any, ...]:
     """在单调度步内重放 4 s AGC 跟踪（含可选混储 BESS 辅助高频差额）。"""
     agc = np.asarray(agc_slice, dtype=np.float64)
     cmd = np.where(agc >= 0.0, float(base_kw) - agc * float(up_kw), float(base_kw) + (-agc) * float(dn_kw))
     act = np.empty_like(cmd)
+    ev_seq = np.empty_like(cmd)
     ev_last = float(ev_prev_kw)
-    max_ev_step = float(ramp_kw_per_s) * float(dt_s)
     dt_h = float(dt_s) / 3600.0
     use_bess = float(bess_power_kw) > 1e-6 and float(bess_kwh) > 1e-6
+    # 配混储 BESS 时 EV 仅跟随低频慢斜率分量，高频正负毛刺由 BESS 吸收
+    eff_ramp = min(float(ramp_kw_per_s), 0.35) if use_bess else float(ramp_kw_per_s)
+    max_ev_step = eff_ramp * float(dt_s)
     b_e = float(bess_e)
     b_cap = float(bess_kwh)
+    win = 15  # 60s 低频滑动窗口（仅混储启用时用于剥离 4s 快速反转）
     for i, target in enumerate(cmd):
-        ev_target = target - 0.10 * ((b_e - 0.5 * b_cap) / max(b_cap, 1e-6)) * float(bess_power_kw) if use_bess else target
+        if use_bess:
+            lo_i = max(0, i - win + 1)
+            lowfreq_tgt = float(np.mean(cmd[lo_i : i + 1]))
+            soc_bias = 0.04 * ((b_e - 0.5 * b_cap) / max(b_cap, 1e-6)) * abs(lowfreq_tgt)
+            ev_target = lowfreq_tgt - soc_bias
+        else:
+            ev_target = target
         ev_now = ev_last + float(np.clip(ev_target - ev_last, -max_ev_step, max_ev_step))
         ev_last = ev_now
+        ev_seq[i] = ev_now
         b_now = 0.0
         if use_bess:
             rem = target - ev_now
@@ -89,4 +101,6 @@ def step_4s_agc_replay(
             b_e = float(np.clip(b_e + b_now * dt_h, 0.0, b_cap))
         act[i] = ev_now + b_now
     scores = compute_pjm_performance_score(cmd, act, reserve_kw=max(float(up_kw), float(dn_kw)))
+    if return_ev_seq:
+        return scores, ev_last, b_e, ev_seq
     return scores, ev_last, b_e

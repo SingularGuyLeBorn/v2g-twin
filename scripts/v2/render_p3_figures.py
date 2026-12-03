@@ -32,7 +32,10 @@ def render_all_p3_figures() -> None:
     means = [r["mean_daily_cost"] / 1000.0 for r in rows]
     cvars = [r["cvar90_daily_cost"] / 1000.0 for r in rows]
     lat_ms = [max(r["policy_ms_mean"], 1e-3) for r in rows]
-    colors = ["#2c7fb8" if r["style"] == "projected" else "#d95f02" for r in rows]
+    colors = [
+        "#e7298a" if r.get("uses_privileged_info") else ("#2c7fb8" if r["style"] == "projected" else "#d95f02")
+        for r in rows
+    ]
 
     fig, axes = plt.subplots(1, 2, figsize=(13.8, 5.4), dpi=220)
     y = np.arange(len(names))
@@ -46,7 +49,7 @@ def render_all_p3_figures() -> None:
     axes[0].set_xlim(lo_x, hi_x)
     axes[0].set_xlabel("成本 (千元/天, kCNY/day)")
     ol_note = f" | 注: OpenLoop={openloop_row['mean_daily_cost']/1000:.0f} kCNY/d" if openloop_row else ""
-    axes[0].set_title(f"Case B 未见 106 天对比（蓝=护盾投影，橙=内嵌约束{ol_note}）", fontsize=9.8)
+    axes[0].set_title(f"Case B 未见 106 天对比（蓝=护盾，橙=内嵌，粉=Oracle{ol_note}）", fontsize=9.4)
     axes[0].legend(frameon=False, fontsize=8.5, loc="lower right")
     axes[0].grid(axis="x", alpha=0.25)
 

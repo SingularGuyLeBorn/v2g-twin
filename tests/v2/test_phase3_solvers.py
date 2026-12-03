@@ -86,7 +86,7 @@ from v2g_v2.solvers.flexibility import (
     project_action_joint_reserve,
     synthesize_day_ahead_envelope,
 )
-from v2g_v2.solvers.network import LinDistFlowSolver
+from v2g_v2.solvers.network import LinDistFlowSolver, solve_ac_multi
 
 
 class TestPhase3Solvers(unittest.TestCase):
@@ -268,6 +268,89 @@ class TestPhase3Solvers(unittest.TestCase):
 
         ceil_res = ExactTrajectoryCeilingSolver(seed=0, step_stride=24, n_grid=3).solve(env, SingleStationRulePolicy())
         self.assertTrue(np.isfinite(ceil_res["reward"]))
+
+    def test_oracle_ac_margin_and_4s_bess_protection(self) -> None:
+        """验证全年 Oracle 注入、AC 自适应电压裕度护盾与 4s 混储微重放保护。"""
+        env = self._make_annual_env(seed=0)
+        oracle = AnnualOracleMILPPolicy(env.zeas, env.feeder, env.spec, horizon_slots=8)
+        r_ora = evaluate_annual_closed_loop(env, oracle, [260], action_mode="physical")
+        self.assertTrue(r_ora["uses_privileged_info"])
+        self.assertEqual(r_ora["summary"]["feeder_viol_pct"], 0.0)
+
+        spec_ac = ProblemSpec(
+            timebase="1h",
+            fidelity="aggregate",
+            horizon_days=365,
+            n_zones=10,
+            constraints=ConstraintSpec(audit_ac_power_flow=True),
+        )
+        env_ac = AnnualCoupledDispatchEnv(
+            dataset=self.dataset,
+            spec=spec_ac,
+            feeder=self.feeder,
+            feeder_solver=LinDistFlowSolver(self.feeder),
+            battery_observer=AggregateFleetBatteryObserver(n_zones=10),
+            flex_solver=AggregateFleetFlexSolver(zeas=self.zeas),
+            envelope_fn=synthesize_day_ahead_envelope,
+            belief_filter=ZEAKalmanBeliefFilter(n_zones=10),
+            shield=TwoStageZEASafetyShield(zeas=self.zeas, feeder=self.feeder, ac_voltage_margin_pu=0.002),
+            ac_auditor=solve_ac_multi,
+            zeas=self.zeas,
+        )
+        r_ac = evaluate_annual_closed_loop(env_ac, KFRollingPolicy(self.zeas), [260], action_mode="physical")
+        self.assertEqual(r_ac["summary"]["ac_viol_pct"], 0.0)
+
+        e_spec, a_spec, f_spec = BatteryElectricalSpec(), BatteryAgingSpec(), FlexSpec()
+        def _flex_fn(units, est, step_idx: int, dt_hours: float):
+            boxes = [
+                compute_ev_flex_box(u, float(est.soc_est[i]), float(est.soh_est[i]), 0.0, step_idx, e_spec, a_spec, f_spec, dt_hours=dt_hours)
+                for i, u in enumerate(units)
+            ]
+            agg = aggregate_ev_boxes(boxes)
+            c_deg = float(np.mean([b.c_deg for b in agg.boxes])) if agg.boxes else 0.25
+            return agg.lo_kw, agg.hi_kw, c_deg
+
+        units = make_default_ev_fleet()
+        env_dir = SingleStationDispatchEnv(
+            spec=ProblemSpec(timebase="15min", fidelity="per_ev", horizon_days=1, n_zones=1, seed=0),
+            feeder=self.feeder,
+            feeder_solver=LinDistFlowSolver(self.feeder),
+            battery_observer=EKFVoltageObserver(units),
+            flex_fn=_flex_fn,
+            reserve_projector=project_action_joint_reserve,
+            units=units,
+            use_4s_micro_replay=True,
+            ev_ramp_kw_per_s=1e6,
+            agc_deadband=0.0,
+            bess_power_kw=0.0,
+            bess_kwh=0.0,
+        )
+        env_prot = SingleStationDispatchEnv(
+            spec=ProblemSpec(timebase="15min", fidelity="per_ev", horizon_days=1, n_zones=1, seed=0),
+            feeder=self.feeder,
+            feeder_solver=LinDistFlowSolver(self.feeder),
+            battery_observer=EKFVoltageObserver(units),
+            flex_fn=_flex_fn,
+            reserve_projector=project_action_joint_reserve,
+            units=units,
+            use_4s_micro_replay=True,
+            ev_ramp_kw_per_s=1.5,
+            agc_deadband=0.08,
+            bess_power_kw=35.0,
+            bess_kwh=10.0,
+        )
+        obs_d = env_dir.reset(seed=100)
+        obs_p = env_prot.reset(seed=100)
+        pol = SingleStationRulePolicy()
+        rev_d, rev_p = 0, 0
+        for _ in range(20):
+            obs_d, _, dd, _, id_ = env_dir.step(pol.act(obs_d))
+            obs_p, _, dp, _, ip_ = env_prot.step(pol.act(obs_p))
+            rev_d += int(id_["micro_reversals"])
+            rev_p += int(ip_["micro_reversals"])
+            if dd or dp:
+                break
+        self.assertLessEqual(rev_p, rev_d)
 
 
 if __name__ == "__main__":
