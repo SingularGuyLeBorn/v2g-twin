@@ -89,3 +89,13 @@
 `v2g/model.py` 的 `AgingParams` 是示例值，必须用同化学体系电芯的静置、
 浅循环与参考容量试验标定。公开数据方向是 XJTU、TJU、HUST、MIT 四套电池
 数据集；本最小闭环不声称任何实测寿命结论。
+
+---
+
+## annual_365d_zea.npz 与 annual_365d_manifest.json（全年 365 天 10-ZEA 耦合数据集）
+
+由 `scripts/build_annual_365d_data.py` 构建，完整列级溯源登记于 `data/annual_365d_manifest.json`：
+
+- **时间范围**：`2022-09-01` 至 `2023-08-31`（365 天 × 24 小时 = 8,760 小时），覆盖深圳春/夏/秋/冬四季。
+- **公开实测段（Days 0–180，`is_native_urbanev_day=True`）**：EV 充电需求与分时电价直接源自本地 `data_raw/public_v5/urbanev_volume.csv` 与 `urbanev_e_price.csv`（275 座深圳南山实测站点按容量聚为 10 个 ZEA）；气象气温与辐照来自 Open-Meteo Archive 深圳真实逐小时记录（缓存于 `data_raw/public_v5/openmeteo_shenzhen_365d.json`）。
+- **季节扩展段（Days 181–364，`is_native_urbanev_day=False`）**：气象气温与辐照仍为 **100% 真实 Open-Meteo 深圳实测**（实测气温跨度 4.7–36.9 °C）；EV 与背景负荷基于工作日匹配的原生 `UrbanEV` 形态 + OPSD 全年季节系数 + 温度敏感性推导扩展，严禁表述为实测充电数据；实验按原生 181 天窗口（37 天留出）与全年 365 天双轨独立汇报。

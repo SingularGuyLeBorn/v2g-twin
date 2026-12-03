@@ -1,79 +1,107 @@
 \section{Introduction}
+\label{sec:intro}
 
-Electric vehicles can provide short-term flexibility to distribution
-networks, but every delivered kilowatt-hour also cycles the battery. The
-vehicle-to-grid (V2G) literature has therefore moved from feasibility
-studies \cite{kempton2005vehicle,clement2010impact,sortomme2011optimal} to
-degradation-aware dispatch, two-timescale risk-aware envelope coordination under
-distribution constraints \cite{ge2026risk}, and transportation--power coupled
-operation \cite{guo2026coupled}. The common model remains a constant-efficiency power box: a fixed
-state-of-charge (SOC) window, a fixed charger limit, and a constant cost per
-kilowatt-hour of throughput. This representation is convenient, but it
-cannot express two facts that matter for a fleet: the feasible power set
-shrinks as the battery ages, and the marginal damage of a kilowatt-hour
-depends on SOC, temperature, and current.
+Rapid electrification of urban transport and proliferation of grid-edge
+computing infrastructure have tightly coupled electric vehicle (EV) charging
+hubs and digital service centers within urban radial distribution feeders
+\cite{ge2026risk,guo2026coupled}. Because both loads draw from the same
+substation transformers and radial feeder branches, zone energy aggregators
+(ZEAs) must jointly coordinate EV charging/discharging, heterogeneous
+edge-service workloads—fixed data load (FDL), deferrable batch data load (BDL),
+and migratable interactive data load (IDL)—as well as bounded auxiliary
+vehicular fog computing (VFC) support under strict voltage and thermal limits.
 
-Battery digital twins provide the missing state. Equivalent-circuit models
-with extended Kalman filters (EKF) estimate SOC in real time; physics-informed
-neural networks (PINN) and multicycle sequence models observe or forecast state
-of health (SOH) from charging features \cite{wang2024pinn,safitri2025enhanced}; and lumped thermal models bound power when the
-cell temperature approaches its limit. What is less clear is whether these
-states change dispatch decisions enough to justify the additional
-instrumentation, and whether the change survives the choice of controller.
-A health-aware envelope that is ignored by a rule or by an under-trained
-reinforcement-learning agent is not evidence that health awareness matters.
+\subsection{Literature review and research gaps}
+\label{sec:gaps}
 
-This paper builds the full chain and tests it by ablation rather than by
-claiming a new controller. The chain extends from a baseline one-resistance
-equivalent circuit with EKF to a comprehensive dynamic electro-thermal
-degradation--delay twin (\texttt{B5}): a two-RC diffusion and one-state OCV
-hysteresis network with aging- and core-temperature-coupled ohmic/polarization
-resistances \cite{plett2004ekf2,lin2014electrothermal}, a Dual-EKF co-estimating
-$[\mathrm{SOC}, v_{rc1}, v_{rc2}]$ alongside slow resistance and effective
-capacity $[R_0, \hat{h}_{\mathrm{cap}}]$ \cite{plett2004ekf3}, coupled SEI pore
-clogging and latent lithium-plating stripping relaxation delays
-\cite{waldmann2018plating,yang2018plating,koleti2020plating,carelli2022coupling},
-and BMS telemetry/actuation latency \cite{ko2019delay,sagaria2025v2g}. Downstream,
-a PINN4SOH/PG-Mamba observer, a backward-reachable flexibility envelope with
-delay-aware dynamic conformal shielding, an aggregator with a joint
-power--reserve safety layer, and an IEEE 33-bus LinDistFlow/SOCP network complete
-the closed loop across rule, MPC, stochastic planning, evolutionary search, and
-deep RL controllers. The empirical question is both a $2\times 2$ health-envelope
-attribution and a cumulative physics--delay ablation: do dynamic battery states
-and latency compensation materially change dispatch feasibility and lifetime cost?
-
-The contributions are:
+Existing research spans stochastic and robust EV station scheduling
+\cite{puech2024ssd,ren2025aro}, grid-aware receding-horizon model predictive
+control (G-MPC) \cite{gupta2025gmpc}, battery degradation-aware V2G dispatch
+\cite{sagaria2025v2g,wang2024pinn,lam2025decade}, and two-timescale coupled
+EV--edge-service envelope coordination with linear Kalman rolling correction
+(\texttt{KF-Rolling}) \cite{ge2026risk,kalman1960,kennedy1995pso}. Table~\ref{tab:lit_comp}
+summarizes representative paradigms and exposes three unresolved gaps:
 \begin{enumerate}
-\item A measured-validated SOH observation path across chemistries. A PINN
-trained on 18 XJTU cells reaches \SI{1.042}{\percent} MAPE on six held-out
-cells, while a temporal monotonicity-regularized selective state-space
-observer (\texttt{PG-Mamba}) \cite{gu2023mamba} trained across 387 cells
-(XJTU, MIT, HUST, TJU) reaches \SI{1.2235}{\percent} MAPE and enables
-\SI{2.65}{\percent} 5-shot transfer to held-out TJU cells, paired with
-Stanford Arrhenius calendar aging \cite{lam2025decade}.
-\item A state-dependent flexibility envelope, traffic--grid coupling, and
-safety layer. The envelope is a backward-reachable power set over the
-remaining dwell coupled with dual-group price-elastic arrival/participation
-and CTM feeder congestion (\texttt{T0}--\texttt{T3}). The safety layer
-projects base power, upward reserve, and downward reserve onto the joint
-feasible set and enforces ramp-limited departure protection.
-\item A controlled four-family attribution and statistical validation. We
-benchmark rule-based, DP-MPC, stochastic, and HiGHS MILP solvers
-\cite{huangfu2018parallelizing}, full-budget evolutionary/heuristic policies
-(\texttt{CMA-ES} \cite{hansen2001completely}, \texttt{NSGA-II}
-\cite{deb2002fast}, \texttt{DE}, \texttt{PSO}, \texttt{GA}, \texttt{SA},
-\texttt{CEM}, \texttt{Memetic-PSODE}), and 500-episode multi-seed DRL
-(\texttt{PPO} \cite{schulman2017proximal}, \texttt{TD3}
-\cite{fujimoto2018addressing}, \texttt{DDPG}, \texttt{QR-DQN}, \texttt{HRL},
-\texttt{SAC-Full}, and \texttt{ShieldedWarmSAC}), alongside 2$\times$2
-health$\times$traffic attribution and 30-day Wilcoxon/Bootstrap tests.
-\item An honest boundary. A \SI{4}{\second} synthetic AGC replay gives a
-normalized RMS tracking error of \num{0.38} for 15-minute reserve
-declarations, so we do not claim frequency-regulation performance. Public
-and scenario data columns remain strictly separated.
+\item \textbf{Missing electro-thermal battery health coupling:} Coupled
+EV--edge-service dispatch models treat EV demand as a degradation-free scalar
+energy reservoir, omitting V2G flexibility, state-of-health (SOH) tracking,
+temperature/resistance power derating, and combined cycle plus Arrhenius
+calendar aging \cite{plett2004ekf3,lin2014electrothermal,wang2024pinn,lam2025decade}.
+\item \textbf{Absence of continuous full-year (365-day) seasonal feedback:}
+Operational studies predominantly evaluate isolated single days or sub-annual
+windows (e.g., 181-day half-year snapshots \cite{urbanev2025,ge2026risk}),
+failing to capture how summer heatwaves accelerate calendar aging and thermal
+derating, how winter cold elevates internal resistance, and how cumulative
+multi-month SOH fade feeds back to shrink zonal flexibility envelopes.
+\item \textbf{Limitations of linear rolling rules and unconstrained DRL:}
+Linear fixed-gain rolling controllers (\texttt{KF-Rolling}) cannot optimize
+nonlinear marginal aging costs, intertemporal BDL backlog dynamics, and
+cross-zone V2G/migration trade-offs, whereas online multi-step optimization
+(\texttt{G-MPC}) scales poorly with the number of zones. Conversely,
+unconstrained deep reinforcement learning (DRL)
+\cite{haarnoja2018sac,fujimoto2018addressing,schulman2017proximal} suffers
+high variance and feeder admissibility violations without structured envelope
+protection, and centralized DRL faces dimensionality and telemetry-drop
+challenges as feeders expand \cite{yu2022mappo}.
 \end{enumerate}
 
-Section~\ref{sec:method} describes the twin, envelope, grid, and controllers.
-Section~\ref{sec:setup} lists data and metrics. Section~\ref{sec:results}
-reports the ablation and robustness checks. Section~\ref{sec:discussion}
-states what the evidence does and does not support.
+\begin{table}[htbp]
+\centering
+\caption{Comparison of representative scheduling paradigms and the proposed framework.}
+\label{tab:lit_comp}
+\footnotesize
+\begin{tabular}{lcccccc}
+\toprule
+Paradigm / Ref. & EV--Edge & Horizon & Battery Twin & Day-Ahead & Real-Time & Grid Audit \\
+                & Coupled  &         & \& Aging     & Envelope  & Control   &            \\
+\midrule
+\texttt{SSD} \cite{puech2024ssd}       & $\times$ & Single-day & $\times$ & Stochastic & Heuristic & Simplified \\
+\texttt{ARO} \cite{ren2025aro}         & $\times$ & Single-day & $\times$ & Robust box & Recourse  & Linear \\
+\texttt{G-MPC} \cite{gupta2025gmpc}    & $\times$ & Single-day & $\times$ & Grid-aware & MPC       & LinDistFlow \\
+\texttt{KF-Rolling} \cite{ge2026risk}  & \checkmark & 181 d (isolated) & $\times$ & CVaR + PSO & Linear Kalman & LinDistFlow \\
+\textbf{This paper}                    & \checkmark & \textbf{365 d (closed)} & \textbf{\checkmark (Cycle+Cal.)} & \textbf{Health CVaR} & \textbf{Safe-RL \& GNN-MAPPO} & \textbf{LinDistFlow + AC} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Contributions}
+\label{sec:contrib}
+
+To address these gaps in a unified, self-contained operational framework, this
+paper makes four contributions:
+\begin{enumerate}
+\item \textbf{Three-timescale full-year (365-day) health-aware EV--edge-service
+formulation:} We couple an electro-thermal battery digital twin (Dual-EKF
+resistance tracking \cite{plett2004ekf3}, physics-informed SOH observation
+\cite{wang2024pinn,gu2023mamba}, XJTU-calibrated cycle aging, and Stanford
+Arrhenius calendar aging \cite{lam2025decade}) with three-class edge-service
+queues and shared zonal feeder limits across 365 continuous days without daily
+health resets.
+\item \textbf{Belief-augmented envelope-constrained Safe-RL with two-stage hard
+safety protection:} We formulate real-time rolling correction as a constrained
+POMDP solved inside day-ahead CVaR health envelopes via distributional
+\texttt{CVaR-SAC} \cite{dabney2018distributional,haarnoja2018sac,rockafellar2000optimization,altman1999constrained},
+enforcing strict operational feasibility through analytical zonal projection
+and voltage-sensitivity-weighted LinDistFlow relief optimization.
+\item \textbf{Centralized Safe-RL vs.\ topology-aware distributed \texttt{GNN-MAPPO}:}
+We construct a parameter-shared graph multi-agent RL controller
+(\texttt{GNN-MAPPO} \cite{yu2022mappo}) operating over the IEEE 33-bus feeder
+graph under centralized training with decentralized execution (CTDE), enabling
+zero-shot scaling from $Z=4$ to $Z=20$ ZEAs and superior resilience under
+10\%--30\% communication packet loss.
+\item \textbf{Dual-track empirical validation with exact AC power-flow audit:}
+Across four structured case studies anchored to Shenzhen \texttt{UrbanEV}
+\cite{urbanev2025} and full-year meteorological/load data
+\cite{openmeteo,opsd2020}, we verify performance on both the measured 181-day
+window and the continuous 365-day four-season loop against five external
+paradigms (\texttt{SSD}, \texttt{ARO}, \texttt{KF-Rolling}, \texttt{G-MPC},
+\texttt{Vanilla-SAC}), audited across all 8,760 hours via exact AC power flow
+\cite{farivar2013branch}.
+\end{enumerate}
+
+Section~\ref{sec:method} presents the mathematical formulation and dual-paradigm
+Safe-RL/MARL architecture. Section~\ref{sec:setup} details the testbed,
+provenance protocol, and benchmarks. Section~\ref{sec:results} reports
+Cases~A--D. Section~\ref{sec:discussion} examines operational trade-offs,
+limitations, and extension toward bi-level charging-station siting
+\cite{zhao2023deployment}, and Section~\ref{sec:conclusion} concludes.

@@ -15,86 +15,67 @@
 
 \begin{frontmatter}
 
-\title{Health-aware flexibility envelopes for vehicle-to-grid dispatch:
-a physics-informed battery twin with risk-constrained reinforcement learning}
+\title{Full-year health-aware day-ahead envelope scheduling and safe
+reinforcement learning rolling correction for coupled EV charging and
+edge-service operation under distribution-network constraints}
 
 \author{Author Name}
 \address{Affiliation, City, Country}
 
 \begin{abstract}
-Vehicle-to-grid (V2G) dispatch is usually formulated on a constant power
-box that ignores the state dependence of battery degradation. This paper
-builds a measured-validated health-aware flexibility envelope and asks
-whether the envelope changes dispatch decisions, degradation cost, and
-departure feasibility relative to a constant-efficiency box. A one-resistance
-equivalent-circuit model with an extended Kalman filter tracks state of
-charge; a physics-informed neural network (PINN) observes state of health
-from charging features; a lumped thermal model limits power above
-\SI{40}{\celsius}; and a binned damage model converts throughput into state
-of health (SOH) loss. The envelope is a backward-reachable power set over the
-remaining dwell, aggregated as an inner approximation and projected by a
-safety layer onto the joint power--reserve feasible set. We compare
-rule-based dispatch, a receding-horizon model predictive controller (MPC), a
-two-stage stochastic planner, and a distributional soft actor--critic (SAC)
-with conditional value-at-risk (CVaR) critics and a Lagrangian aging budget.
-On a held-out set of six XJTU cells, the PINN reaches \SI{1.042}{\percent}
-mean absolute percentage error, versus \SI{1.113}{\percent} for an
-identically structured multilayer perceptron and \SI{16.85}{\percent} for
-linear regression. Extending the observer to 387 cells across XJTU, MIT,
-HUST, and TJU via physics-guided Mamba (\texttt{PG-Mamba}) achieves
-\SI{1.1274}{\percent} blind-test MAPE under multi-config hyperparameter
-optimization (HPO) and plateau-escape training, alongside state-dependent
-Arrhenius calendar aging calibrated on Stanford data and dual-group
-price-elastic traffic--grid coupling (\texttt{T0}--\texttt{T3} and dynamic
-rerouting \texttt{T3\_REROUTE}). In closed loop, online partial-cycle SOH
-estimation paired with distribution-free split conformal bounds
-($\hat{q}=\num{0.01846}$) and recursive robust reachable tubes eliminates all
-30-day departure energy shortfalls to \SI{0.0000}{\kilo\watt\hour}. Across a
-unified four-family benchmark with validation-driven HPO and plateau-escape
-convergence, \texttt{TD3} leads 5-seed evaluation at $-\num{250.49}$ yuan/day
-($-\num{265.09}$ unseen), while offline-to-online \texttt{Guided-TD3} achieves
-$-\num{249.48}\pm\num{15.45}$ yuan/day unseen with zero shortfall (5$\times$
-tighter variance), alongside \texttt{GRU-IQN} ($-\num{271.00}$),
-\texttt{ShieldedWarmSAC} ($-\num{281.71}$), \texttt{QR-DQN} ($-\num{284.52}$),
-open-source HiGHS \texttt{Rolling-MILP} ($-\num{290.73}$, zero shortfall),
-\texttt{SAC-Full} ($-\num{294.65}$), and zero-shot multi-seed \texttt{DE-Adaptive}
-($-\num{302.68}$), with \texttt{NSGA-III} evolving 21 three-objective Pareto
-solutions. For non-stationary online adaptation and network coordination, continual test-time adaptation with Adaptive
-Conformal Inference cuts chemistry/protocol drift SOH error from
-\num{7.92} to \num{1.41} points (\SI{89.7}{\percent} coverage), branch-flow
-\texttt{SOCP-OPF} matches AC power flow to \num{0.0000}\,p.u., asynchronous
-\texttt{Gossip-ADMM} and \texttt{GNN-MAPPO} sustain coordination under
-\SI{35}{\percent} packet drop and switch reconfiguration, Stackelberg pricing
-adds \num{46.47} yuan/day under early-unplugging shocks, Conformal hedging halves
-two-stage DA--RT imbalance penalties, and a co-located fast hybrid BESS reduces
-\SI{4}{\second} AGC NRMSE from \num{0.4296} to \num{0.0253}. Finally, exact
-physics-level trajectory refinement pins down the zero-shortfall theoretical
-ceiling at $-\num{207.39}$ yuan/day (\texttt{test}) and $-\num{205.27}$ yuan/day
-(\texttt{unseen}), guiding a dynamic time-varying departure shield,
-gap-gated \texttt{ReserveMax-MILP} ($-\num{256.81}$ / $-\num{257.67}$ yuan/day,
-\SI{0.0000}{kWh} shortfall), soft advantage-gated \texttt{Reserve-Guided-TD3}
-($-\num{257.92}\pm\num{20.30}$ / $-\num{254.55}\pm\num{19.00}$ yuan/day), and
-causal AR(4) \texttt{AGC} inverse compensation ($-\num{249.06}\pm\num{22.70}$ /
-$-\num{251.13}\pm\num{18.72}$ yuan/day, \SI{0.0000}{kWh} shortfall) that cuts
-the causal optimality gap in half, maintaining \SI{0.0000}{kWh} shortfall under
-real \SI{2}{\second}/\SI{15}{\minute} PJM \texttt{RegD}, PJM Real-Time clearing
-prices, and Shenzhen \texttt{UrbanEV} feeds (EV+BESS \SI{4}{\second} RegD
-tracking NRMSE \num{0.5457} $\rightarrow$ \num{0.0660}). Extending the battery
-plant to a full dynamic 2RC--hysteresis--resistance, core--surface thermal,
-latent lithium-plating delay, and BMS observation/actuation latency twin
-paired with \texttt{Dual-EKF} resistance tracking preserves
-\SI{0.0000}{kWh} shortfall across real-data stress, lowers 30-day SOH fade
-to \num{0.6965}\%, and remains robust under \SI{25}{\percent}--\SI{40}{\percent}
-cell-to-cell stochastic degradation dispersion (blind weak-cell
-throughput shielding \SI{4.81}{\percent}--\SI{9.54}{\percent} and $+\num{399.84}$
-yuan/day gain over \texttt{Rolling-MILP} under real PJM/UrbanEV stress), while ramp-constrained bidding with \SI{4}{\second} PJM performance settlement averts $-\num{34.95}$ yuan/day clawbacks and Privileged On-Policy Distillation compresses a \SI{2.53}{\milli\second} DRO teacher into a \SI{0.15}{\milli\second} causal student with zero \SI{0.5}{\milli\second}-deadline timeouts. Together, these results demonstrate an
-end-to-end, risk-calibrated, and experimentally grounded digital-twin V2G
-framework.
+Coupled electric vehicle (EV) charging and grid-edge computing services impose
+strongly time-varying and spatially heterogeneous stress on urban distribution
+feeders. Existing operational frameworks face three critical limitations:
+(i) EV fleets are simplified as degradation-free energy buckets without
+bidirectional vehicle-to-grid (V2G) control, battery state-of-health (SOH)
+evolution, or electro-thermal derating; (ii) evaluations rely on isolated
+single-day or sub-annual windows that overlook seasonal temperature swings and
+cumulative year-long battery aging; and (iii) real-time rolling controllers
+either depend on linear fixed-gain state-feedback rules that neglect nonlinear
+degradation--backlog trade-offs or use unconstrained deep reinforcement
+learning (DRL) prone to feeder violations and high cross-seed variance.
+This paper develops a three-timescale, full-year (365-day) health-aware
+coordination framework for zone energy aggregators (ZEAs) jointly managing
+EV/V2G hubs and three-class edge-service workloads (fixed, batch, and
+interactive data loads) on a radial distribution feeder. On the slow annual
+timescale, a physics-informed battery digital twin—integrating equivalent-circuit
+electro-thermal dynamics, Dual-EKF resistance tracking, XJTU-calibrated cycle
+aging, and Stanford Arrhenius calendar aging—continuously propagates SOH across
+365 days without daily resets. On the day-ahead timescale, forecast-centered
+residual scenarios, Conditional Value-at-Risk (CVaR), and health-constrained
+LinDistFlow screening synthesize publishable zonal operating envelopes. On the
+real-time timescale, we formulate rolling correction as a constrained partially
+observable Markov decision process solved by belief-augmented, envelope-constrained
+safe DRL—comparing centralized distributional \texttt{CVaR-SAC} (\texttt{Safe-RL})
+and topology-aware distributed \texttt{GNN-MAPPO}—protected by a two-stage hard
+safety layer combining analytical zonal projection with voltage-sensitivity-weighted
+feeder relief and audited via exact AC forward--backward sweep power flow.
+Evaluated on a 10-ZEA modified 20~kV IEEE 33-bus urban feeder anchored to
+Shenzhen \texttt{UrbanEV} and 8,760 hours of real meteorological records
+(\SI{4.7}{\celsius}--\SI{36.9}{\celsius}), topology-aware \texttt{GNN-MAPPO}
+achieves the lowest annual cost across all compared paradigms at
+\SI{59800.9}{kCNY/yr} (\SI{163838.2}{CNY/day}) and \SI{195743.4}{CNY/day}
+$\mathrm{CVaR}_{0.90}$ with \SI{0.00}{\percent} LinDistFlow feeder violations,
+outperforming linear Kalman rolling (\texttt{KF-Rolling}, \SI{69354.8}{kCNY/yr},
+$-13.8\%$, $p=1.43\times 10^{-61}$), scenario stochastic dispatch (\texttt{SSD},
+\SI{165931.2}{CNY/day}), adaptive robust optimization (\texttt{ARO},
+\SI{165958.3}{CNY/day}), receding-horizon \texttt{G-MPC} (\SI{166222.2}{CNY/day}),
+unconstrained \texttt{Vanilla-SAC} (\SI{173795.8}{CNY/day}), and flat centralized
+\texttt{Safe-RL} (\SI{177308.0}{CNY/day}), while reducing EV unserved demand by
+\SI{73.2}{\percent} and batch-service backlog by \SI{90.7}{\percent} relative to
+\texttt{KF-Rolling}. Removing the hard safety layer (\texttt{Abl-5}) raises
+feeder violations from \SI{0.00}{\percent} to \SI{13.39}{\percent}. Online
+execution takes \SI{2.29}--\SI{2.66}{\milli\second}/slot at $Z=10$ (4.2$\times$
+faster than \texttt{G-MPC}), transfers zero-shot across $Z\in\{4,\dots,20\}$,
+maintains a \SI{10.5}{kCNY/day} advantage under 0\%--30\% packet loss, and
+exhibits a maximum exact AC power-flow voltage discrepancy of
+\SI{2.20}{milli-p.u.} over 8,760 hours.
 \end{abstract}
 
 \begin{keyword}
-vehicle-to-grid \sep battery digital twin \sep physics-informed neural
-network \sep flexibility envelope \sep soft actor--critic \sep CVaR
+electric vehicle charging \sep edge-service operation \sep battery digital twin
+\sep full-year degradation \sep safe reinforcement learning \sep graph multi-agent
+reinforcement learning \sep distribution network \sep CVaR
 \end{keyword}
 
 \end{frontmatter}

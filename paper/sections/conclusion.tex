@@ -1,57 +1,36 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-A battery digital twin is useful for V2G dispatch only when the controller
-uses the state dependence it provides. We built and validated the complete
-chain from a 387-cell physics-guided Mamba SOH observer (\SI{1.2235}{\percent}
-MAPE, \SI{2.65}{\percent} 5-shot cross-chemistry TJU adaptation) and
-Stanford Arrhenius calendar aging through dual-group price-elastic traffic
-and CTM congestion (\texttt{T0}--\texttt{T3}) to a backward-reachable
-flexibility envelope, joint power--reserve safety layer, and 33-bus network.
-On the 5-seed benchmark against an \texttt{Oracle-MILP} upper bound
-($-\num{228.01}$ yuan/day), full-budget \texttt{CMA-ES} achieves
-$-\num{267.24}$ yuan/day (\SI{17.2}{\percent} gap), discrete-action 500-ep
-\texttt{QR-DQN} leads deep RL at $-\num{289.22}$ yuan/day, and the
-zero-training HiGHS \texttt{Rolling-MILP} achieves $-\num{290.73}$ yuan/day
-with the tightest variance ($\pm\num{6.08}$) and zero departure shortfall,
-significantly outperforming DP-MPC across 30-day scenario ($p=1.86\times10^{-9}$), public ($p=5.59\times10^{-9}$),
-and fully coupled \texttt{B2+B3+T3} ($p=3.73\times10^{-9}$) horizons, while
-\texttt{RobustTubeFlex} eliminates all 30-day departure shortfalls (\SI{0.0000}{kWh}).
-Crucially, replacing fixed epochs and single hyperparameter guesses with
-Train/Val/Test HPO and plateau-escape probes improves blind-test \texttt{PG-Mamba}
-MAPE to \SI{1.1274}{\percent} (\SI{1.2864}{\percent}$\pm$\SI{0.1231}{\percent}
-across three initialization seeds), lifts tuned \texttt{TD3} to $-\num{250.49}$ yuan/day,
-recurrent \texttt{GRU-IQN} to $-\num{271.00}$ yuan/day, and \texttt{ShieldedWarmSAC}
-to $-\num{281.71}$ yuan/day, while a co-located fast BESS reduces 4\,s AGC tracking
-error from \num{0.4296} to \num{0.0253}. Across network, adaptation, and market modules,
-offline-to-online \texttt{Guided-TD3} reaches $-\num{249.48}\pm\num{15.45}$ yuan/day
-with zero unseen shortfall, \texttt{SOCP-OPF} matches AC power flow within
-\SI{0.0000}{p.u.}, \texttt{Continual-TTA + ACI} restores \SI{89.70}{\percent}
-drift coverage at \SI{1.4108}{pt} MAE, \texttt{Async-Gossip-ADMM} tolerates
-\SI{35}{\percent} packet loss, \texttt{GNN-MAPPO} handles feeder tie-switch
-reconfiguration ($-\num{417.83}$ yuan/day), and Stackelberg dynamic pricing with
-two-stage DA--RT clearing yields \num{46.47} yuan/day gains while halving
-imbalance penalties. Finally, exact physics-level trajectory refinement
-(\texttt{ExactTrajectoryCeilingSolver}) pins down the true
-zero-shortfall physical ceiling at $-\num{207.39}$ yuan/day (\texttt{test}) and
-$-\num{205.27}$ yuan/day (\texttt{unseen}), guiding dynamic departure shielding,
-gap-gated \texttt{ReserveMax-MILP}, soft advantage-gated
-\texttt{Reserve-Guided-TD3}, and causal AR(4) \texttt{AGC} inverse compensation
-($-\num{249.06}\pm\num{22.70}$ / $-\num{251.13}\pm\num{18.72}$
-yuan/day at \SI{0.0000}{kWh} shortfall) to gain \num{41.7}--\num{44.0} yuan/day
-over prior causal MILP while halving the causal optimality gap and cutting
-dispersion $2.8\text{--}4.1\times$ relative to \texttt{TD3}, while maintaining
-strict \SI{0.0000}{kWh} departure shortfall and \num{0.0660} hybrid-BESS
-tracking NRMSE under real PJM \texttt{RegD}, PJM Real-Time price, and Shenzhen
-\texttt{UrbanEV} feeds. Under the
-comprehensive \texttt{B5} dynamic electro-thermal--degradation--delay twin
-with 2RC hysteresis, aging/thermal resistance feedback, latent plating stripping
-delay, BMS telemetry/actuation latency, and \texttt{Dual-EKF} co-estimation
-(zero shortfall across \texttt{A4}--\texttt{A6} and highest
-30-day return $-\num{16180.9}$ at \num{0.6965}\% SOH fade), as well as \SI{25}{\percent}--\SI{40}{\percent}
-cell-to-cell stochastic degradation heterogeneity and step process noise
-(blind \texttt{Dual-EKF}+ACI shielding cuts weak-cell cycling
-throughput by \SI{4.81}{\percent}--\SI{9.54}{\percent} and beats uncompensated
-\texttt{Rolling-MILP} by $+\num{399.84}$ yuan/day under severe PJM/UrbanEV
-dispersion), alongside closed-loop \SI{4}{\second} PJM performance-score reserve settlement with ramp-constrained bidding (eliminating $-\num{34.95}$ yuan/day clawbacks and reaching $+\num{147.41}$ yuan/day net reserve at \num{0.9934} PJM score with hybrid BESS) and Privileged On-Policy Distillation (\texttt{OPD}: distilling a \SI{2.53}{\milli\second} stochastic DRO teacher into a \SI{0.15}{\milli\second} causal edge student achieving $-\num{565.30}$ yuan/day unseen cost with zero timeouts at a \SI{0.5}{\milli\second} deadline). Next steps focus on paired bench V2G
-aging validation and hardware-in-the-loop feeder testing.
+This paper presented a three-timescale, full-year (365-day) health-aware
+coordination framework for coupled EV charging/V2G and three-class edge-service
+operation under distribution-network constraints. By integrating an
+electro-thermal battery digital twin (XJTU cycle aging + Stanford Arrhenius
+calendar aging propagated continuously over 365 days), day-ahead CVaR health
+envelopes, belief-augmented safe DRL rolling correction, and a two-stage hard
+safety layer (analytical zonal projection + voltage-sensitivity-weighted HiGHS
+relief), the framework bridges long-term battery health preservation with
+millisecond-level grid-admissible real-time control.
+
+Across four case studies on a modified 20~kV IEEE 33-bus urban feeder anchored
+to Shenzhen \texttt{UrbanEV} and 8,760 hours of real meteorological records:
+(i) topology-aware distributed \texttt{GNN-MAPPO} achieves the lowest annual
+cost (\SI{59800.9}{kCNY/yr}, $-13.8\%$ vs.\ \texttt{KF-Rolling},
+$p=1.43\times 10^{-61}$) and tail risk (\SI{195743.4}{CNY/day}
+$\mathrm{CVaR}_{0.90}$, $-16.6\%$), ranking first across the 365-day
+continuous, 106-day unseen, and 37-day strictly measured \texttt{UrbanEV}
+tracks against \texttt{SSD}, \texttt{ARO}, \texttt{G-MPC}, \texttt{KF-Rolling},
+\texttt{Vanilla-SAC}, and flat centralized \texttt{Safe-RL};
+(ii) removing the hard safety layer (\texttt{Abl-5}) increases feeder voltage
+violations from \SI{0.00}{\percent} to \SI{13.39}{\percent}, confirming the
+necessity of explicit envelope and sensitivity projection; and
+(iii) \texttt{GNN-MAPPO} executes 4.2$\times$--4.4$\times$ faster online than
+\texttt{G-MPC} (\SI{2.66}{} vs.\ \SI{10.24}{\milli\second}/slot at $Z=10$),
+generalizes zero-shot across $Z\in\{4,\dots,20\}$, stays resilient within
+\SI{+0.23}{\percent} cost drift under 30\% packet loss, and matches exact
+8,760-hour AC power flow within \SI{2.20}{milli-p.u.}.
+
+Future work will elevate the fixed ZEA mapping into a bi-level charging-station
+siting and sizing framework embedding this fast \texttt{GNN-MAPPO} operational
+kernel alongside dynamic Wardrop/CTM road-network congestion, and extend feeder
+screening to unbalanced three-phase distribution networks with explicit AC
+loss buffers.

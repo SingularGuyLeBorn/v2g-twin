@@ -1,73 +1,102 @@
 \section{Experimental setup}
 \label{sec:setup}
 
-\subsection{Data and provenance}
+\subsection{Distribution feeder and ZEA testbed}
+\label{sec:testbed}
 
-Table~\ref{tab:data} separates public inputs from scenario assumptions. The
-default day is a 96-step, \SI{15}{min} profile. The public case replaces the
-load and price columns by OPSD IE SEM data for 15 June 2015 and the weather
-by Open-Meteo Dublin \cite{openmeteo}; load and price are from the OPSD time
-series package \cite{opsd2020}; the EV arrival shape is taken from the
-ST-EVCDP occupancy curve for 20 June 2022 (08:00--16:00)
-\cite{kuang2024price,urbanev2025}, while dwell time and energy target remain
-the workplace scenario. This mixing is intentional and
-is stated in the data README: the public files test the mechanics under
-public shapes, not a calibrated Irish--Chinese case.
+Experiments are conducted on a modified 20 kV reinforced urban IEEE 33-bus
+radial distribution feeder (derived from MATPOWER \texttt{case33bw}
+\cite{zimmerman2011matpower} with per-unit impedance scaled by $0.32$ to
+reflect 20 kV urban reinforcement, \SI{9.0}{\mega\volt\ampere} trunk and
+\SI{4.8}{\mega\volt\ampere} lateral thermal ratings, and nodal voltage bounds
+$[0.94, 1.06]\,\text{p.u.}$). Ten spatially heterogeneous ZEAs ($Z=10$) are
+mapped to feeder buses $\{1, 2, 5, 8, 14, 16, 22, 24, 30, 32\}$
+(Table~\ref{tab:zea_map}), with scalability evaluated across
+$Z \in \{4, 6, 8, 10, 15, 20\}$ in Case~D. Under uncontrolled peak EV and
+edge-service demand, nodal voltages dip to $\sim\SI{0.930}{\text{p.u.}}$,
+ensuring that feeder admissibility constraints bind genuinely during peak hours.
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
-\caption{Data provenance. ``Public'' means the values are downloaded or
-derived from a public source; ``scenario'' means an engineering assumption.}
-\label{tab:data}
-\begin{tabular}{lll}
+\caption{Ten-ZEA bus mapping and nominal infrastructure capacities on the modified IEEE 33-bus urban feeder.}
+\label{tab:zea_map}
+\footnotesize
+\begin{tabular}{ccccccc}
 \toprule
-Column & Status & Source or assumption \\
+ZEA $z$ & Feeder Bus & $\bar{P}^{\mathrm{ch}}_{z}$ (\si{\kilo\watt}) & $\bar{P}^{\mathrm{v2g}}_{z}$ (\si{\kilo\watt}) & $\bar{S}_z$ (unit/h) & $\bar{B}^{\max}_z$ (unit/h) & $\bar{x}^{\mathrm{vfc}}_z$ (unit/h) \\
 \midrule
-Bus and branch $r/x$ & public & MATPOWER \texttt{case33bw} \\
-Branch rating & scenario & \SI{3}{MVA} for all branches \\
-Temperature, GHI & public & Open-Meteo archive \\
-PV output & scenario & \SI{80}{kWp}$\times$GHI/1000$\times$0.85 \\
-Load multiplier & public shape / scenario level & OPSD IE load, min--max scaled to 0.4--0.6 \\
-Day-ahead price & public & OPSD IE SEM, EUR/MWh$\times$7.0/1000 \\
-Sell price, reserve price, AGC & scenario & 0.8$\times$buy, 0.2 yuan/kW/h, sine \\
-Fleet dwell and target & scenario & 8 h, \SI{50}{kWh}, target 0.75 \\
-Fleet arrival (public case) & public shape & ST-EVCDP occupancy \\
-Aging parameters & public fit / scenario split & XJTU 24 cells; low/high bin factors \\
+1  & 1  & 210  & 73.5  & 1500   & 300  & 150  \\
+2  & 2  & 315  & 110.3 & 2200   & 440  & 220  \\
+3  & 5  & 420  & 147.0 & 3000   & 600  & 300  \\
+4  & 8  & 525  & 183.8 & 3800   & 760  & 380  \\
+5  & 14 & 630  & 220.5 & 4450   & 890  & 445  \\
+6  & 16 & 2030 & 710.5 & 14,500 & 2900 & 1450 \\
+7  & 22 & 700  & 245.0 & 5000   & 1000 & 500  \\
+8  & 24 & 910  & 318.5 & 6500   & 1300 & 650  \\
+9  & 30 & 1260 & 441.0 & 9000   & 1800 & 900  \\
+10 & 32 & 1610 & 563.5 & 11,500 & 2300 & 1150 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The battery aging parameters are fitted from the 24 preprocessed XJTU cells
-distributed with PINN4SOH (18 train, 6 held-out; median $R^2 = 0.832$),
-and further extended to 387 cells spanning XJTU, MIT, HUST, and TJU
-(with 130 TJU cells held out for cross-chemistry few-shot adaptation).
-State-dependent Arrhenius calendar aging ($L = A_{25}\exp(-E_a/R(1/T - 1/298.15))(\mathrm{SOC}/100)^\beta t^\alpha$)
-is fitted on the Stanford Joule Decade dataset \cite{lam2025decade} across
-LFP ($R^2=0.962$), NMC ($R^2=0.985$), NCA, and LCO subgroups ($R^2=0.92$--$0.99$).
+\subsection{365-day dataset construction and provenance transparency}
+\label{sec:data}
 
-\subsection{Cases and seeds}
+Every input series is classified as \texttt{public} (measured/standard),
+\texttt{derived} (calibrated from public records), or \texttt{scenario}
+(Table~\ref{tab:provenance}). Because the public 275-station Shenzhen
+\texttt{UrbanEV} archive \cite{urbanev2025} covers 181 consecutive days
+(2022-09-01 to 2023-02-28), we pair it with 8,760 hourly records (2022-09-01 to
+2023-08-31) of real Shenzhen ambient temperature (\SI{4.7}{\celsius} to
+\SI{36.9}{\celsius}) and irradiance from Open-Meteo \cite{openmeteo}, and
+report results across two strictly separated data tracks:
+\begin{enumerate}
+\item \textbf{Full-year 365-day four-season track:} Uses measured
+\texttt{UrbanEV} demand for Days 0--180 and weekday-matched, OPSD/temperature-calibrated
+seasonal demand for Days 181--364 (Spring--Summer), with continuous year-long
+SOH propagation. Stratified splits allocate 259 days for RL training and 106
+strictly unseen days across all four seasons for out-of-sample evaluation.
+\item \textbf{Measured 181-day \texttt{UrbanEV} window:} Isolates the
+100\% measured 181-day period using a 144-day design / 37-day out-of-sample
+test split (Days 144--180, fully excluded from RL training) to eliminate any
+confounding from seasonal demand extension.
+\end{enumerate}
 
-The default case has 20 vehicles, \SI{50}{kWh} each, \SI{7}{kW} bidirectional
-chargers, and \SI{4}{kW} per-step ramp. Single-day solver comparisons and
-full-budget heuristics (\texttt{pop\_size}=24, 30 iterations) run on seeds
-0--4, while \texttt{NSGA-II} evolves a 32-member population for 20
-generations. Deep RL agents (\texttt{SAC-Full}, \texttt{PPO}, \texttt{TD3},
-\texttt{DDPG}, \texttt{QR-DQN}, \texttt{HRL}, \texttt{ShieldedWarmSAC})
-are trained for 500 one-day episodes across 3 training seeds (0, 1, 2) with
-PBRS shaping and running observation normalization, then evaluated deterministically
-without shaping across 5 test seeds (0--4; 15 evaluation runs per agent).
-30-day experiments carry SOH and cumulative damage across scenario, public
-(June 2015 OPSD/Open-Meteo/ST-EVCDP), and integrated \texttt{B2+B3+T3} runs,
-tested with paired $t$-tests, Wilcoxon signed-rank tests, and 5000-sample
-bootstrap \SI{95}{\percent} confidence intervals.
+\begin{table}[htbp]
+\centering
+\caption{Data provenance, temporal coverage, and calibration basis.}
+\label{tab:provenance}
+\footnotesize
+\begin{tabular}{p{3.0cm}p{2.0cm}p{3.0cm}p{5.8cm}}
+\toprule
+Data Component & Provenance & Coverage & Calibration / Boundary Note \\
+\midrule
+IEEE 33-bus $r, x$, base load & Public & Static topology & MATPOWER \texttt{case33bw} \cite{zimmerman2011matpower}; 20 kV reinforced impedance scale $0.32$ and trunk/lateral MVA limits. \\
+Urban EV charging demand & Public + Derived & 181 d measured; 365 d annual track & 275-station Shenzhen \texttt{UrbanEV} \cite{urbanev2025} partitioned into 10 ZEAs; measured days flagged separately from seasonal extension. \\
+Ambient temperature \& GHI & Public & Full 365 d (8,760 h) & Open-Meteo Archive (Shenzhen, 2022-09-01 to 2023-08-31) \cite{openmeteo}; drives Arrhenius calendar aging and summer thermal derating. \\
+Background load \& tariffs & Public / Derived & Full 365 d & Real \texttt{UrbanEV} TOU tariffs and OPSD annual seasonal ratio \cite{opsd2020} plus cooling-load temperature sensitivity. \\
+Edge-service FDL/BDL/IDL & Derived / Scenario & Full 365 d & Three-class normalized workloads correlated with zonal activity; convex power mapping $g_z(S)$. \\
+Battery cycle \& calendar aging & Public calibration & Cell datasets & XJTU 24-cell cycle slope $k_{\mathrm{mid}}=\SI{4.171e-4}{\text{pt/kWh}}$ \cite{wang2024pinn}; Stanford Joule NMC Arrhenius calendar fit \cite{lam2025decade}; pack $V_{\mathrm{loss}}$ swept in Case~B. \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\subsection{Compute and reproducibility}
+\subsection{Case studies, external benchmarks, and statistical protocol}
+\label{sec:protocol}
 
-Simulation, HiGHS MILP, and evolutionary benchmarks run on CPU (rule and
-MPC/MILP take \SI{1.35}{}--\SI{1.44}{\second}/day; full-budget heuristics
-30--\SI{70}{\second}/seed). Multi-seed 500-episode DRL training and 387-cell
-\texttt{PG-Mamba} training run on an NVIDIA RTX 5070 Ti GPU (PyTorch CUDA,
-tracked via SwanLab). Core CI tests pass on CPU without torch or scipy.
-Every table and figure is generated deterministically from scripts in
-\texttt{scripts/}, and \texttt{python scripts/reproduce.py} verifies baseline
-reproducibility.
+Four structured case studies test each component: \textbf{Case~A} evaluates
+continuous 365-day seasonal closed-loop performance; \textbf{Case~B} executes
+a 7-configuration full-year ablation and 3 parameter sensitivity sweeps
+($\alpha$, $V_{\mathrm{loss}}$, $\sigma_{\mathrm{obs}}$); \textbf{Case~C}
+benchmarks centralized \texttt{Safe-RL} and distributed \texttt{GNN-MAPPO}
+against five external paradigms—\texttt{SSD} \cite{puech2024ssd}, \texttt{ARO}
+\cite{ren2025aro}, \texttt{KF-Rolling} \cite{ge2026risk}, \texttt{G-MPC}
+(3-step receding-horizon HiGHS LP \cite{gupta2025gmpc,huangfu2018parallelizing}),
+and unconstrained \texttt{Vanilla-SAC} \cite{haarnoja2018sac}—across all three
+evaluation tracks (365 d continuous, 106 d unseen, 37 d measured window); and
+\textbf{Case~D} audits scalability ($Z\in\{4,6,8,10,15,20\}$), online
+millisecond latency, 0\%--30\% packet-drop resilience, and 8,760-hour exact AC
+power-flow accuracy. All DRL agents are trained on GPU across three random
+seeds ($0, 1, 2$) under strict causality and evaluated on an identical
+unshaped ground-truth ledger with paired Wilcoxon signed-rank tests and
+95\% bootstrap confidence intervals.

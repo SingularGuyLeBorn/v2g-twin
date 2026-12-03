@@ -1,0 +1,24 @@
+{
+  "file": "annual_365d_zea.npz",
+  "days": 365,
+  "slots_per_day": 24,
+  "n_zones": 10,
+  "date_range": "2022-09-01 to 2023-08-31",
+  "native_urbanev_days": 181,
+  "seasonal_extended_days": 184,
+  "sources": {
+    "ev_demand_days_0_180": "public: Shenzhen UrbanEV (Sci. Data 2025), 275 stations partitioned into 10 ZEAs",
+    "ev_demand_days_181_364": "derived: Weekday-matched UrbanEV shapes + OPSD seasonal multiplier + Shenzhen temperature sensitivity",
+    "temp_c_and_ghi_365d": "public: Open-Meteo Archive (Shenzhen 2022-09-01..2023-08-31)",
+    "load_mult_365d": "derived: Diurnal double-peak + OPSD seasonal ratio + Shenzhen HVAC temperature sensitivity",
+    "edge_service_fdl_bdl_idl": "scenario/derived: Correlated 3-class normalized edge workloads aligned with Ge et al. (AE 2026)"
+  },
+  "summary": {
+    "temp_min_c": 4.7,
+    "temp_max_c": 36.9,
+    "temp_summer_mean_c": 27.82,
+    "temp_winter_mean_c": 15.3,
+    "ev_daily_mwh_mean": 84.086,
+    "price_buy_mean_cny": 0.9928
+  }
+}

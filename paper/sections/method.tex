@@ -1,319 +1,207 @@
-\section{Method}
+\section{Methodology}
 \label{sec:method}
 
-\subsection{Battery twin}
+This section formulates the three-timescale full-year health-aware coordination
+framework for coupled EV charging/V2G and edge-service operation under
+distribution-network constraints. Figure~\ref{fig:arch} illustrates the
+interaction between the slow annual degradation loop (365-day cumulative SOH
+and internal resistance feedback), the mid-scale day-ahead risk-aware health
+envelope, and the fast real-time Safe-RL / \texttt{GNN-MAPPO} rolling layer
+guarded by a two-stage hard safety shield.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/energy_architecture.png}
+\caption{Three-timescale full-year (365-day) health-aware EV--edge-service--grid coordination architecture linking slow annual battery degradation, day-ahead CVaR health envelopes, belief-augmented Safe-RL / \texttt{GNN-MAPPO} rolling control, and two-stage hard safety protection.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{System architecture and coupled ZEA interface}
+\label{sec:arch}
+
+Consider a radial distribution network with bus set $\mathcal{N}=\{0,\dots,N-1\}$
+and branch set $\mathcal{E}$, hosting $Z$ zone energy aggregators indexed by
+$z \in \mathcal{Z}=\{1,\dots,Z\}$ over an annual horizon $d \in \mathcal{D}=\{1,\dots,365\}$
+and intraday slots $t \in \mathcal{T}=\{1,\dots,T\}$ of length $\Delta t=\SI{1}{\hour}$.
+Each ZEA is mapped to a fixed distribution bus via the zone-to-bus incidence
+matrix $\mathbf{M} \in \mathbb{R}_+^{N \times Z}$ and jointly manages:
+(i) an aggregated EV charging/V2G hub equipped with a physics-informed battery
+digital twin; and (ii) a co-located edge-service unit executing fixed data load
+(FDL), deferrable batch data load (BDL), and migratable interactive data load
+(IDL) with bounded auxiliary vehicular fog computing (VFC) support.
+
+For each zone $z$, the exogenous vector is
+\begin{equation}
+\label{eq:exog}
+\boldsymbol{\chi}_{z,d,t} = \big[E^{\mathrm{arr}}_{z,d,t},\; A^{\mathrm{F}}_{z,d,t},\;
+A^{\mathrm{B}}_{z,d,t},\; A^{\mathrm{I}}_{z,d,t},\; P^{\mathrm{bg}}_{z,d,t},\;
+T^{\mathrm{amb}}_{d,t},\; \lambda^{\mathrm{buy}}_{d,t},\; \lambda^{\mathrm{sell}}_{d,t}\big]^\top.
+\end{equation}
+Local service workloads share processing capacity $S^{\mathrm{set}}_{z,d,t} + x^{\mathrm{set,vfc}}_{z,d,t}$
+under strict FDL $\to$ IDL $\to$ BDL priority:
+\begin{align}
+x^{\mathrm{F}}_{z,d,t} + x^{\mathrm{B}}_{z,d,t} + x^{\mathrm{I,loc}}_{z,d,t}
+&\le S^{\mathrm{set}}_{z,d,t} + x^{\mathrm{set,vfc}}_{z,d,t}, \label{eq:svc_cap} \\
+Q^{\mathrm{B}}_{z,d,t+1} &= Q^{\mathrm{B}}_{z,d,t} + A^{\mathrm{B}}_{z,d,t} - x^{\mathrm{B}}_{z,d,t}, \label{eq:bdl_dyn} \\
+E^{\mathrm{res}}_{z,d,t+1} &= \gamma_{\mathrm{res}}\max\!\big(E^{\mathrm{res}}_{z,d,t} + E^{\mathrm{arr}}_{z,d,t}
+- \eta^{\mathrm{ch}}_{z} P^{\mathrm{set,ch}+}_{z,d,t}\Delta t, 0\big)
++ \frac{1}{\eta^{\mathrm{dis}}_{z}} P^{\mathrm{set,ch}-}_{z,d,t}\Delta t, \label{eq:ev_res}
+\end{align}
+where $P^{\mathrm{set,ch}}_{z,d,t} = P^{\mathrm{set,ch}+}_{z,d,t} - P^{\mathrm{set,ch}-}_{z,d,t}$
+captures bidirectional EV charging/V2G power and $\gamma_{\mathrm{res}}=0.65$
+tracks carryover charging pressure (the remaining $1-\gamma_{\mathrm{res}}$
+fraction leaves unserved). Convex server power conversion
+$g_z(S) = p^{\mathrm{idle}}_z + c_{1,z}S + c_{2,z}(S/\bar{S}_z)^2\bar{S}_z$
+and auxiliary power coefficient $\kappa^{\mathrm{vfc}}_z$ couple digital
+workloads directly into the shared zonal electrical injection:
+\begin{equation}
+\label{eq:zonal_inj}
+P^{\mathrm{inj}}_{z,d,t} = P^{\mathrm{set,ch}}_{z,d,t} + g_z\!\left(S^{\mathrm{set}}_{z,d,t}\right)
++ \kappa^{\mathrm{vfc}}_{z} x^{\mathrm{set,vfc}}_{z,d,t} + P^{\mathrm{bg}}_{z,d,t}
+\le U^{\mathrm{tot}}_{z,d,t}.
+\end{equation}
+
+\subsection{Battery digital twin and 365-day degradation loop}
 \label{sec:twin}
 
-Each vehicle $i$ has nominal energy $E_i^{\mathrm{nom}}$, state of health
-$h_i\in(0,1]$, and SOC $z_i$ defined on the remaining capacity,
-\begin{equation}
-e_i = E_i^{\mathrm{nom}} h_i z_i .
-\end{equation}
-The AC-side power $p_i$ is positive for charging and negative for
-discharging. The DC-side power is
-\begin{equation}
-p_i^{\mathrm{dc}} =
-\begin{cases}
-\eta_c p_i, & p_i\ge 0,\\
-p_i/\eta_d, & p_i<0,
-\end{cases}
-\end{equation}
-with $\eta_c=\eta_d=0.95$. A one-resistance Thevenin model carries the
-polarization voltage $v_{rc}$,
-\begin{align}
-i_k &= -1000\,p_k^{\mathrm{dc}}/V_{\mathrm{nom}},\\
-v_{rc,k+1} &= a v_{rc,k} + (1-a) R_p i_k, \quad
-a=e^{-\Delta t\cdot 3600/(R_pC_p)},\\
-u_k &= \mathrm{OCV}(z_k) - v_{rc,k} - R_0 i_k,
-\end{align}
-where $u_k$ is the terminal voltage and $\mathrm{OCV}(z)$ is linear between
-\SI{300}{\volt} and \SI{400}{\volt}. The EKF state is $[z,v_{rc}]$, the
-measurement is $u_k$, and the process and measurement covariances are
-$Q=\mathrm{diag}(10^{-8},10^{-4})$ and $R=0.25\,\mathrm{V}^2$. The filter
-uses the step-start SOH estimate and never the step-end true SOH.
-
-A PINN observes SOH once per qualified charging session. The feature vector
-contains 16 health indicators extracted from the last \SI{0.2}{\volt} below
-the cutoff and from the constant-voltage segment between \SI{0.5}{\ampere}
-and \SI{0.1}{\ampere}, plus the cycle index. The F network is
-$17\to60\to60\to32\to32\to1$ with sine activations; the auxiliary G network
-is $35\to60\to60\to1$. Training minimizes
-\begin{equation}
-\mathcal{L}=\mathcal{L}_{\mathrm{data}}
-+\alpha\mathcal{L}_{\mathrm{PDE}}
-+\beta\mathcal{L}_{\mathrm{mono}},
-\end{equation}
-where $\mathcal{L}_{\mathrm{mono}}$ penalizes positive
-$\partial \mathrm{SOH}/\partial t$. We use $\alpha=\beta=0.01$. Deployment
-is a NumPy forward pass of the exported F weights. At arrival, the observer
-returns the session estimate; during the day it propagates the estimated
-damage and never reads the true SOH,
-\begin{equation}
-\hat h_{k+1}=\hat h_k-\hat D_k/100,
-\end{equation}
-where $\hat D_k$ is computed from the estimated SOC, the commanded power,
-and the ambient temperature.
-
-\subsection{Damage model}
-\label{sec:damage}
-
-Damage is expressed in SOH percentage points. For SOC bin $b\in\{\mathrm{low},
-\mathrm{mid},\mathrm{high}\}$ with thresholds \SI{30}{\percent} and
-\SI{70}{\percent},
-\begin{equation}
-D=\sum_b \left(a_b\Delta t + k_b|\Delta E_b|\right),
-\qquad
-c_{\deg}=V_{\mathrm{loss}}k_b ,
-\label{eq:damage}
-\end{equation}
-where $\Delta E_b$ is DC throughput in kWh, $a_b$ is a calendar term, $k_b$
-is a cycle term in percentage points per kWh, and $V_{\mathrm{loss}}$ is the
-value of one SOH point in yuan. The throughput form follows standard
-cycle-life models \cite{wang2011cycle,schmalstieg2014holistic}. The temperature factor
-$\exp[\gamma(T-25\,^{\circ}\mathrm{C})]$ multiplies both $a_b$ and $k_b$,
-with $\gamma=\SI{0.03}{\per\celsius}$. The mid-bin $k$ is fitted from 24
-XJTU cells (2C/3C/R2.5), giving \num{0.0417} percentage points per cycle
-and \num{4.17e-4} points per kWh for a \SI{50}{kWh} pack; the low and high
-bins use 0.8 and 1.6 times this value. The calendar term is a placeholder
-and is not identified from data.
-
-A lumped thermal model advances the cell temperature \cite{bernardi1985general},
-\begin{equation}
-C_{\mathrm{th}}\frac{dT}{dt}=I^2R_{\mathrm{th}}
--hA\left(T-T_a\right),
-\end{equation}
-with $C_{\mathrm{th}}=\SI{2e4}{J/K}$, $hA=\SI{15}{W/K}$,
-$R_{\mathrm{th}}=\SI{0.15}{\ohm}$, and ambient $T_a$ from the day profile.
-The power limit is one below \SI{40}{\celsius} and decreases linearly to zero
-at \SI{45}{\celsius}. Beyond the lumped baseline, the comprehensive dynamic
-electro-thermal--degradation--delay mode (\texttt{B5})
-upgrades three coupled electrochemical mechanisms: (i)~a two-state core--surface
-thermal network ($C_{\mathrm{core}}, C_{\mathrm{surf}}, R_{c\text{--}s}$,
-15~substeps per \SI{15}{\minute} step) coupled bi-directionally to
-aging- and temperature-dependent ohmic and 2RC diffusion impedances
-$R_0(h,T_c)=r_0[1+\alpha_R(1-h)]\exp(\beta_R(25-T_c))$ with one-state OCV
-hysteresis $s_{\mathrm{hys}}$ and terminal-voltage derating
-\cite{plett2004ekf2,lin2014electrothermal}; (ii)~a Dual-EKF co-estimating fast
-states $[z,v_{rc1},v_{rc2}]$ and slow health parameters $[R_0,\hat{h}_{\mathrm{cap}}]$
-using analytical voltage sensitivities $\partial u/\partial R_0=-i_k$ and
-$\partial u/\partial h$ \cite{plett2004ekf3}; and (iii)~SEI pore-clogging
-feedback paired with a first-order latent lithium-plating relaxation pool
-($\tau_{\mathrm{lat}}=\SI{1.5}{\hour}$) that continues releasing irreversible
-capacity fade during zero-current rest \cite{yang2018plating,waldmann2018plating,koleti2020plating,carelli2022coupling},
-together with BMS observation/actuation delays ($d_{\mathrm{obs}}, d_{\mathrm{act}}$)
-\cite{ko2019delay} compensated inside the delay-aware dynamic conformal departure
-horizon $\max(1, n - d_{\mathrm{act}})$, and (iv)~production-caused cell-to-cell
-stochastic degradation heterogeneity \cite{baumhofer2014variation},
-where each EV draws lognormal multipliers on cycling/calendar rate, latent
-plating susceptibility, internal impedance, and thermal sensitivity alongside
-step-level stochastic side-reaction process noise ($\mathrm{CV}_{\mathrm{proc}}$)
-unknown to the controller, counteracted online by \texttt{Dual-EKF} impedance
-tracking and Adaptive Conformal Inference (\texttt{ACI}).
-
-\subsection{Health-dependent flexibility envelope}
-\label{sec:envelope}
-
-For vehicle $i$ at step $k$ with departure $d_i$, the admissible AC power
-set is an interval $[\underline p_{i,k},\overline p_{i,k}]$. The upper bound
-is the minimum of the charger limit, the SOC-window headroom, and the ramp
-limit,
-\begin{equation}
-\overline p_{i,k}=\min\left\{P_i^{\max},\,
-\frac{E_i^{\mathrm{nom}}h_i(z^{\max}-z_{i,k})}{\eta_c\Delta t},\,
-p_{i,k-1}+R_i\right\},
-\end{equation}
-and the lower bound additionally enforces departure reachability. Let
-$n=d_i-k$ and let $M(p,n)$ be the maximum DC energy that can be charged in
-$n$ steps starting from AC power $p$ when power can ramp by $R_i$ per step.
-The minimum current power is
-\begin{equation}
-\underline p_{i,k}=\max\left\{-P_i^{\max},\,
-p_{i,k-1}-R_i,\,
-\min\{p: e_{i,k}+\Delta t(\eta_c p^+ - p^-/\eta_d)
-+M(p,n-1)\ge e_i^{\mathrm{tar}}\}\right\},
-\end{equation}
-where $e_i^{\mathrm{tar}}=E_i^{\mathrm{nom}}h_i z_i^{\mathrm{tar}}$. The
-minimum is found by bisection. This is a backward-reachable set over the
-remaining dwell, not a pair of constants: the lower bound rises as the
-departure approaches. A box with $h_i=1$, a single linear damage price, and
-no temperature dependence is the constant-efficiency baseline.
-
-The envelope is also the input to a safety layer. Given a requested base
-power $p^0$, upward reserve $u^0$, and downward reserve $d^0$, the layer
-solves
-\begin{equation}
-\min_{p,u,d}\ (p-p^0)^2+(u-u^0)^2+(d-d^0)^2
-\end{equation}
-subject to
-\begin{equation}
-\underline p\le p\le\overline p,\quad
-0\le u\le p-\underline p,\quad
-0\le d\le\overline p-p .
-\end{equation}
-Because $u$ and $d$ depend on $p$ only through two breakpoints, the exact
-projection is obtained by enumerating the interval endpoints, the
-unconstrained point, the two breakpoints, and the three-region quadratics.
-The layer additionally forces $p=\overline p$ when a vehicle enters the
-ramp-limited departure region, and forbids active discharge while a
-departure gap remains. These are hard operating rules, not reward terms.
-
-\subsection{Aggregation and network}
-\label{sec:aggregation}
-
-Vehicles at the same bus are aggregated by summing their intervals. This is
-an inner approximation: the true aggregate set is a Minkowski sum. The
-allocator starts each vehicle at the point closest to zero and then moves
-the aggregate power in one direction, first to vehicles with a departure
-gap and then in ascending marginal damage price. This avoids simultaneous
-charging and discharging at zero net power. The aggregator reports the
-marginal damage price of the next kWh and the remaining reserve headroom.
-
-The network is the IEEE 33-bus feeder \cite{baran1989network}. Loads and
-branch parameters follow the MATPOWER \texttt{case33bw} data
-\cite{zimmerman2011matpower}; branch $r/x$ in ohms are converted to per
-unit on \SI{10}{MVA} and \SI{12.66}{kV}. LinDistFlow \cite{yeh2012adaptive}
-computes voltage drop and branch loading. The feasible interval of a bus injection is found by a
-one-dimensional scan that keeps the zero-injection feasible segment. For the
-three-bus case, vehicles are placed at buses 6, 18, and 30, and the
-intersection of the per-bus intervals is used as a conservative aggregate
-bound; the realized multi-bus injection is checked with the full linear
-power flow. Twelve operating points are rechecked with an AC
-backward-forward sweep; the maximum voltage difference is \num{0.0012} per
-unit.
-
-\subsection{Dispatch policies}
-\label{sec:policies}
-
-\paragraph{Rule.} The rule charges at the upper bound when a departure gap
-exceeds \SI{0.1}{kWh}; otherwise it charges at low price, discharges at high
-price only when the marginal damage price is below \num{0.10} yuan/kWh, and
-declares half of the remaining headroom as reserve.
-
-\paragraph{MPC.} The model-based controller uses an aggregate energy state
-$E$, aggregate capacity $C$, and the current aggregate interval. It solves
-an eight-step dynamic program on a 31-point energy grid and a 21-point power
-grid, with a \SI{1}{\percent} capacity margin and a \num{100} yuan/kWh
-terminal penalty. It applies the first power and recomputes at the next
-observation. The forecast is the public day profile; the battery state is
-the observation, not the simulator truth.
-
-\paragraph{Two-stage stochastic planner.} The first stage chooses base power;
-the second stage activates reserves under scenarios. Prices are multiplied
-by a log-normal block factor ($\sigma=0.12$) and AGC is perturbed by
-$\sigma=0.15$. The same energy-grid dynamic program minimizes a
-scenario-weighted cost plus a CVaR term on the worst \SI{40}{\percent} of
-scenario costs. A risk-neutral version uses the mean only.
-
-\paragraph{SAC.} The policy outputs three values in $[-1,1]$ that are mapped
-to base power, upward reserve, and downward reserve inside the current
-control interval \cite{haarnoja2018sac}. Twin quantile critics output eight
-quantiles of the return distribution \cite{dabney2018distributional}. The
-critic loss is quantile Huber; the actor maximizes
-$(1-\beta)\mathbb{E}[Q]+\beta\mathrm{CVaR}_{0.25}(Q)$ plus entropy, where
-the CVaR term follows \cite{rockafellar2000optimization}. A Lagrangian
-multiplier $\lambda$ penalizes daily aging cost above a budget
-\cite{altman1999constrained},
-\begin{equation}
-r^{\mathrm{aug}}_k=r_k-\lambda\,c^{\mathrm{age}}_k,\qquad
-\lambda\leftarrow\max\{0,\lambda+\eta(\mathrm{age}-\mathrm{budget})\}.
-\end{equation}
-The safety layer and the departure guard remain active for every action, so
-the comparison is about decisions inside the same feasible set.
-
-\subsection{Multi-chemistry SOH observer, calendar aging, and traffic--grid coupling}
-\label{sec:extended_layers}
-
-To extend beyond the single-dataset XJTU baseline, we introduce a
-temporal finite-difference physics-guided selective state-space observer
-(\texttt{PG-Mamba}) \cite{gu2023mamba} trained across 387 cells from XJTU,
-MIT, HUST, and TJU, penalizing non-monotonic positive cycle-to-cycle SOH
-jumps while supporting five-shot cross-chemistry fine-tuning on held-out TJU
-cells. Calendar aging parameters are fitted per chemistry and temperature/cell
-subgroup on the Stanford Joule Decade dataset \cite{lam2025decade} using
-$L = A_{25}\exp(-E_a/R(1/T_K - 1/298.15))(\mathrm{SOC}/100)^\beta t^\alpha$
-and coupled directly into step degradation. On the behavioral side, a
-four-layer traffic interface (\texttt{T0}--\texttt{T3}) captures dual-group
-price-elastic participation and delayed arrival (\texttt{T1}), Wardrop-like
-bus queue equilibrium across buses 6, 18, and 30 (\texttt{T2}), and an
-upstream Cell Transmission Model feeder corridor (\texttt{T3}).
-
-\subsection{Solver, evolutionary, and DRL benchmark family}
-\label{sec:four_families}
-
-In addition to Rule, DP-MPC, and two-stage stochastic planning, we evaluate
-three open-source HiGHS MILP formulations \cite{huangfu2018parallelizing}:
-\texttt{Std-MILP}, a segmented high-SOC-penalized \texttt{Rolling-MILP}, and
-a foresight \texttt{Oracle-MILP} knowing future AGC realizations on the
-unclipped feasible domain to measure optimality gaps. For derivative-free
-policy search over the 69-parameter policy MLP, we run \texttt{CEM},
-\texttt{PSO}, \texttt{GA}, \texttt{DE}, \texttt{SA}, full-covariance
-\texttt{CMA-ES} \cite{hansen2001completely}, physics-prior-seeded
-\texttt{Memetic-PSODE}, and multi-objective \texttt{NSGA-II} \cite{deb2002fast}
-evolving net operating cost versus SOH loss. For deep RL, we train
-\texttt{SAC-Full}, \texttt{PPO} \cite{schulman2017proximal}, \texttt{TD3}
-\cite{fujimoto2018addressing}, \texttt{DDPG}, 27-template discrete
-\texttt{QR-DQN} \cite{dabney2018distributional}, hierarchical \texttt{HRL},
-and warm-started \texttt{ShieldedWarmSAC} using running observation
-normalization and optional potential-based reward shaping (disabled during
-evaluation so all ledger comparisons remain strictly unshaped).
-
-\subsection{Adaptive convergence tuning and multi-module physical/control extensions}
-\label{sec:v3_methods}
-
-To remove fixed-budget optimization and simplified-plant bottlenecks, we incorporate two methodological controls across the twin, network, and controller modules:
+Each ZEA EV hub maintains a physics-informed battery digital twin closing the
+fast electro-thermal and slow annual health loops:
 \begin{enumerate}
-\item \emph{Plateau-escape adaptive convergence (\texttt{Method-A}).} Instead of
-stopping at arbitrary fixed epochs or episodes, a two-stage validation monitor tracks
-held-out validation seeds; on first-order stalls, it invokes learning-rate annealing
-or exploration/step-size re-heating probes rather than premature termination, and halts
-only when consecutive post-escape probes confirm asymptotic saturation.
-\item \emph{Leakage-free Train/Val/Test multi-config HPO (\texttt{Method-B}).} Each
-DRL, evolutionary, and \texttt{PG-Mamba} model searches multiple Latin-hypercube and
-locally refined hyperparameter tuples exclusively on validation seeds/cells before
-blind refit evaluation on unseen test seeds.
+\item \textbf{Electro-thermal state and Dual-EKF resistance tracking:}
+An equivalent-circuit thermal model tracks aggregate SOC, cell temperature
+$T^{\mathrm{cell}}_{z,d,t}$, and aging/temperature-coupled ohmic resistance
+$R_{0,z} = R_{0,\mathrm{nom}}(1 + 2.2(1-h_{z,d}))\exp(0.015\max(20 - T^{\mathrm{cell}}_{z,d,t}, 0))$
+via Dual-EKF \cite{plett2004ekf2,plett2004ekf3,lin2014electrothermal}:
+\begin{equation}
+\label{eq:thermal}
+C_{\mathrm{th}} \frac{dT^{\mathrm{cell}}_{z,d,t}}{dt}
+= I^2 R_0(h_{z,d}, T^{\mathrm{cell}}_{z,d,t}) + \frac{v_p^2}{R_p}
+- h_A\big(T^{\mathrm{cell}}_{z,d,t} - T^{\mathrm{amb}}_{d,t}\big).
+\end{equation}
+High-temperature derating above \SI{37.5}{\celsius}, cold-temperature derating
+below \SI{11}{\celsius}, and SOC window bounds $[0.20, 0.90]$ translate
+internal battery states into physical power bounds
+$[\underline{P}^{\mathrm{ch,twin}}_{z,d,t}, \bar{P}^{\mathrm{ch,twin}}_{z,d,t}]$
+and state-dependent marginal degradation cost $c^{\mathrm{deg}}_{z,d,t}$.
+\item \textbf{Cycle and Arrhenius calendar aging:} Per-slot SOH fade (in SOH
+percentage points) combines SOC/temperature/impedance-binned cycle aging
+(calibrated on XJTU cells \cite{wang2024pinn}) and Arrhenius calendar aging
+(calibrated on Stanford Joule NMC cells \cite{lam2025decade}):
+\begin{equation}
+\label{eq:aging}
+D^{\mathrm{cyc}}_{z,d,t} = k_{\mathrm{eff}}(\mathrm{SOC}, T^{\mathrm{cell}}, R_0)\frac{E^{\mathrm{dc,abs}}_{z,d,t}}{2.5 N^{\mathrm{ev}}_z}, \qquad
+D^{\mathrm{cal}}_{z,d,t} = A_{25} \exp\!\left(-\frac{E_a}{R_g}\Big(\frac{1}{T^{\mathrm{cell}}_K}-\frac{1}{298.15}\Big)\right) \mathrm{SOC}^\beta \alpha_{\mathrm{cal}} t_d^{\alpha_{\mathrm{cal}}-1}.
+\end{equation}
+\item \textbf{Continuous 365-day SOH feedback:} At the end of each day $d$,
+true SOH updates continuously without resets and is fused with physics-informed
+SOH observations (PINN4SOH / PG-Mamba \cite{wang2024pinn,gu2023mamba}):
+\begin{equation}
+\label{eq:soh_annual}
+h_{z,d+1} = h_{z,d} - \frac{1}{100}\sum_{t \in \mathcal{T}}
+\left(D^{\mathrm{cyc}}_{z,d,t} + D^{\mathrm{cal}}_{z,d,t}\right),
+\qquad d = 1,\dots,365.
+\end{equation}
 \end{enumerate}
-Within the battery and thermal module, online partial-cycle ohmic and
-incremental-capacity health indicator extraction, distribution-free Split Conformal
-SOH lower bounds, and a 60\,s-substepped two-node core--surface thermal model with
-C-rate/DOD stress factors refine state estimation and derating. Within the grid and
-traffic coupling module, multi-bus inverter Volt-VAR reactive support, en-route
-traffic rerouting with endogenous net-load price rebound, a recursive robust
-reachable tube (\texttt{RobustTubeFlex}), two-stage scenario-tree CVaR-DRO MILP
-and per-EV global MILP, a co-located fast-response BESS high-pass compensator for
-4\,s AGC tracking, and a temporally aligned Shenzhen TOU/ST-EVCDP benchmark close
-key modeling gaps. Within the learning and optimization module, surrogate-assisted
-CVaR-regularized \texttt{SA-CMA-ES}, three-objective \texttt{NSGA-III}
-\cite{deb2014evolutionary}, \texttt{Residual-MILP-PPO}, recurrent \texttt{GRU-IQN}
-\cite{dabney2018implicit}, and distributed consensus ADMM \cite{boyd2011distributed}
-with CTDE \texttt{MAPPO} span 20--200 EVs.
 
-\subsection{Frontier adaptation, OPF, graph coordination, market clearing, and distillation algorithms}
-\label{sec:v4_methods}
+\subsection{Mid-scale upper layer: Risk-aware day-ahead health envelope}
+\label{sec:day_ahead}
 
-Across the adaptation, network, coordination, and market modules, we further include:
+Before operating day $d$, the coordinator builds strictly causal
+forecast-centered residual scenarios $\boldsymbol{\chi}_{z,d,t}(\omega) = \hat{\boldsymbol{\chi}}_{z,d,t} + \boldsymbol{\varepsilon}^{d(\omega)}_{z,t}$
+($\omega \in \Omega_d$) from historical days prior to $d$, and synthesizes a
+publishable health-aware baseline package
+\begin{equation}
+\label{eq:da_pkg}
+\mathbf{u}^{\mathrm{DA}}_{z,d,t} = \big[P^{\mathrm{ref,ch}}_{z,d,t},\; S^{\mathrm{ref}}_{z,d,t},\;
+\underline{U}^{\mathrm{ch}}_{z,d,t},\; U^{\mathrm{ch}}_{z,d,t},\; U^{\mathrm{sv}}_{z,d,t},\;
+U^{\mathrm{tot}}_{z,d,t},\; R^{\mathrm{down,ch}}_{z,d,t},\; R^{\mathrm{up,ch}}_{z,d,t},\;
+R^{\mathrm{down,sv}}_{z,d,t},\; R^{\mathrm{up,sv}}_{z,d,t},\; \bar{B}^{\mathrm{mig}}_{z,d,t}\big]^\top,
+\end{equation}
+together with the baseline state anchor $\bar{\mathbf{x}}^{\mathrm{DA}}_{z,d,t}$.
+Minimizing expected total scenario cost plus CVaR tail exposure
+\cite{rockafellar2000optimization} yields:
+\begin{align}
+\min_{\mathbf{u}^{\mathrm{DA}}_d,\,\beta,\,\xi_\omega}\quad
+&\sum_{\omega \in \Omega_d} \pi_\omega \Big(C^{\mathrm{DA}}(\mathbf{u}^{\mathrm{DA}}_d)
++ Q^{\mathrm{RT}}(\mathbf{u}^{\mathrm{DA}}_d, \omega)\Big)
++ \lambda_{\mathrm{risk}}\!\left(\beta + \frac{1}{1-\alpha}\sum_{\omega \in \Omega_d}\pi_\omega \xi_\omega\right) \label{eq:da_obj} \\
+\text{s.t.}\quad
+&\xi_\omega \ge Q^{\mathrm{RT}}(\mathbf{u}^{\mathrm{DA}}_d, \omega) - \beta, \quad \xi_\omega \ge 0, \quad \forall \omega \in \Omega_d, \nonumber \\
+&\underline{P}^{\mathrm{ch,twin}}_{z,d,t} \le \underline{U}^{\mathrm{ch}}_{z,d,t}
+\le P^{\mathrm{ref,ch}}_{z,d,t} \le U^{\mathrm{ch}}_{z,d,t} \le \bar{P}^{\mathrm{ch,twin}}_{z,d,t}, \nonumber \\
+&P^{\mathrm{ref,ch}}_{z,d,t} + g_z(S^{\mathrm{ref}}_{z,d,t}) + \hat{P}^{\mathrm{bg}}_{z,d,t}
++ R^{\mathrm{up,ch}}_{z,d,t} + \rho^{\mathrm{sv}}_{z,d,t} R^{\mathrm{up,sv}}_{z,d,t} \le U^{\mathrm{tot}}_{z,d,t}, \nonumber \\
+&\mathcal{S}_t\!\left(\hat{\mathbf{P}}^{\mathrm{base}}_{d,t} + \mathbf{M}\mathbf{p}^{\mathrm{DA}}_{d,t}\right) = 1,
+\quad \forall t \in \mathcal{T}, \label{eq:da_grid}
+\end{align}
+where $\mathcal{S}_t(\cdot)$ denotes the LinDistFlow feeder-admissibility
+check \cite{baran1989network}. Offline envelope synthesis supports both
+cooperative PSO with scalar Kalman-filtered mini-batch ranking
+\cite{kennedy1995pso,kalman1960} and fast quantile-based synthesis for
+365-day continuous rollouts.
+
+\subsection{Fast lower layer: Belief-augmented Safe-RL and GNN-MAPPO rolling control}
+\label{sec:safe_rl}
+
+Real-time rolling correction inside the published envelope is formulated as a
+constrained POMDP.
+
+\subsubsection{Belief estimation and residual action space}
+At slot $t$, noisy 5D ZEA measurements $\mathbf{y}_{z,d,t}$ are filtered by a
+causal Kalman + Dual-EKF belief estimator to produce
+$\hat{\mathbf{x}}_{z,d,t} = [\hat{E}^{\mathrm{res}}, \hat{Q}^{\mathrm{B}},
+\hat{M}^{\mathrm{I}}, \hat{h}^{\mathrm{loc}}, \widehat{\mathrm{SOC}},
+\hat{h}, \hat{T}^{\mathrm{cell}}, \hat{R}_0]^\top$.
+Each policy outputs normalized corrective residuals
+$\tilde{\mathbf{a}}_{z,d,t} \in [-1,1]^4$ around the day-ahead references
+$(P^{\mathrm{ref,ch}}_{z,d,t}, S^{\mathrm{ref}}_{z,d,t})$ and admissible
+migration/VFC budgets.
+
+\subsubsection{Two-stage hard safety layer and exact AC audit}
+Every candidate action unconditionally passes two hard safety stages:
+\begin{enumerate}
+\item \textbf{Stage 1 — Analytical zonal envelope and battery-shield projection:}
+Projects $(\tilde{P}^{\mathrm{ch}}, \tilde{S}, \tilde{x}^{\mathrm{mig}}, \tilde{x}^{\mathrm{vfc}})$
+onto the intersection of the published day-ahead reserve corridor, physical
+battery thermal/SOC limits $[\underline{P}^{\mathrm{ch,twin}}, \bar{P}^{\mathrm{ch,twin}}]$,
+and shared zonal access~\eqref{eq:zonal_inj}.
+\item \textbf{Stage 2 — Voltage-sensitivity-weighted feeder relief LP:}
+Evaluates LinDistFlow on the IEEE 33-bus tree; whenever $V_{\min} < 0.94\,\mathrm{p.u.}$
+or branch loading exceeds $1.00$, extracts the exact radial voltage sensitivity
+$\partial V_{n^*}^2 / \partial P_z$ at the worst-voltage bus $n^*$ and solves a
+minimum-cost weighted relief LP via HiGHS \cite{huangfu2018parallelizing}
+(first inside downward reserves, then via emergency feasibility curtailment if
+needed), strictly eliminating LinDistFlow violations. Offline auditing further
+evaluates all implemented trajectories via exact forward--backward sweep AC
+power flow \cite{farivar2013branch}.
+\end{enumerate}
+
+\subsubsection{Reward, centralized Safe-RL, and topology-aware GNN-MAPPO}
+The unshaped single-step ground-truth cost sums electricity, battery
+degradation, baseline tracking deviation, BDL backlog, IDL migration, VFC
+support, unmet FDL/IDL/EV demand, and network violation penalties:
+\begin{equation}
+\label{eq:rt_cost}
+c^{\mathrm{RT}}_{z,d,t} = c^{\mathrm{elec}}_{z,d,t} + C^{\mathrm{deg}}_{z,d,t}
++ c^{\mathrm{dev,ch}}_{z,d,t} + c^{\mathrm{dev,sv}}_{z,d,t}
++ c^{\mathrm{B}}_{z} Q^{\mathrm{B}}_{z,d,t+1} + c^{\mathrm{I}}_{z} x^{\mathrm{set,mig}}_{z,d,t}
++ c^{\mathrm{aux}}_{z} x^{\mathrm{set,vfc}}_{z,d,t} + c^{\mathrm{F}}_{z} \epsilon^{\mathrm{F}}_{z,d,t}
++ c^{\mathrm{I,miss}}_{z} \epsilon^{\mathrm{I}}_{z,d,t} + c^{\mathrm{ev}}_{z} E^{\mathrm{unserved}}_{z,d,t}
++ c^{\mathrm{net}}_{z} \zeta^{\mathrm{net}}_{z,d,t},
+\end{equation}
+with reward $r_{d,t} = -\sum_{z \in \mathcal{Z}} c^{\mathrm{RT}}_{z,d,t}$.
+We compare two complementary RL architectures on this exact interface:
 \begin{itemize}
-\item \emph{Offline-to-Online MILP-Guided RL (\texttt{Guided-TD3}).}
-Offline rolling-MILP demonstrations warm-start Twin-Critic value functions via normalized Q-maximization plus behavioral-cloning regularization \cite{fujimoto2021minimalist}, followed by 50/50 mixed replay fine-tuning under decaying BC anchoring, Conformal-safe projection, and validation-monitored plateau-escape re-heating.
-\item \emph{Branch-Flow SOCP-OPF Embedding.}
-To capture active/reactive branch losses and thermal limits ($v_i \ell_e = P_e^2 + Q_e^2$) \cite{farivar2013branch}, \texttt{SOCPRollingMILPPolicy} couples lookahead MILP economic dispatch with nonlinear DistFlow SOCP co-optimization over multi-bus active power and Volt-VAR reactive support, verified against exact forward--backward sweep AC power flow.
-\item \emph{Continual TTA with Adaptive Conformal Inference.}
-Under non-stationary chemistry/protocol drift, \texttt{ContinualTTAMambaObserver} freezes shallow representations and updates only the terminal SSM block and prediction head with L2-SP elastic anchors, source replay, and monotonic regularization, paired with Adaptive Conformal Inference (ACI) \cite{gibbs2021adaptive} adjusting $\alpha_{t+1} = \alpha_t + \gamma(\alpha_{\text{target}} - \text{err}_t)$ over a sliding residual window.
-\item \emph{Asynchronous Gossip-ADMM \& Topology-Aware GNN-MAPPO.}
-Multi-station coordination relaxes synchronous broadcasting to stochastic neighbor Gossip-ADMM under packet drops and stale delays, while a two-layer graph encoder over the 33-bus normalized adjacency embeds tie-switch feeder reconfigurations directly into multi-agent actors and the centralized critic.
-\item \emph{Stackelberg Dynamic Pricing \& DA--RT Two-Stage Settlement.}
-An aggregator leader optimizes retail TOU/PV incentives against \texttt{T3\_REROUTE} followers subject to stochastic early-unplugging shocks, while a two-stage Day-Ahead/Real-Time market engine tests Conformal risk-hedged reserve bids under asymmetric upward/downward imbalance and reserve-clawback penalties.
-\item \emph{Exact Physical Trajectory Ceiling, Dynamic Shielding \& Causal AGC Inversion.}
-To eliminate finite-horizon MILP truncation bias in optimality-gap evaluation, \texttt{ExactTrajectoryCeilingSolver} refines the best feasible omniscient trajectory directly over the exact nonlinear \texttt{V2GEnv} physics via multi-pass coordinate search and exact AGC inversion. Guided by this diagnostic, \texttt{ReserveMax-MILP} gates surplus-energy regularization behind \texttt{GAP\_TOTAL} feasibility ($\le\SI{5.0}{kWh}$ with a \SI{10.0}{kWh} buffer) to prevent unrewarded high-SOC aging without delaying departure charging, while \texttt{Reserve-Guided-TD3} pairs these stronger demonstrations with target-Q soft-advantage gated BC refinement. Furthermore, a time-varying dynamic Conformal departure shield (active only inside the final $n_{\text{steps}}\le 3$ horizon with \SI{0.08}{kWh} ramping margin) eliminates residual sub-kWh shortfalls without penalizing intraday arbitrage, and \texttt{CausalAGC-ReserveMax+DynShield} fits a strictly causal online AR(4) ridge predictor over past realized \texttt{ObsIndex.AGC} observations to analytically cancel post-gap cycling drift while keeping full bidirectional reserve.
-\item \emph{Ramp-Constrained Reserve Bidding \& \SI{4}{\second} PJM Settlement.}
-Rather than bidding the full 15-minute power headroom $[b-\underline{P}, \overline{P}-b]$ blindly, ramp-constrained reserve bidding enforces a sub-interval ramp-bandwidth ceiling $\overline{R}_{\mathrm{bw}} = \dot{R}_{\mathrm{fleet}} \tau_{\mathrm{reg}} + P_{\mathrm{BESS}}$ in both the MILP solver and \texttt{project\_action}, while \SI{4}{\second} PJM \texttt{RegD} waveform replay inside \texttt{V2GEnv.step} computes the composite PJM performance score $S_{\mathrm{perf}}\in[0,1]$ (accuracy, delay/saturation, and precision). Compliant intervals ($S_{\mathrm{perf}}\ge\num{0.75}$) earn $S_{\mathrm{perf}}$-weighted reserve payments whereas sub-threshold tracking forfeits reserve revenue and incurs explicit clawback penalties.
-\item \emph{Privileged On-Policy Distillation (\texttt{OPD}).}
-A slow privileged teacher combining a 24-scenario stochastic tree DRO-MILP (\texttt{ScenarioTreeDROMILPPolicy}, $H=10$, $\approx\SI{2.5}{\milli\second}$/step) with zero-delay electrochemical states (\texttt{privileged\_observation()}) supervises a compact causal NumPy MLP student (\texttt{DetActor} augmented with $O(1)$ 4-lag AGC memory) directly on student-visited delayed/heterogeneous states, eliminating offline BC exposure bias and sparse-RL variance while compressing online edge inference below \SI{0.2}{\milli\second}.
+\item \textbf{Centralized \texttt{Safe-RL} (Distributional \texttt{CVaR-SAC}):}
+A coordinator-level MLP policy ($10Z+12 \to 256 \to 256 \to 4Z$) paired with
+twin 16-quantile distributional critics optimizing a lower-tail 25\% CVaR
+return objective \cite{dabney2018distributional,haarnoja2018sac,altman1999constrained}.
+\item \textbf{Distributed \texttt{GNN-MAPPO} (Topology-Aware CTDE):}
+A parameter-shared per-ZEA graph actor ($18 \to 128 \to 4$) performing
+two-layer message passing over the normalized IEEE 33-bus shortest-hop
+adjacency matrix $\mathbf{A}_{\mathrm{ZEA}}$ \cite{yu2022mappo}, paired with a
+centralized graph-pooled value critic during training (frozen normalizer and
+critic warm-start prior to PPO refinement). At execution time, each ZEA acts
+decentralizedly, enabling zero-shot generalization across arbitrary $Z$ and
+resilience under WAN packet loss.
 \end{itemize}
-
-\paragraph{Metrics.} We report daily reward (negative cost), energy cost,
-aging cost, reserve revenue, departure shortfall, mean and minimum SOH, RMS
-voltage error, and branch loading. Reserve settlement follows the 15-minute
-product; second-level frequency control is outside this model
-\cite{rebours2007survey}. For risk we report the lower-tail CVaR of
-daily reward across seeds or scenarios. SOH loss is in percentage points;
-energy is AC-side unless marked DC.

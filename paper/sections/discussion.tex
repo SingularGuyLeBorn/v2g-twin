@@ -1,62 +1,72 @@
 \section{Discussion}
 \label{sec:discussion}
 
-\paragraph{What the evidence supports.} The evidence supports a mechanism,
-not a universal performance claim. A state-dependent envelope changes the
-feasible set and the marginal damage price. When an optimizer can use both,
-the change is economically visible: MPC earns \num{54} yuan more per day
-and loses \num{0.09} fewer SOH points over 30 days than the same MPC on a
-constant box. The linear-price ablation shows that the binned damage price is
-part of the mechanism; a single $k$ removes most of the gain. The public
-30-day window reproduces the ranking with a smaller margin
-(\num{0.02} SOH points), which is consistent with the lower current and
-milder weather.
+\subsection{Why topology-aware GNN-MAPPO overcomes the multi-zone RL bottleneck}
+\label{sec:disc_insights}
 
-\paragraph{Why HPO and plateau-escape training reshape DRL conclusions.}
-Under single default hyperparameters and fixed 60- or 500-episode caps,
-continuous DRL underperformed (\texttt{SAC-Full} $-\num{374.11}$, \texttt{TD3}
-$-\num{332.16}$, \texttt{ShieldedWarmSAC} $-\num{355.58}$), creating a false
-impression of algorithmic inferiority. Introducing Train/Val/Test adaptive
-HPO and plateau-escape learning-rate/exploration re-heating demonstrates that
-continuous policies simply needed longer post-plateau adaptation (e.g.,
-\texttt{TD3} peaking at episode 720, reaching $-\num{250.49}$ yuan/day) and
-hyperparameter matching (\texttt{SAC-Full} jumping $+79.5$ to $-\num{294.65}$,
-\texttt{ShieldedWarmSAC} jumping $+73.9$ to $-\num{281.71}$). At the same
-time, validation sensitivity highlights a crucial reliability distinction:
-\texttt{TD3} exhibits $7\times$ wider HPO validation spread ($\pm\num{49.18}$)
-than \texttt{GRU-IQN} ($\pm\num{6.96}$) or \texttt{ShieldedWarmSAC}
-($\pm\num{8.89}$), while zero-training \texttt{Rolling-MILP} retains the
-tightest online stability ($\sigma=\num{6.08}$).
+A key empirical finding of this study is the structural performance gap between
+flat centralized \texttt{Safe-RL} (\SI{177308.0}{CNY/day}) and distributed
+topology-aware \texttt{GNN-MAPPO} (\SI{163838.2}{CNY/day}) on the 10-ZEA radial
+feeder:
+\begin{enumerate}
+\item \textbf{Multi-zone credit assignment and sample efficiency:} A flat
+centralized MLP mapping a 112-dimensional global observation to 40 continuous
+actions suffers from high exploration dimensionality and cross-zone gradient
+interference, causing it to lag behind multi-step \texttt{G-MPC}
+(\SI{166222.2}{CNY/day}) despite outperforming \texttt{KF-Rolling}. By contrast,
+\texttt{GNN-MAPPO} shares a compact 18$\to$128$\to$4 graph actor across all
+zones and propagates electrical proximity through the IEEE 33-bus adjacency
+matrix, achieving both \SI{13.8}{\percent} lower annual cost than
+\texttt{KF-Rolling} and superior performance over \texttt{SSD}, \texttt{ARO},
+and \texttt{G-MPC} across all three data tracks with half the cross-seed
+variance ($\pm\SI{611.3}{}$ vs.\ $\pm\SI{1257.9}{CNY/day}$).
+\item \textbf{Indispensability of the two-stage hard safety layer:} Ablation
+\texttt{Abl-5} demonstrates that relying solely on reward penalties leaves
+\SI{13.39}{\percent} of annual hours with feeder voltage violations. Enforcing
+Stage-1 analytical envelope projection and Stage-2 radial voltage-sensitivity
+HiGHS relief drives LinDistFlow violations strictly to \SI{0.00}{\percent}
+across all 8,760 hours.
+\item \textbf{Full-year calendar vs.\ cycle aging insight:} Over 365 continuous
+days under real Shenzhen temperatures (\SI{4.7}{\celsius}--\SI{36.9}{\celsius}),
+Arrhenius calendar aging accounts for \SI{54}{\percent}--\SI{58}{\percent} of
+total annual SOH fade (\SI{2.03}{}--\SI{2.06}{pt} vs.\ \SI{1.45}{}--\SI{1.77}{pt}
+cycle fade) and peaks sharply in summer. Moreover, under $2.0\times$ pack
+degradation valuation ($V_{\mathrm{loss}}=\SI{3200}{CNY/pt}$), health-aware RL
+automatically curtails high-stress throughput to achieve lower SOH fade
+(\SI{1.061}{} vs.\ \SI{1.069}{pt}) alongside lower total cost.
+\end{enumerate}
 
-\paragraph{Departure feasibility and second-level mitigation.} One-step safety
-projection leaves sub-kWh shortfalls on short-dwell patterns, which
-\texttt{RobustTubeFlex} eliminates completely (\SI{0.0000}{kWh} across both
-30-day cases). Similarly, while an unassisted EV fleet cannot meet 4\,s AGC
-tracking (\num{0.4296} nRMSE), a hybrid station BESS compensator brings 4\,s
-tracking error down to \num{0.0253}. Moreover, coupling ramp-constrained reserve bidding with \SI{4}{\second} PJM performance-score settlement prevents uncapped $-\num{34.95}$ yuan/day clawbacks and demonstrates how hybrid BESS compliance unlocks $+\num{147.41}$ yuan/day net reserve income. Meanwhile, offline-to-online
-\texttt{Guided-TD3} and \texttt{Reserve-Guided-TD3}
-reconcile MILP reliability with DRL upside, while pairing gap-gated
-\texttt{ReserveMax-MILP} with our dynamic Conformal departure shield
-and causal AR(4) \texttt{AGC} inverse compensation achieves
-$-\num{249.06}\pm\num{22.70}$ (\texttt{test}) and $-\num{251.13}\pm\num{18.72}$
-(\texttt{unseen}) at \SI{0.0000}{kWh} shortfall---halving the gap to the omniscient
-\texttt{ExactTrajectoryCeiling} ($-\num{207.39}$ yuan/day) and cutting dispersion
-$2.8\text{--}4.1\times$ relative to \texttt{TD3}, and Privileged On-Policy Distillation (\texttt{OPD}) bridges heavy multi-scenario stochastic optimization (\SI{2.53}{\milli\second}/step) down to a \SI{0.15}{\milli\second}/step causal NumPy edge student with zero \SI{0.5}{\milli\second}-budget timeouts. Concurrently,
-online \texttt{Continual-TTA + ACI} closes the 7.92-point
-non-stationary chemistry/protocol SOH gap back to \SI{1.41}{pt} with \SI{89.7}{\percent}
-empirical coverage.
+\subsection{Engineering boundaries and AC power-flow lesson}
+\label{sec:disc_limits}
 
-\paragraph{Limitations.} Although online partial-cycle HI extraction,
-Conformal SOH intervals, two-node electro-thermal dynamics, multi-bus Volt-VAR
-support, 20--200 EV scaling, and a temporally aligned Shenzhen TOU/ST-EVCDP
-case remove major prior abstractions, paired bench V2G cycling validation of
-0.14C lifetime predictions and physical feeder hardware-in-the-loop tests
-remain future experimental steps.
+Three practical boundaries should be noted clearly:
+\begin{itemize}
+\item \textbf{AC loss margin for LinDistFlow screening:} Our 8,760-hour exact
+AC forward--backward sweep audit revealed a tight \SI{2.16}{}--\SI{2.20}{milli-p.u.}
+maximum voltage discrepancy relative to LinDistFlow. Because LinDistFlow rides
+the \SI{0.9400}{p.u.} boundary during peak hours, neglecting branch $I^2R/I^2X$
+losses produces minor AC dips to \SI{0.9378}{p.u.}; in practical deployment,
+tightening the LinDistFlow screening floor by \SI{0.0025}{p.u.} (to
+\SI{0.9425}{p.u.}) removes AC loss-induced boundary excursions at negligible
+cost.
+\item \textbf{Dataset transparency:} Native Shenzhen \texttt{UrbanEV} spans
+181 days; reporting the strictly measured 37-day \texttt{UrbanEV} test split
+alongside the 106-day unseen four-season and 365-day continuous tracks verifies
+that all algorithmic rankings hold identically on 100\% measured charging data.
+\item \textbf{Balanced radial feeder scope:} Both LinDistFlow screening and AC
+verification assume a balanced single-phase-equivalent feeder; unbalanced
+three-phase feeders and explicit multi-stakeholder pricing contracts remain
+important extensions.
+\end{itemize}
 
-\paragraph{Reproducibility.} The repository contains the data provenance
-registry, full unit/integration tests, exported PINN and \texttt{PG-Mamba}
-weights, the NumPy inference path, and automated scripts for every table
-and figure. The default rule and MILP paths run offline on CPU in under
-\SI{1.5}{\second}/day (unconstrained \texttt{CausalAGC} $H=10$ averages \SI{0.75}{\milli\second}/step, and explicit HiGHS \texttt{time\_limit} + shifted-horizon \texttt{WallClockTimedPolicy} safeguards heavy \texttt{DRO}/\texttt{SOCP} solvers against tail stalls); GPU multi-seed DRL training is tracked via SwanLab,
-and the GitHub Actions workflow separates core CPU tests from PyTorch/SciPy
-training tests.
+\subsection{Bridge to bi-level charging-station siting and sizing}
+\label{sec:disc_paper2}
+
+In this study, station locations, charger counts, and the zone-to-bus mapping
+$\mathbf{M}$ remain fixed. Crucially, the trained topology-aware
+\texttt{GNN-MAPPO} rolling controller executes in \SI{2.03}{}--\SI{4.57}{\milli\second}/slot
+and generalizes zero-shot across $Z\in\{4,\dots,20\}$ zones—directly unlocking
+tractable bi-level charging-station siting and sizing \cite{zhao2023deployment,guo2026coupled},
+where an upper-level multi-objective planner (\texttt{NSGA-II/III}) optimizes
+spatial deployment on coupled road--power networks while querying this fast
+graph RL kernel for full-year operational and battery-lifetime evaluation.
