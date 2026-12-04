@@ -145,6 +145,32 @@ class TestFieldMultimodalIntegration(unittest.TestCase):
         self.assertTrue(np.all(box_sp.hi_kw < box_def.hi_kw))
         self.assertTrue(np.all(box_sp.lo_kw > box_def.lo_kw))
 
+    def test_p2_protocol_6a_wake_fail_and_calendar_cdeg(self) -> None:
+        zeas = build_scaled_zea_configs(10)
+        est_high_soc = BatteryStateSohEstimate(
+            soh_est=np.full(10, 0.96),
+            soh_uncertainty=np.full(10, 0.015),
+            r0_est_ohm=np.full(10, 0.05),
+            temp_est_c=np.full(10, 32.0),
+            soc_est=np.full(10, 0.85),
+            marginal_aging_cny_kwh=np.full(10, 0.25),
+            calendar_rate_pct_h=np.full(10, 0.002),
+            method="field_partial_multimodal",
+            chemistry="NMC",
+            fidelity="aggregate",
+            is_oracle=False,
+        )
+        base_v1g = AggregateFleetFlexSolver(zeas=zeas, allow_v2g=False).compute(est_high_soc)
+        proto_v1g = AggregateFleetFlexSolver(
+            zeas=zeas, allow_v2g=False, p_min_charge_kw=4.14, wake_fail_prob=0.20
+        ).compute(est_high_soc)
+        self.assertTrue(np.all(proto_v1g.hi_kw < base_v1g.hi_kw))
+
+        base_v2g = AggregateFleetFlexSolver(zeas=zeas, allow_v2g=True, calendar_aware_cdeg_weight=0.0).compute(est_high_soc)
+        cal_v2g = AggregateFleetFlexSolver(zeas=zeas, allow_v2g=True, calendar_aware_cdeg_weight=1.0).compute(est_high_soc)
+        self.assertTrue(np.all(cal_v2g.c_deg < base_v2g.c_deg))
+        self.assertTrue(np.all(cal_v2g.c_deg >= 0.02))
+
 
 if __name__ == "__main__":
     unittest.main()

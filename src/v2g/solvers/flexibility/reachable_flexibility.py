@@ -250,6 +250,9 @@ class AggregateFleetFlexSolver:
         cell_spread_ref_v: float = 0.030,
         cell_spread_derate_slope: float = 2.5,
         cell_spread_derate_floor: float = 0.70,
+        p_min_charge_kw: float = 0.0,
+        wake_fail_prob: float = 0.0,
+        calendar_aware_cdeg_weight: float = 0.0,
     ) -> None:
         self.zeas = list(zeas)
         self.e_spec = electrical_spec or BatteryElectricalSpec()
@@ -266,6 +269,24 @@ class AggregateFleetFlexSolver:
         self.cell_spread_derate_floor = float(cell_spread_derate_floor)
         self.cell_spread_v = np.zeros(len(self.zeas), dtype=np.float64)
         self.set_cell_spread_v(cell_spread_v)
+        self.p_min_charge_kw = max(0.0, float(p_min_charge_kw))
+        self.wake_fail_prob = float(np.clip(wake_fail_prob, 0.0, 0.80))
+        self.calendar_aware_cdeg_weight = max(0.0, float(calendar_aware_cdeg_weight))
+
+    def set_protocol_constraints(
+        self,
+        *,
+        p_min_charge_kw: Optional[float] = None,
+        wake_fail_prob: Optional[float] = None,
+        calendar_aware_cdeg_weight: Optional[float] = None,
+    ) -> None:
+        """动态更新 IEC 61851 最小充电功率、暂停唤醒失效率与高 SOC 日历老化修正权重。"""
+        if p_min_charge_kw is not None:
+            self.p_min_charge_kw = max(0.0, float(p_min_charge_kw))
+        if wake_fail_prob is not None:
+            self.wake_fail_prob = float(np.clip(wake_fail_prob, 0.0, 0.80))
+        if calendar_aware_cdeg_weight is not None:
+            self.calendar_aware_cdeg_weight = max(0.0, float(calendar_aware_cdeg_weight))
 
     def set_cell_spread_v(self, cell_spread_v: float | np.ndarray) -> None:
         """更新各区 96 芯实车电芯电压极差（V），用于刻画木桶效应功率降额。"""
@@ -330,12 +351,37 @@ class AggregateFleetFlexSolver:
             if allow_v2g
             else np.zeros_like(ev_hi)
         )
-        ev_lo = np.minimum(ev_lo, ev_hi)
+        # Nature Communications 2024 改进：考虑充电暂停唤醒失效率与 IEC 61851 最小 6A 门槛
+        if self.wake_fail_prob > 0.0:
+            wake_retention = float(np.clip(1.0 - self.wake_fail_prob, 0.20, 1.0))
+            ev_hi = ev_hi * wake_retention
+            ev_lo = ev_lo * wake_retention
+
         gap_kwh = np.maximum(0.75 - estimate.soc_est, 0.0) * fleet_cap_kwh
+        if self.p_min_charge_kw > 0.0:
+            active_frac = np.clip(gap_kwh / np.maximum(fleet_cap_kwh * 0.25, 1.0), 0.0, 0.60)
+            p_min_floor = np.minimum(ev_hi * 0.65, self.equiv_ev_count * active_frac * self.p_min_charge_kw)
+            if not allow_v2g:
+                ev_lo = np.maximum(ev_lo, p_min_floor)
+            else:
+                ev_hi = np.maximum(ev_hi, p_min_floor)
+
+        ev_lo = np.minimum(ev_lo, ev_hi)
+        # Nature Energy 2025 改进：高 SOC 停放日历老化释放红利（降低高 SOC 区间等效边际放电折寿成本）
+        c_deg_eff = np.asarray(estimate.marginal_aging_cny_kwh, dtype=np.float64).copy()
+        if self.calendar_aware_cdeg_weight > 0.0:
+            cal_credit = (
+                np.asarray(estimate.calendar_rate_pct_h, dtype=np.float64)
+                * self.calendar_aware_cdeg_weight
+                * 100.0
+                * np.maximum(estimate.soc_est - 0.60, 0.0)
+            )
+            c_deg_eff = np.maximum(0.02, c_deg_eff - cal_credit)
+
         return FlexBox(
             lo_kw=ev_lo,
             hi_kw=ev_hi,
-            c_deg=estimate.marginal_aging_cny_kwh,
+            c_deg=c_deg_eff,
             gap_kwh=gap_kwh,
             feasible=(ev_hi >= ev_lo - 1e-6),
         )
