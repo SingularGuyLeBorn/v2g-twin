@@ -509,3 +509,143 @@ class AggregateFleetBatteryObserver:
             t_surf.copy(), self.soc_est.copy(), self.a_spec, self.calendar_law,
             age, self.chemistry, "aggregate", False,
         )
+
+
+class FieldPartialChargeObserver:
+    """实车无 OCV 依赖局充健康观测器：直接由局部电压窗多模态特征与 ACI 导出 BatteryStateSohEstimate。
+
+    设计遵循严密信息边界：不读 Oracle 真值、不依赖车企保密 OCV 查表及漂移的 BMS SOC，
+    既可直接消费 FieldChargingSegment 实车充电切片，也兼容标准 BatteryMeasurement 闭环接口。
+    """
+
+    method = "field_partial_multimodal"
+
+    def __init__(
+        self,
+        n_zones: int = 10,
+        q_ref_ah: float = 38.0,
+        tta_adapter: Optional[Any] = None,
+        alpha_target: float = 0.10,
+        gamma_aci: float = 0.05,
+        init_unc: float = 0.015,
+        use_mono_filter: bool = True,
+        chemistry: str = "NMC",
+    ) -> None:
+        self.n_zones = int(n_zones)
+        self.q_ref_ah = max(1.0, float(q_ref_ah))
+        self.tta_adapter = tta_adapter
+        self.use_mono_filter = bool(use_mono_filter)
+        self.chemistry = chemistry
+        self.e_spec = BatteryElectricalSpec()
+        self.a_spec = BatteryAgingSpec()
+        self.calendar_law = CalendarAgingLaw(chemistry)
+        from .conformal_uncertainty import AdaptiveConformalCalibrator
+        from .multimodal_soh_models import CausalMonotoneFilter
+
+        self._aci = AdaptiveConformalCalibrator(
+            alpha_target=alpha_target, gamma_aci=gamma_aci, window_len=48, init_q_hat=float(init_unc)
+        )
+        self._mono_filters = [CausalMonotoneFilter(alpha_ema=0.35, max_rebound=0.0) for _ in range(self.n_zones)]
+        self._fallback = AggregateFleetBatteryObserver(
+            n_zones=self.n_zones,
+            electrical_spec=self.e_spec,
+            aging_spec=self.a_spec,
+            calendar_law=self.calendar_law,
+            chemistry=chemistry,
+            init_unc=init_unc,
+        )
+        self.last_cell_spread_v = np.zeros(self.n_zones, dtype=np.float64)
+        self.reset()
+
+    def reset(self, context: Any = None) -> None:
+        self._fallback.reset(context)
+        self.soh_est = self._fallback.soh_est.copy()
+        self.unc_est = self._fallback.unc_est.copy()
+        self.last_cell_spread_v = np.zeros(self.n_zones, dtype=np.float64)
+        for flt in self._mono_filters:
+            flt.reset(float(self.soh_est[0]))
+
+    def snapshot(self) -> Dict[str, Any]:
+        return {
+            "fallback": self._fallback.snapshot(),
+            "soh_est": self.soh_est.copy(),
+            "unc_est": self.unc_est.copy(),
+            "spread": self.last_cell_spread_v.copy(),
+        }
+
+    def restore(self, snap: Dict[str, Any]) -> None:
+        self._fallback.restore(snap["fallback"])
+        self.soh_est = np.asarray(snap["soh_est"], dtype=np.float64).copy()
+        self.unc_est = np.asarray(snap["unc_est"], dtype=np.float64).copy()
+        self.last_cell_spread_v = np.asarray(snap["spread"], dtype=np.float64).copy()
+
+    def observe_field_segment(
+        self,
+        segment: Any,
+        zone_idx: int = 0,
+        revealed_q_ah: Optional[float] = None,
+    ) -> BatteryStateSohEstimate:
+        """从实车局充切片提取无 OCV 健康度、ACI 安全半径，并同步记录单体最大压差。"""
+        z = int(np.clip(zone_idx, 0, self.n_zones - 1))
+        x2d = np.asarray(segment.map_2d, dtype=np.float32)[None, ...]
+        x1d = np.asarray(segment.seq_1d, dtype=np.float32)[None, ...]
+        xpt = np.asarray(segment.point_15, dtype=np.float32)[None, ...]
+
+        if self.tta_adapter is not None:
+            q_pred_ah = float(self.tta_adapter.predict(x2d, x1d, xpt))
+            soh_raw = float(np.clip(q_pred_ah / self.q_ref_ah, 0.55, 1.05))
+            unc_soh = float(np.clip(self.tta_adapter.aci.q_hat / self.q_ref_ah, 0.005, 0.15))
+            if revealed_q_ah is not None:
+                self.tta_adapter.adapt(x2d, x1d, xpt, float(revealed_q_ah))
+        else:
+            # 无外部 PyTorch 权重时，退化采用无 OCV 压窗增量电荷代理回归估算
+            dq_partial = float(segment.point_15[5])
+            soh_raw = float(np.clip(dq_partial / (0.65 * self.q_ref_ah), 0.55, 1.05))
+            unc_soh = float(self._aci.q_hat)
+            if revealed_q_ah is not None:
+                self._aci.update(float(revealed_q_ah / self.q_ref_ah), soh_raw)
+
+        soh_val = self._mono_filters[z].update(soh_raw) if self.use_mono_filter else soh_raw
+        self.soh_est[z] = float(np.clip(soh_val, self.a_spec.agg_soh_floor, 1.05))
+        self.unc_est[z] = float(unc_soh)
+        self.last_cell_spread_v[z] = float(getattr(segment, "cell_spread_v", 0.0))
+
+        t_est = np.full(self.n_zones, float(segment.point_15[1]), dtype=np.float64)
+        soc_est = np.clip(self._fallback.soc_est.copy(), self.e_spec.soc_min, self.e_spec.soc_max)
+        age_days = np.full(self.n_zones, 365.0, dtype=np.float64)
+        return _assemble_estimate(
+            self.method,
+            self.soh_est.copy(),
+            self.unc_est.copy(),
+            self._fallback.r0_est.copy(),
+            t_est,
+            soc_est,
+            self.a_spec,
+            self.calendar_law,
+            age_days,
+            self.chemistry,
+            "aggregate",
+            False,
+        )
+
+    def estimate(self, measurement: BatteryMeasurement) -> BatteryStateSohEstimate:
+        """标准 P3 闭环观测接口：滤波估计并返回聚合契约（叠加 ACI 安全半径）。"""
+        est = self._fallback.estimate(measurement)
+        self.soh_est = est.soh_est.copy()
+        self.unc_est = np.maximum(est.soh_uncertainty, float(self._aci.q_hat))
+        return BatteryStateSohEstimate(
+            soh_est=est.soh_est,
+            soh_uncertainty=self.unc_est,
+            r0_est_ohm=est.r0_est_ohm,
+            temp_est_c=est.temp_est_c,
+            soc_est=est.soc_est,
+            marginal_aging_cny_kwh=est.marginal_aging_cny_kwh,
+            calendar_rate_pct_h=est.calendar_rate_pct_h,
+            v_rc1_est_v=est.v_rc1_est_v,
+            v_rc2_est_v=est.v_rc2_est_v,
+            s_hys_est=est.s_hys_est,
+            method=self.method,
+            chemistry=est.chemistry,
+            fidelity=est.fidelity,
+            is_oracle=False,
+        )

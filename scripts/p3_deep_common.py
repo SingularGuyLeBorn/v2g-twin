@@ -68,6 +68,7 @@ def build_custom_env(
     kf_obs_noise_var: float = 0.025,
     observer_init_unc: float = 0.015,
     observer_soc_gain: float = 0.15,
+    cell_spread_v: float = 0.0,
 ) -> AnnualCoupledDispatchEnv:
     """构建支持参数覆盖与组件消融的可控年度耦合调度环境。"""
     ds = load_annual_dataset(n_zones=n_zones)
@@ -128,7 +129,7 @@ def build_custom_env(
             init_unc=float(observer_init_unc),
             soc_gain=float(observer_soc_gain),
         ),
-        flex_solver=AggregateFleetFlexSolver(zeas=zeas),
+        flex_solver=AggregateFleetFlexSolver(zeas=zeas, cell_spread_v=float(cell_spread_v)),
         envelope_fn=env_fn,
         belief_filter=belief_kf,
         shield=TwoStageZEASafetyShield(

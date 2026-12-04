@@ -246,6 +246,10 @@ class AggregateFleetFlexSolver:
         flex_spec: Optional[FlexSpec] = None,
         allow_v2g: bool = True,
         use_health_twin: bool = True,
+        cell_spread_v: float = 0.0,
+        cell_spread_ref_v: float = 0.030,
+        cell_spread_derate_slope: float = 2.5,
+        cell_spread_derate_floor: float = 0.70,
     ) -> None:
         self.zeas = list(zeas)
         self.e_spec = electrical_spec or BatteryElectricalSpec()
@@ -257,6 +261,21 @@ class AggregateFleetFlexSolver:
         self.max_ev_charge_kw = np.array([z.max_ev_charge_kw for z in self.zeas], dtype=np.float64)
         self.max_ev_v2g_kw = np.array([z.max_ev_v2g_kw for z in self.zeas], dtype=np.float64)
         self.equiv_ev_count = np.array([z.equiv_ev_fleet_size for z in self.zeas], dtype=np.float64)
+        self.cell_spread_ref_v = float(cell_spread_ref_v)
+        self.cell_spread_derate_slope = float(cell_spread_derate_slope)
+        self.cell_spread_derate_floor = float(cell_spread_derate_floor)
+        self.cell_spread_v = np.zeros(len(self.zeas), dtype=np.float64)
+        self.set_cell_spread_v(cell_spread_v)
+
+    def set_cell_spread_v(self, cell_spread_v: float | np.ndarray) -> None:
+        """更新各区 96 芯实车电芯电压极差（V），用于刻画木桶效应功率降额。"""
+        arr = np.asarray(cell_spread_v, dtype=np.float64)
+        if arr.ndim == 0:
+            self.cell_spread_v = np.full(len(self.zeas), max(0.0, float(arr)), dtype=np.float64)
+        else:
+            if arr.shape != (len(self.zeas),):
+                raise ValueError(f"cell_spread_v 形状应为 ({len(self.zeas)},)，当前为 {arr.shape}")
+            self.cell_spread_v = np.maximum(0.0, arr.copy())
 
     def compute(self, estimate: BatteryStateSohEstimate, spec: object = None) -> FlexBox:
         """将 P1 电池状态/SOH 估计翻译为电网与调度可用的聚合功率盒 FlexBox (Z,)。"""
@@ -287,7 +306,11 @@ class AggregateFleetFlexSolver:
             1.0 - self.t_spec.agg_cold_derate_slope * np.maximum(self.t_spec.agg_cold_derate_start_c - estimate.temp_est_c, 0.0),
             self.t_spec.agg_cold_derate_floor, 1.0,
         )
-        total_derate = soh_factor * hot_derate * cold_derate
+        imbalance_derate = np.clip(
+            1.0 - self.cell_spread_derate_slope * np.maximum(self.cell_spread_v - self.cell_spread_ref_v, 0.0),
+            self.cell_spread_derate_floor, 1.0,
+        )
+        total_derate = soh_factor * hot_derate * cold_derate * imbalance_derate
 
         fleet_cap_kwh = (
             self.equiv_ev_count
