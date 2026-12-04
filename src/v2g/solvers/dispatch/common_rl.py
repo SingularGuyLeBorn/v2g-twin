@@ -78,6 +78,8 @@ class UnifiedReplayBuffer:
         self.next_obs = np.zeros((self.capacity, obs_dim), dtype=np.float32)
         self.done = np.zeros((self.capacity, 1), dtype=np.float32)
         self.anchor = np.zeros((self.capacity, act_dim), dtype=np.float32)
+        self.mc_ret = np.zeros((self.capacity, 1), dtype=np.float32)
+        self.has_mc = np.zeros((self.capacity, 1), dtype=np.float32)
         self.ptr = 0
         self.size = 0
 
@@ -90,6 +92,7 @@ class UnifiedReplayBuffer:
         next_obs: np.ndarray,
         done: bool,
         anchor: Optional[np.ndarray] = None,
+        mc_ret: Optional[float] = None,
     ) -> None:
         """写入一条转移样本，独立存储策略原始动作 a_raw 与护盾执行动作 a_exec。"""
         idx = self.ptr % self.capacity
@@ -101,6 +104,12 @@ class UnifiedReplayBuffer:
         self.done[idx, 0] = 1.0 if done else 0.0
         if anchor is not None:
             self.anchor[idx] = anchor
+        if mc_ret is not None:
+            self.mc_ret[idx, 0] = float(mc_ret)
+            self.has_mc[idx, 0] = 1.0
+        else:
+            self.mc_ret[idx, 0] = 0.0
+            self.has_mc[idx, 0] = 0.0
         self.ptr += 1
         self.size = min(self.capacity, self.size + 1)
 
@@ -115,6 +124,8 @@ class UnifiedReplayBuffer:
             "next_obs": self.next_obs[idx],
             "done": self.done[idx],
             "anchor": self.anchor[idx],
+            "mc_ret": self.mc_ret[idx],
+            "has_mc": self.has_mc[idx],
         }
 
 
